@@ -1,5 +1,8 @@
 # CAST-005 — badanie ciszy AirPlay i niepewnego startu Cast
 
+**Korekta użytkownika 28.11.2026:** próbę AirPlay na Sonosie „Biuro” odkładamy do popołudnia; teraz kontynuujemy inne zadania. Odczytowe wykrywanie z bieżącego runtime AMC w tej samej sieci Wi-Fi zwróciło zero urządzeń AirPlay i Sonos „Biuro”; nie uruchomiono dźwięku ani nie zmieniono stanu odbiornika. To późniejsze ustalenie zastępuje plan natychmiastowej próby sprzętowej. Nie jest dowodem naprawy ani nowej przyczyny ciszy.
+
+English: The user postponed the Sonos Biuro AirPlay playback test until the afternoon. The receiver was not discovered in the current read-only check; no audio was sent. Other AMC work continues.
 Data zgłoszenia: 25.11.2026. Status: poprawka źródłowa Cast; zapora dla AirPlay skorygowana i sprawdzona; AirPlay nadal niesłyszalny na Sonosie Biuro mimo ukończenia transmisji.
 
 ## Zgłoszenie i zakres

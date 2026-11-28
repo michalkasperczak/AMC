@@ -22588,6 +22588,40 @@ class LiteFrame(wx.Frame):
                 return
 
             if session is SessionId.RADIOARCHIWISTA:
+                if entry.target_kind == "rarchRecording":
+                    source = self._radioarchiwista_source()
+                    if source is None:
+                        self.announcer.say(i18n.tr("rarch.session.unavailable"))
+                        return
+
+                    def load_recording() -> Row | None:
+                        return source.preset_recording_row(entry.target_id)
+
+                    def play_recording(row: Row | None) -> None:
+                        if self.navigator.active is not SessionId.RADIOARCHIWISTA:
+                            return
+                        if row is None:
+                            self.announcer.say(i18n.tr(
+                                "presets.activate.archiveMissing", slot=spoken
+                            ))
+                            return
+                        self._last_preset_slot_by_session[session] = slot
+                        self._run(self.navigator.activate_radioarchiwista_preset(
+                            row,
+                            open_player=self._session_open_player_on_preset(session),
+                        ))
+
+                    def recording_failed(_error: Exception) -> None:
+                        if self.navigator.active is SessionId.RADIOARCHIWISTA:
+                            self.announcer.say(i18n.tr(
+                                "presets.activate.archiveFailed", slot=spoken
+                            ))
+
+                    self.runner.submit(
+                        "radioarchiwista-preset", load_recording,
+                        play_recording, recording_failed,
+                    )
+                    return
                 if entry.target_kind == "rarchLatest":
                     self._last_preset_slot_by_session[session] = slot
                     self._open_radioarchiwista_latest()
@@ -22603,7 +22637,9 @@ class LiteFrame(wx.Frame):
                         LibraryView.RADIOARCHIWISTA_YEARS, slug
                     ))
                     return
-                self.announcer.say(f"Preset {spoken} nie wskazuje folderu Radio Archiwisty")
+                self.announcer.say(i18n.tr(
+                    "presets.activate.archiveUnsupported", slot=spoken
+                ))
                 return
 
             if session is SessionId.RADIO:
@@ -28090,10 +28126,15 @@ class LiteFrame(wx.Frame):
                 ):
                     return
             library_rows = subscription_rows(subscriptions)
+            effective_preferred_id = preferred_id
+            if completion_message and state.model.selected_id in {
+                row.item_id for row in library_rows
+            }:
+                effective_preferred_id = state.model.selected_id
             self._podcast_library_rows = library_rows
             events = self.navigator.apply_podcast_library(
                 library_rows,
-                preferred_id=preferred_id,
+                preferred_id=effective_preferred_id,
                 sort_label=sort_label,
                 order_matches_amc=order_matches_amc,
             )
@@ -38031,11 +38072,17 @@ class LiteFrame(wx.Frame):
         if self._youtube_playback_active():
             if self._youtube_status.get("state") == 1:
                 self._youtube_surface.pause()
-                self.announcer.say(i18n.ui_text("YouTube: pauza"))
+                LiteFrame._announce_transport_message(
+                    self, self.navigator.active, "playback",
+                    i18n.ui_text("YouTube: pauza"),
+                )
             else:
                 if self.navigator.view is View.PLAYER:
                     self._youtube_surface.play()
-                    self.announcer.say(i18n.ui_text("YouTube: wznowiono"))
+                    LiteFrame._announce_transport_message(
+                        self, self.navigator.active, "playback",
+                        i18n.ui_text("YouTube: wznowiono"),
+                    )
                 else:
                     self.announcer.say(i18n.ui_text("Otwórz odtwarzacz filmu, aby wznowić YouTube"))
             return
@@ -38049,9 +38096,10 @@ class LiteFrame(wx.Frame):
                 self.runner.submit(
                     "tidal-native-transport",
                     lambda: client.pause_resume(SessionId.TIDAL.value),
-                    lambda payload: self.announcer.say(
+                    lambda payload: LiteFrame._announce_transport_message(
+                        self, SessionId.TIDAL, "playback",
                         "TIDAL w AMC: pauza" if (payload or {}).get("paused")
-                        else "TIDAL w AMC: wznowiono"
+                        else "TIDAL w AMC: wznowiono",
                     ),
                     lambda _error: self.announcer.say(
                         "TIDAL nie przyjął polecenia Spacji. "
@@ -38061,17 +38109,22 @@ class LiteFrame(wx.Frame):
                 return
             if not self._tidal_desktop_has_playback:
                 self.announcer.say(
-                    "Najpierw uruchom utwór w oryginalnym TIDALu"
+                    "Wybierz utwór z listy, aby rozpocząć odtwarzanie"
                 )
                 return
 
             def tidal_done(payload: dict) -> None:
                 result = payload or {}
+                message = str(
+                    result.get("message") or "Oryginalny TIDAL nie odpowiada"
+                )
                 if not bool(result.get("handled")):
                     self._tidal_desktop_has_playback = False
-                self.announcer.say(str(
-                    result.get("message") or "Oryginalny TIDAL nie odpowiada"
-                ))
+                    self.announcer.say(message)
+                else:
+                    LiteFrame._announce_transport_message(
+                        self, SessionId.TIDAL, "playback", message,
+                    )
 
             self.runner.submit(
                 "tidal-transport",

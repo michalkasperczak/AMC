@@ -203,6 +203,10 @@ def test_recording_history_refresh_preserves_selected_item_id() -> None:
 def test_enter_confirming_shift_f2_cannot_activate_file_until_rename_finishes() -> None:
     activated: list[bool] = []
     frame = SimpleNamespace(
+        navigator=SimpleNamespace(
+            active=SessionId.FILES,
+            session=SimpleNamespace(model=SimpleNamespace(selected_row=None)),
+        ),
         _local_file_rename_pending=True,
         _local_file_rename_activation_guard_until=0.0,
         _activate=lambda: activated.append(True),
