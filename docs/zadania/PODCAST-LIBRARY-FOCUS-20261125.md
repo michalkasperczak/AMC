@@ -42,3 +42,11 @@ Następny krok: wykonać odbiór `Ctrl+Shift+L`, `Delete` oraz fokusu NVDA na rz
 ## Korekta 28.11.2026 — wybór po Ctrl+Shift+L
 
 Późniejsze zgłoszenie użytkownika zastępuje założenie, że wcześniejsza poprawka z alpha.528 definitywnie rozwiązała skok kursora. Odpowiedź zmiany Biblioteki jest asynchroniczna: użytkownik może w tym czasie wskazać inny podcast. Po zakończeniu operacji w otwartej Bibliotece AMC zachowuje aktualnie wybrany, nadal istniejący wiersz. Jeśli usunięto właśnie wybrany wiersz, wybiera widocznego sąsiada; przy dodaniu nie przenosi kursora automatycznie do nowego źródła. Test opóźnionej odpowiedzi i dwa powiązane moduły: 19 zaliczonych. Ręczny odbiór fokusu NVDA w zainstalowanym programie nadal jest potrzebny.
+
+## Audyt 28.11.2026 — druga faza asynchronicznego odświeżenia
+
+PL: Po `Ctrl+Shift+L` użytkownik może przesunąć kursor również podczas ponownego odczytu Biblioteki. Poprawka odczytuje wskazanie tuż przed podmianą wierszy i zachowuje je, jeśli nadal istnieje w nowej liście. Gdy zaznaczony podcast został usunięty, pozostaje wcześniej ustalony widoczny sąsiad. Komunikat końcowy jest wypowiadany po aktualizacji listy. Skrót, menu, pomoc i paleta poleceń nie zmieniają się.
+
+EN: After `Ctrl+Shift+L`, the user may move the cursor during the second asynchronous library read. The refresh keeps that latest selection if it still exists in the returned rows. If the selected source was removed, the previously chosen visible neighbour remains selected. The completion message follows the list update. Shortcut, menu, help, and command palette remain unchanged.
+
+Testy celowane: `pytest -q wxlite/tests/test_podcast_library_queue.py wxlite/tests/test_podcast_download.py -p no:cacheprovider` — 22 passed. Nowy test najpierw odtworzył skok kursora (1 failed przed poprawką), a po poprawce oba nowe scenariusze przeszły. Nie wykonano w tym audycie kompilacji, instalacji, publikacji ani fizycznego odbioru NVDA; odbiór w zainstalowanym AMC pozostaje otwarty. Wersja i commit wydania: do uzupełnienia przez integrację wydania.

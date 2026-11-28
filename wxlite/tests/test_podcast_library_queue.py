@@ -356,3 +356,80 @@ def test_generic_queue_dispatches_podcasts_before_local_files() -> None:
     gui.LiteFrame._toggle_queue_membership(frame, True)
 
     assert calls == [True]
+
+
+def test_library_refresh_after_async_membership_keeps_latest_selection() -> None:
+    """A second background read must not undo navigation after Ctrl+Shift+L."""
+    before = PodcastSubscription("source-b", "Source B", 0)
+    after = PodcastSubscription("source-c", "Source C", 0)
+    navigator = gui.Navigator()
+    navigator.active = SessionId.PODCASTS
+    navigator.apply_podcast_library([before.as_row(), after.as_row()])
+    navigator.session.model.select_id(before.subscription_id)
+    jobs = []
+    spoken = []
+    frame = SimpleNamespace(
+        navigator=navigator,
+        podcasts=SimpleNamespace(
+            is_available=True,
+            ordered_subscriptions=lambda *_args, **_kwargs: ([before, after], True),
+        ),
+        runner=SimpleNamespace(submit=lambda name, work, done, failed: jobs.append(
+            (name, work, done, failed)
+        )),
+        announcer=SimpleNamespace(say=spoken.append),
+        _podcast_library_sort_mode="custom",
+        _sync_views=lambda: None,
+    )
+
+    gui.LiteFrame._open_podcast_library(
+        frame,
+        preferred_id=before.subscription_id,
+        completion_message="Library updated",
+    )
+    assert jobs[0][0] == "podcast-view"
+    navigator.session.model.select_id(after.subscription_id)
+    _name, work, done, _failed = jobs.pop()
+    done(work())
+
+    assert navigator.session.model.selected_id == after.subscription_id
+    assert spoken == ["Library updated"]
+
+
+def test_library_refresh_uses_neighbour_if_removed_row_is_still_selected() -> None:
+    """The preferred neighbour wins when the current ID has been removed."""
+    removed = PodcastSubscription("source-a", "Removed", 0)
+    before = PodcastSubscription("source-b", "Before", 0)
+    neighbour = PodcastSubscription("source-c", "Neighbour", 0)
+    navigator = gui.Navigator()
+    navigator.active = SessionId.PODCASTS
+    navigator.apply_podcast_library([
+        removed.as_row(), before.as_row(), neighbour.as_row(),
+    ])
+    navigator.session.model.select_id(removed.subscription_id)
+    jobs = []
+    spoken = []
+    frame = SimpleNamespace(
+        navigator=navigator,
+        podcasts=SimpleNamespace(
+            is_available=True,
+            ordered_subscriptions=lambda *_args, **_kwargs: ([before, neighbour], True),
+        ),
+        runner=SimpleNamespace(submit=lambda name, work, done, failed: jobs.append(
+            (name, work, done, failed)
+        )),
+        announcer=SimpleNamespace(say=spoken.append),
+        _podcast_library_sort_mode="custom",
+        _sync_views=lambda: None,
+    )
+
+    gui.LiteFrame._open_podcast_library(
+        frame,
+        preferred_id=neighbour.subscription_id,
+        completion_message="Library updated",
+    )
+    _name, work, done, _failed = jobs.pop()
+    done(work())
+
+    assert navigator.session.model.selected_id == neighbour.subscription_id
+    assert spoken == ["Library updated"]
