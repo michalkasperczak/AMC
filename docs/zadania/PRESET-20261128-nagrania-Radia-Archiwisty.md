@@ -9,7 +9,7 @@
 - Model `needs_preset_target` zasila menu i paletę; istniejące opisy skrótów w pomocy pozostają wspólne. Osobna akcja folderowa Radia Archiwisty nadal działa tylko na stacji i „Najnowszych nagraniach”.
 - Testy źródeł, nawigacji, presetów i skrótów: 77 zaliczonych (`test_radioarchiwista_recording_presets.py`, `test_radioarchiwista_source.py`, `test_profile_presets.py`, `test_podcast_presets.py`). W tym test granicy północy, świeżego URL, braku celu, pozycji odtwarzania oraz parytetu skrót/menu/paleta/pomoc.
 - Stan: zmiany modelu, źródła, nawigacji i tłumaczeń są gotowe. Integracja gałęzi `_activate_preset` w GUI, build, instalacja, publikacja i ręczny odbiór NVDA są osobnymi etapami raportowanymi przez koordynatora. Zachowanie identyczne w Public i Test; Apple Music i HEOS poza tym zakresem.
-- Wersja docelowa: po alpha.535. Migracja danych: niepotrzebna; starsze presety stacji i listy pozostają bez zmian.
+- Wersja docelowa: po alpha.535. Migracja danych: niepotrzebna; starsze presety stacji i listy pozostają bez zmian. Commit źródeł i testu: `3d03e759`. Osobny audyt istniejącego Ctrl+Z Ulubionych w Podcastach/YouTube oraz presetów profilu: 43 testy zaliczone, bez nowych zmian w mechanizmie cofania.
 
 ## English
 
@@ -19,4 +19,5 @@
 - A missing recording is announced as “The recording in preset {slot} is no longer available in the archive”; a read failure has a separate message. No cached MP3 URL is played.
 - The existing command model supplies menu, palette and help parity. The separate archive folder command still applies only to a station or Latest recordings.
 - Targeted source, navigation, preset and shortcut tests: 77 passed, including midnight, fresh URL, missing target, position and command parity. GUI integration, build, install, release and a manual NVDA check remain distinct milestones.
-- Target version: after alpha.535. No data migration is required. Public and Test share this behavior; Apple Music and HEOS are outside this task.
+- Target version: after alpha.535. No data migration is required. Public and Test share this behavior; Apple Music and HEOS are outside this task. Source/test commit: `3d03e759`. A separate audit of existing Podcasts/YouTube Favorites Ctrl+Z and profile presets passed 43 tests; no undo code was changed.
+
