@@ -343,6 +343,7 @@ def test_bundle_manifest_profile_is_explicit_and_public_is_restricted():
     assert manifest["releaseProfile"] == "public"
     assert manifest["displayName"] == "AMC Public"
     assert "displayVersion" in manifest
+    assert manifest["version"] == bundle.project_version()
     assert manifest["installId"] == "AMC.Public.win-x64"
     assert manifest["updateChannel"] == "stable"
     assert manifest["sessions"] == [

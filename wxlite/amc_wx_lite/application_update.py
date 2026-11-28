@@ -68,6 +68,7 @@ class ApplicationUpdateRelease:
     channel: str
     display_name: str
     display_version: str
+    version: str
     source_revision: str
     summary: str
     installer: ReleaseAsset
@@ -80,19 +81,22 @@ class ApplicationUpdateCheck:
     current_display_version: str
     available: bool
     release: ApplicationUpdateRelease | None
+    current_version: str | None = None
 
     @property
     def information_text(self) -> str:
         if self.available and self.release is not None:
             return (
                 f"Dostępna wersja: {self.release.display_name} — "
-                f"{self.release.display_version}.\n\n"
+                f"{self.release.version}.\n\n"
                 f"Co nowego:\n{self.release.summary}"
             )
-        return (
-            f"Masz najnowszą wersję {self.profile.display_name} dla tego "
-            f"kanału.\n\nBieżąca wersja: {self.current_display_version}."
+        message = (
+            f"Masz najnowszą wersję {self.profile.display_name} dla tego kanału."
         )
+        if self.current_version is not None:
+            message += f"\n\nBieżąca wersja: {self.current_version}."
+        return message
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +218,16 @@ def _required_text(payload: dict[str, object], name: str, maximum: int = 512) ->
     if not text or len(text) > maximum or "\x00" in text:
         raise ApplicationUpdateIntegrityError("Manifest aktualizacji jest nieprawidłowy")
     return text
+
+
+def _semantic_version(payload: dict[str, object], name: str = "version") -> str:
+    value = _required_text(payload, name, 64)
+    if re.fullmatch(
+        r"[0-9]+(?:\.[0-9]+){2}(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?"
+        r"(?:\+[0-9A-Za-z.-]+)?", value,
+    ) is None:
+        raise ApplicationUpdateIntegrityError("Nieprawidłowy numer wersji AMC")
+    return value
 
 
 def _required_int(payload: dict[str, object], name: str) -> int:
@@ -350,6 +364,7 @@ def _validated_release(
         raise ApplicationUpdateIntegrityError("Wydanie jest przeznaczone dla innego AMC")
     display_version = _required_text(manifest, "displayVersion", 64)
     _display_datetime(display_version)
+    version = _semantic_version(manifest)
     source_revision = _source_revision(_required_text(manifest, "sourceRevision", 64))
     summary = _required_text(manifest, "summary", 8_000)
     installer_payload = manifest.get("installer")
@@ -376,6 +391,7 @@ def _validated_release(
         channel=profile.update_channel,
         display_name=profile.display_name,
         display_version=display_version,
+        version=version,
         source_revision=source_revision,
         summary=summary,
         installer=asset,
@@ -396,6 +412,9 @@ def check_for_application_update(
     current_display = _required_text(installed, "displayVersion", 64)
     current_time = _display_datetime(current_display)
     current_revision = _source_revision(_required_text(installed, "sourceRevision", 64))
+    current_version = (
+        _semantic_version(installed) if "version" in installed else None
+    )
 
     releases = _json_list(
         fetch_bytes(RELEASES_API, MAX_JSON_BYTES),
@@ -403,7 +422,9 @@ def check_for_application_update(
     )
     selected = _latest_channel_release(releases, profile)
     if selected is None:
-        return ApplicationUpdateCheck(profile, current_display, False, None)
+        return ApplicationUpdateCheck(
+            profile, current_display, False, None, current_version
+        )
     tag, assets = selected
     manifest_name = f"amc-update-{profile.profile_id}.json"
     manifest_asset = assets.get(manifest_name.casefold())
@@ -426,7 +447,12 @@ def check_for_application_update(
     available = release_time > current_time or (
         release_time == current_time and release.source_revision != current_revision
     )
-    return ApplicationUpdateCheck(profile, current_display, available, release)
+    if (current_version is None and release.source_revision == current_revision
+            and release.display_version == current_display):
+        current_version = release.version
+    return ApplicationUpdateCheck(
+        profile, current_display, available, release, current_version
+    )
 
 
 def _default_update_cache(profile: ReleaseProfile) -> Path:

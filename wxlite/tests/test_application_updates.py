@@ -159,6 +159,35 @@ def test_profile_selects_only_its_fixed_update_channel(
     assert result.release.profile_id == profile_id
     assert result.release.channel == PROFILES[profile_id].update_channel
     assert "kanał" not in result.information_text.casefold()
+    assert "Dostępna wersja: " in result.information_text
+    assert "0.1.0-alpha.434" in result.information_text
+    assert "27.10.2026, 09:00" not in result.information_text
+
+
+
+def test_current_release_uses_numeric_version_even_for_legacy_installed_manifest(
+    tmp_path: Path,
+) -> None:
+    mapping, _package = _release_fixture(
+        tmp_path,
+        profile_id="test",
+        current="27.10.2026, 09:00",
+        available="27.10.2026, 09:00",
+    )
+    installed_path = tmp_path / "bundle-manifest.json"
+    installed = json.loads(installed_path.read_text(encoding="utf-8"))
+    assert "version" not in installed  # alpha.536 and older bundles
+    installed["sourceRevision"] = "2" * 40
+    installed_path.write_text(json.dumps(installed), encoding="utf-8")
+
+    result = check_for_application_update(
+        root=tmp_path,
+        fetch_bytes=lambda url, _maximum: mapping[url],
+    )
+
+    assert not result.available
+    assert result.information_text.endswith("Bieżąca wersja: 0.1.0-alpha.434.")
+    assert "27.10.2026, 09:00" not in result.information_text
 
 
 def test_older_release_never_downgrades_a_newer_local_build(tmp_path: Path) -> None:
@@ -173,6 +202,30 @@ def test_older_release_never_downgrades_a_newer_local_build(tmp_path: Path) -> N
         fetch_bytes=lambda url, _maximum: mapping[url],
     )
     assert not result.available
+
+
+
+def test_no_channel_release_uses_version_from_installed_bundle(tmp_path: Path) -> None:
+    mapping, _package = _release_fixture(
+        tmp_path,
+        profile_id="public",
+        current="27.10.2026, 09:00",
+        available="27.10.2026, 09:00",
+    )
+    installed_path = tmp_path / "bundle-manifest.json"
+    installed = json.loads(installed_path.read_text(encoding="utf-8"))
+    installed["version"] = "0.1.0-alpha.537"
+    installed_path.write_text(json.dumps(installed), encoding="utf-8")
+    releases_url = application_update.RELEASES_API
+    mapping[releases_url] = b"[]"
+
+    result = check_for_application_update(
+        root=tmp_path,
+        fetch_bytes=lambda url, _maximum: mapping[url],
+    )
+
+    assert not result.available
+    assert result.information_text.endswith("Bieżąca wersja: 0.1.0-alpha.537.")
 
 
 def test_foreign_profile_manifest_is_rejected_before_download(tmp_path: Path) -> None:
@@ -268,6 +321,7 @@ def test_launch_uses_verified_updater_and_requests_installer_cleanup(
         channel="test",
         display_name="AMC Test",
         display_version="27.10.2026, 09:00",
+        version="0.1.0-alpha.434",
         source_revision="2" * 40,
         summary="Zmiany",
         installer=application_update.ReleaseAsset(
