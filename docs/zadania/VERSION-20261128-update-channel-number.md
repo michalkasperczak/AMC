@@ -19,3 +19,10 @@ PL: Naciśnij `F11`, aby sprawdzić aktualizację. AMC pokaże numer aktualnej l
 EN: Press `F11` to check for updates. AMC shows the numeric installed or available version. The window title keeps its build date and time. The change applies to Test and Public.
 
 Szkic wymaga odbioru użytkownika i nie jest automatycznie publikowaną instrukcją. / This draft needs user review and is not automatically published as an approved guide.
+
+
+## Wynik wydania / Release outcome
+
+Wydanie alpha.537: źródło `63ed49f5`, build GitHub `46147979959`, publikacja `46148545568`; oba profile opublikowano i zainstalowano. Bezokienkowy test uruchomiony kodem z każdej instalacji i połączony z bieżącym GitHubem potwierdził „Bieżąca wersja: 0.1.0-alpha.537.”, bez daty w treści. Szczegóły, rozmiary i SHA-256: `RELEASE-ALPHA537-20261128-Test-Public.md`. Ręczny odbiór NVDA otwarty.
+
+English: Both profiles were built, published and installed from `63ed49f5`. A headless check using each installed runtime and the live GitHub release confirmed the exact numeric update text. Manual NVDA acceptance remains open.
