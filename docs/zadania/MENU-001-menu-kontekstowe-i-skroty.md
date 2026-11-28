@@ -259,3 +259,7 @@ poprawną bazę Podcastów, zamiast kończyć start z powodu braku pliku.
   `2026.10.19-8093e22adfa9b6abfc72c35c5c7029eaaade88c8-718893c9`;
   zweryfikowane 19 października 2026.
 - Publikacja: niewykonana i niedozwolona bez osobnego polecenia użytkownika.
+
+## Wydanie alpha.538 / Release alpha.538
+
+Zmiana źródłowa została opublikowana w AMC Test i AMC Public `0.1.0-alpha.538` z commitu `5c91b42a8f6c0f50bb0993ff5abea72ffbf599b0`; dwa zadania GitHub Actions build `46198730011` i publish `46199572515` zakończyły się powodzeniem. Stan instalacji lokalnej i żywego odbioru opisuje [rekord wydania](RELEASE-ALPHA538-20261129-Test-Public.md). English: the source change is published in both profiles; local installation and live NVDA acceptance are separate states.

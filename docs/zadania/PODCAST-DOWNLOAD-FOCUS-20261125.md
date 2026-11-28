@@ -57,3 +57,7 @@ Materiał do dokumentacji użytkownika: podczas pobierania odcinka możesz przeg
 Testy: `PYTHONPATH=wxlite python -m pytest -q wxlite/tests/test_podcast_download.py` — 11/11 zaliczonych; nowe regresje obejmują rozjazd natywnego fokusu i modelu w obu fazach asynchronicznych oraz brak sfokusowanego wiersza. `python -m compileall -q wxlite/amc_wx_lite/gui.py` i `git diff --check` — kod 0. Testy uruchomiono 28.11.2026; nie wykonano żywego odbioru NVDA. Kod nie jest jeszcze dowodem kompilacji instalatora, instalacji ani wydania. Dokładny numer wersji i commit dopisać po wspólnej publikacji.
 
 Znane ograniczenie: testy nie obserwują zdarzeń MSAA/UIA i wypowiedzi NVDA na fizycznym oknie Windows. Odbiór na żywo nadal jest otwarty.
+
+## Wydanie alpha.538 / Release alpha.538
+
+Zmiana źródłowa została opublikowana w AMC Test i AMC Public `0.1.0-alpha.538` z commitu `5c91b42a8f6c0f50bb0993ff5abea72ffbf599b0`; dwa zadania GitHub Actions build `46198730011` i publish `46199572515` zakończyły się powodzeniem. Stan instalacji lokalnej i żywego odbioru opisuje [rekord wydania](RELEASE-ALPHA538-20261129-Test-Public.md). English: the source change is published in both profiles; local installation and live NVDA acceptance are separate states.

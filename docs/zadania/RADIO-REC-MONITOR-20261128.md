@@ -50,3 +50,7 @@ wx/MSW may deliver translated punctuation or ASCII control characters through `E
 Draft guide: In Recording Monitor, use Left/Right to seek by 10 seconds, Shift+Left/Right by 30 seconds and Ctrl+Left/Right by one minute. `Ctrl+Shift+E/R/T` announces elapsed, remaining and total available buffer time. `Shift+,` slows playback, `Shift+.` speeds it up, and `Ctrl+.` resets normal speed. `F1` lists these commands. Both Test and Public include the listener.
 
 Verification: five translated-key cases and one repeated-arrow case and one failure-reset case pass; the full recording Python module passes 66/66. Live NVDA/audio acceptance, GitHub build, installation and publication are separate pending stages. Base version: alpha.537; final commit/release to be recorded after integration.
+
+## Wydanie alpha.538 / Release alpha.538
+
+Zmiana źródłowa została opublikowana w AMC Test i AMC Public `0.1.0-alpha.538` z commitu `5c91b42a8f6c0f50bb0993ff5abea72ffbf599b0`; dwa zadania GitHub Actions build `46198730011` i publish `46199572515` zakończyły się powodzeniem. Stan instalacji lokalnej i żywego odbioru opisuje [rekord wydania](RELEASE-ALPHA538-20261129-Test-Public.md). English: the source change is published in both profiles; local installation and live NVDA acceptance are separate states.

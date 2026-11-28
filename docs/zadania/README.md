@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**AMC Test i Public alpha.538 / 29.11.2026: opublikowane na GitHubie; instalacja lokalna czeka na koniec chronionego nagrania.** Poprawiono odsłuch nagrania (czas, prędkość, szybkie strzałki), fokus po Ctrl+D w Podcastach i YouTube oraz menu kontekstowe, w tym zakres „oryginalnego TIDALa”. Test i Public mają te same poprawki; Apple Music i HEOS są tylko w Test. Żywy odbiór NVDA i AirPlay pozostają otwarte. [Dowody wydania](RELEASE-ALPHA538-20261129-Test-Public.md), [szkic instrukcji PL/EN](ALPHA538-instrukcja-i-lista-zmian-szkic.md).
+
 **AMC Test i Public alpha.537 / 28.11.2026: opublikowane na GitHubie i zainstalowane.** F11 pokazuje numer wersji zamiast daty; tytuł okna nadal zawiera czas kompilacji. Test i Public zwracają „Bieżąca wersja: 0.1.0-alpha.537.”. [Dowody wydania](RELEASE-ALPHA537-20261128-Test-Public.md), [szkic instrukcji PL/EN](VERSION-20261128-update-channel-number.md).
 
 **AMC Test i Public alpha.536 / 28.11.2026: wydane na GitHubie i zainstalowane.** Wspólny odsłuch nagrań ma poprawkę ponownego otwarcia; pojedyncze nagrania Radia Archiwisty można zapisać jako presety; Spacja TIDAL/YouTube respektuje ustawienia mowy, a Ctrl+Shift+L zachowuje nowszy wybór podcastu. Apple Music i HEOS są tylko w Test. Odbiór NVDA i próba AirPlay na Sonosie Biuro pozostają otwarte. [Dowody wydania](RELEASE-ALPHA536-20261128-Test-Public.md), [szkic instrukcji PL/EN](ALPHA536-instrukcja-i-lista-zmian-szkic.md).
