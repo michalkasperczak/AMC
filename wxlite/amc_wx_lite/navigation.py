@@ -2525,6 +2525,38 @@ class Navigator:
             state.view = View.PLAYER
         return [PlayTrack(target.path, target.item_id, target.title), Announce(target.title)]
 
+    def activate_radioarchiwista_preset(
+        self, target: Row, *, open_player: bool
+    ) -> list[object]:
+        """Play one freshly resolved recording without moving the list cursor."""
+
+        if self.active is not SessionId.RADIOARCHIWISTA:
+            return [Announce("Preset należy do Radia Archiwisty")]
+        if target.kind != "recording" or not target.url:
+            return [Announce("Ten preset nie wskazuje nagrania do odtworzenia")]
+        state = self.sessions[SessionId.RADIOARCHIWISTA]
+        was_player = state.view is View.PLAYER
+        if not was_player:
+            state.player_entry_anchor_id = state.model.selected_id
+        state.list_anchor_id = target.item_id
+        state.now_playing_id = target.item_id
+        state.now_playing_title = target.title
+        state.pending_material_id = profile_material_id(target.item_id)
+        self._set_playback_source(state, (target,))
+        state.radioarchiwista_queue_active = False
+        if was_player or open_player:
+            state.view = View.PLAYER
+        return [
+            PlayMedia(
+                target.url,
+                target.item_id,
+                target.title,
+                position_seconds=target.position_seconds,
+                duration_seconds=max(0, target.duration_ticks / 10_000_000),
+            ),
+            Announce(target.title),
+        ]
+
     def activate_podcast_preset(
         self, target: Row, *, open_player: bool
     ) -> list[object]:

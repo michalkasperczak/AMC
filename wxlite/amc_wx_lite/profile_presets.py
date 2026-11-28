@@ -376,6 +376,23 @@ def target_from_row(session: SessionId, row: Row | None) -> PresetTarget | None:
     if row is None or row.kind == "parent" or not row.title.strip():
         return None
     if session is SessionId.RADIOARCHIWISTA:
+        if (
+            row.kind == "recording"
+            and row.url
+            and row.service_id
+            and row.service_start_utc
+        ):
+            from .radioarchiwista_source import check_slug, recording_item_id
+            try:
+                slug = check_slug(row.service_id)
+            except RuntimeError:
+                return None
+            if row.item_id != recording_item_id(slug, row.service_start_utc):
+                return None
+            return PresetTarget(
+                row.item_id, "rarchRecording",
+                row.service_title or row.title, None,
+            )
         if row.service_kind == "rarchLatest":
             return PresetTarget("rarch:latest", "rarchLatest", "Najnowsze nagrania", None)
         if row.service_kind == "rarchStation" and row.service_id:

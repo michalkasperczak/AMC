@@ -120,6 +120,22 @@ def recording_item_id(station_slug: str, utc_started_at: str) -> str:
     return f"rarch:rec:{station_slug}:{stamped}"
 
 
+def recording_preset_parts(item_id: str) -> tuple[str, int, int, int] | None:
+    """Extract the UTC date candidate from a stable recording ID."""
+
+    parts = item_id.split(":", 3)
+    if len(parts) != 4 or parts[:2] != ["rarch", "rec"]:
+        return None
+    slug, timestamp = parts[2], parts[3]
+    if not _SLUG_PATTERN.fullmatch(slug) or len(timestamp) < 11 or timestamp[10] != "T":
+        return None
+    try:
+        day = datetime.date.fromisoformat(timestamp[:10])
+    except ValueError:
+        return None
+    return slug, day.year, day.month, day.day
+
+
 def station_item_id(station_slug: str) -> str:
     return f"rarch:station:{check_slug(station_slug)}"
 
@@ -453,6 +469,12 @@ def recording_rows(
             show_kind=False,
             url=recording.audio_url,
             service_id=recording.station_slug,
+            service_title=(
+                f"{recording.station_name}, {recording.local_label}"
+                if recording.local_label else
+                f"{recording.station_name}, {recording.local_date_label}, "
+                f"{recording.local_hour_label}"
+            ),
             service_start_utc=recording.utc_started_at,
             position_seconds=position,
             duration_ticks=int(recording.duration_seconds * 10_000_000),
@@ -506,6 +528,12 @@ def latest_rows(
             show_kind=False,
             url=recording.audio_url,
             service_id=recording.station_slug,
+            service_title=(
+                f"{recording.station_name}, {recording.local_label}"
+                if recording.local_label else
+                f"{recording.station_name}, {recording.local_date_label}, "
+                f"{recording.local_hour_label}"
+            ),
             service_start_utc=recording.utc_started_at,
             position_seconds=position,
             duration_ticks=int(recording.duration_seconds * 10_000_000),
@@ -1025,6 +1053,47 @@ class RadioarchiwistaSource:
             if item.get("item_id") == item_id:
                 return _favorite_to_recording(item)
         return None
+
+    def preset_recording_row(self, item_id: str) -> Row | None:
+        """Re-read a saved recording from its day shard before playback."""
+
+        parts = recording_preset_parts(item_id)
+        if parts is None:
+            return None
+        # Shards use the Polish local date. An hour near UTC midnight can be
+        # stored under the next day, so check at most two adjacent shards.
+        utc_day = datetime.date(*parts[1:])
+        recording = None
+        first_error = None
+        loaded_any = False
+        for day in (utc_day, utc_day + datetime.timedelta(days=1)):
+            try:
+                recordings, _cached = self.recordings(
+                    parts[0], day.year, day.month, day.day
+                )
+            except RadioarchiwistaError as error:
+                if first_error is None:
+                    first_error = error
+                continue
+            loaded_any = True
+            recording = next(
+                (item for item in recordings if item.item_id == item_id), None
+            )
+            if recording is not None:
+                break
+        if recording is None:
+            if loaded_any:
+                return None
+            if first_error is not None:
+                raise first_error
+            return None
+        if not recording.audio_url:
+            return None
+        row = replace(
+            _recording_row_from_record(recording),
+            position_seconds=self.position_for(item_id),
+        )
+        return self.apply_aliases([row])[0]
 
     def latest_recordings(
         self,
