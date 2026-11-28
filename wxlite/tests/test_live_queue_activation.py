@@ -387,6 +387,7 @@ def _frame_for_queue_status(payload: dict):
     frame.runner = SimpleNamespace(submit=lambda slot, work, done, failed: done(work()))
     frame.announcer = SimpleNamespace(say=lambda *a, **k: None)
     frame.navigator = Navigator()
+    frame._youtube_active_item_id = None
     captured: list = []
     frame._run = lambda effects: captured.extend(effects)
     return frame, captured

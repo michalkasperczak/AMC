@@ -896,3 +896,193 @@ def test_biezace_tempo_jest_osobne_dla_pliki_i_podcasty():
     assert method(frame, SessionId.FILES) == 1.5
     assert method(frame, SessionId.PODCASTS) == 1.75
     assert state.options.rate == 0.75, "sesje nie przepisuja ustawienia ogolnego"
+
+
+# 6. TIDAL: Space must use the same inherited session speech policy as other
+# playback sessions. The host response may contain a full audio description,
+# but it belongs to NVDA+End and never to the transport confirmation.
+def _run_tidal_native_space(*, global_enabled=True, global_playback=True,
+                            own_playback=None, fail=False):
+    from amc_wx_lite.transport_parity import MessagePolicy
+
+    class FrameShim:
+        pass
+
+    FrameShim._session_messages = real_method(
+        "_session_messages", {"MessagePolicy": MessagePolicy}
+    )
+    FrameShim._announce_transport_message = real_method(
+        "_announce_transport_message", {"LiteFrame": FrameShim}
+    )
+    play_pause = real_method("_play_pause", {"LiteFrame": FrameShim})
+
+    class TidalClient(FakeClient):
+        def pause_resume(self, session_id=None):
+            if fail:
+                raise RuntimeError("synthetic transport failure")
+            result = super().pause_resume(session_id)
+            result["currentPlaybackText"] = (
+                "źródło AAC, jakość stratna, 321 kb/s, utwór"
+            )
+            return result
+
+    spoken: list[str] = []
+    shown: list[str] = []
+    client = TidalClient()
+    frame = SimpleNamespace(
+        navigator=SimpleNamespace(active=SessionId.TIDAL),
+        client=client,
+        _youtube_playback_active=lambda: False,
+        _tidal_native_has_playback=True,
+        runner=ImmediateRunner(),
+        messages=MessagePolicy(
+            enabled=global_enabled, playback_messages=global_playback
+        ),
+        state=SimpleNamespace(session_overrides={
+            "tidal": SessionPlaybackOverrides(
+                message_playback_messages=own_playback
+            ),
+        }),
+        announcer=SimpleNamespace(say=spoken.append, show=shown.append),
+    )
+    play_pause(frame)
+    if not fail:
+        play_pause(frame)
+    return spoken, shown, client.calls, frame.runner.submitted
+
+
+def test_tidal_native_space_inherits_and_overrides_playback_speech():
+    cases = (
+        (True, True, None, True),
+        (True, False, None, False),
+        (True, True, False, False),
+        (True, False, True, True),
+        (False, True, True, False),
+    )
+    for global_enabled, global_playback, own_playback, audible in cases:
+        spoken, shown, calls, submitted = _run_tidal_native_space(
+            global_enabled=global_enabled,
+            global_playback=global_playback,
+            own_playback=own_playback,
+        )
+        expected = ["TIDAL w AMC: pauza", "TIDAL w AMC: wznowiono"]
+        assert (spoken if audible else shown) == expected
+        assert (shown if audible else spoken) == []
+        assert [item[0] for item in calls] == [
+            "transport.pauseResume", "transport.pauseResume"
+        ]
+        assert submitted == ["tidal-native-transport"] * 2
+        assert "AAC" not in str(spoken) + str(shown)
+
+
+def test_tidal_native_space_transport_error_stays_audible_when_muted():
+    spoken, shown, calls, submitted = _run_tidal_native_space(
+        global_enabled=False, global_playback=False,
+        own_playback=False, fail=True,
+    )
+    assert spoken == [
+        "TIDAL nie przyjął polecenia Spacji. Wybierz utwór ponownie z listy"
+    ]
+    assert shown == []
+    assert calls == []
+    assert submitted == ["tidal-native-transport"]
+
+
+def _speech_frame_shim():
+    from amc_wx_lite.transport_parity import MessagePolicy
+
+    class FrameShim:
+        pass
+
+    FrameShim._session_messages = real_method(
+        "_session_messages", {"MessagePolicy": MessagePolicy}
+    )
+    FrameShim._announce_transport_message = real_method(
+        "_announce_transport_message", {"LiteFrame": FrameShim}
+    )
+    return FrameShim
+
+
+def test_youtube_space_uses_podcast_session_playback_speech_policy():
+    from amc_wx_lite import i18n
+    from amc_wx_lite.transport_parity import MessagePolicy
+
+    shim = _speech_frame_shim()
+    play_pause = real_method("_play_pause", {"LiteFrame": shim, "i18n": i18n})
+    for own_playback, audible in ((None, True), (False, False)):
+        spoken: list[str] = []
+        shown: list[str] = []
+        status = {"state": 1}
+        surface = SimpleNamespace(
+            pause=lambda: status.update(state=2),
+            play=lambda: status.update(state=1),
+        )
+        frame = SimpleNamespace(
+            navigator=SimpleNamespace(
+                active=SessionId.PODCASTS, view=View.PLAYER
+            ),
+            client=FakeClient(),
+            _youtube_playback_active=lambda: True,
+            _youtube_status=status,
+            _youtube_surface=surface,
+            messages=MessagePolicy(enabled=True, playback_messages=True),
+            state=SimpleNamespace(session_overrides={
+                "podcasts": SessionPlaybackOverrides(
+                    message_playback_messages=own_playback
+                ),
+            }),
+            announcer=SimpleNamespace(say=spoken.append, show=shown.append),
+        )
+        play_pause(frame)
+        play_pause(frame)
+        expected = ["YouTube: pauza", "YouTube: wznowiono"]
+        assert (spoken if audible else shown) == expected
+        assert (shown if audible else spoken) == []
+
+
+def test_original_tidal_space_mutes_success_but_not_failure():
+    from amc_wx_lite.transport_parity import MessagePolicy
+
+    shim = _speech_frame_shim()
+    play_pause = real_method("_play_pause", {"LiteFrame": shim})
+    spoken: list[str] = []
+    shown: list[str] = []
+    result = {"handled": True, "message": "Oryginalny TIDAL: pauza"}
+    client = SimpleNamespace(
+        tidal_external_transport=lambda _action: result.copy()
+    )
+    frame = SimpleNamespace(
+        navigator=SimpleNamespace(active=SessionId.TIDAL),
+        client=client,
+        _youtube_playback_active=lambda: False,
+        _tidal_native_has_playback=False,
+        _tidal_desktop_has_playback=True,
+        runner=ImmediateRunner(),
+        messages=MessagePolicy(enabled=True, playback_messages=False),
+        state=SimpleNamespace(session_overrides={}),
+        announcer=SimpleNamespace(say=spoken.append, show=shown.append),
+    )
+    play_pause(frame)
+    assert spoken == []
+    assert shown == ["Oryginalny TIDAL: pauza"]
+    result.update(handled=False, message="Oryginalny TIDAL nie odpowiada")
+    play_pause(frame)
+    assert spoken == ["Oryginalny TIDAL nie odpowiada"]
+    assert shown == ["Oryginalny TIDAL: pauza"]
+    assert frame._tidal_desktop_has_playback is False
+
+
+def test_tidal_space_without_playback_prompts_for_native_list_selection():
+    shim = _speech_frame_shim()
+    play_pause = real_method("_play_pause", {"LiteFrame": shim})
+    spoken: list[str] = []
+    frame = SimpleNamespace(
+        navigator=SimpleNamespace(active=SessionId.TIDAL),
+        client=FakeClient(),
+        _youtube_playback_active=lambda: False,
+        _tidal_native_has_playback=False,
+        _tidal_desktop_has_playback=False,
+        announcer=SimpleNamespace(say=spoken.append),
+    )
+    play_pause(frame)
+    assert spoken == ["Wybierz utwór z listy, aby rozpocząć odtwarzanie"]
