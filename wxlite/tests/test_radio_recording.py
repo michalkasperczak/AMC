@@ -1414,6 +1414,118 @@ def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() ->
     assert dialog.stop_recording_requested
 
 
+@pytest.mark.parametrize(
+    ("key_code", "raw_code", "ctrl", "shift", "expected_speech", "expected_rate"),
+    [
+        (5, 0x45, True, True, "Od początku dostępnego fragmentu 1:10", None),
+        (18, 0x52, True, True, "Do końca bufora 0:30", None),
+        (20, 0x54, True, True, "Dostępny fragment 1:40", None),
+        (ord("<"), 0xBC, False, True, None, 0.75),
+        (ord(">"), 0xBE, False, True, None, 1.25),
+    ],
+)
+def test_recording_monitor_accepts_translated_windows_shortcuts(
+    key_code, raw_code, ctrl, shift, expected_speech, expected_rate,
+) -> None:
+    """wx/MSW may expose a translated char while the physical VK remains."""
+    spoken = []
+    issued = []
+    timeline = object()
+    dialog = SimpleNamespace(
+        timeline=timeline,
+        volume_slider=object(),
+        rate_choice=object(),
+        pause_button=object(),
+        _snapshot={"firstSeconds": 30, "positionSeconds": 100,
+                   "endSeconds": 130, "playbackRate": 1.0},
+        _COMMANDS=gui.RecordingMonitorDialog._COMMANDS,
+        _clock=gui.RecordingMonitorDialog._clock,
+        GetParent=lambda: SimpleNamespace(announcer=SimpleNamespace(say=spoken.append)),
+        _issue=lambda action, **kwargs: issued.append((action, kwargs)),
+    )
+
+    class Key:
+        def GetKeyCode(self):
+            return key_code
+
+        def GetRawKeyCode(self):
+            return raw_code
+
+        def ControlDown(self):
+            return ctrl
+
+        def ShiftDown(self):
+            return shift
+
+        def AltDown(self):
+            return False
+
+        def Skip(self):
+            raise AssertionError("The recording shortcut must not pass through")
+
+    original_focus = getattr(gui.wx.Window, "FindFocus", None)
+    gui.wx.Window.FindFocus = staticmethod(lambda: timeline)
+    try:
+        gui.RecordingMonitorDialog._on_key(dialog, Key())
+    finally:
+        if original_focus is None:
+            del gui.wx.Window.FindFocus
+        else:
+            gui.wx.Window.FindFocus = original_focus
+
+    assert spoken == ([expected_speech] if expected_speech else [])
+    assert issued == ([('rate', {'rate': expected_rate})] if expected_rate else [])
+
+
+def test_recording_monitor_repeated_arrows_accumulate_before_host_reply() -> None:
+    submitted = []
+    runner = SimpleNamespace(submit=lambda *args: submitted.append(args))
+    dialog = SimpleNamespace(
+        _closing=False, _busy=False, _pending=None, _requested_position=None,
+        _snapshot={"firstSeconds": 30, "positionSeconds": 100, "endSeconds": 180},
+        recording_id="recording-one", _monitor_token="dialog-one",
+        volume=35, start_position="live", _stream="monitor-dialog-1",
+        client=object(), runner=runner,
+    )
+    dialog._issue = lambda action, **kwargs: gui.RecordingMonitorDialog._issue(
+        dialog, action, **kwargs,
+    )
+    gui.RecordingMonitorDialog._move(dialog, 10)
+    gui.RecordingMonitorDialog._move(dialog, 10)
+    assert dialog._pending == ("seek", 120, None, None)
+    gui.RecordingMonitorDialog._move(dialog, -30)
+
+    assert len(submitted) == 1
+    assert dialog._pending == ("seek", 90, None, None)
+    assert dialog._requested_position == 90
+
+
+def test_recording_monitor_failure_clears_queued_seek() -> None:
+    submitted = []
+    spoken = []
+    runner = SimpleNamespace(submit=lambda *args: submitted.append(args))
+    status = SimpleNamespace(SetLabel=lambda _text: None, SetName=lambda _text: None)
+    dialog = SimpleNamespace(
+        _closing=False, _busy=False, _pending=None, _requested_position=None,
+        _snapshot={"firstSeconds": 0, "positionSeconds": 100, "endSeconds": 180},
+        recording_id="recording-one", _monitor_token="dialog-one",
+        volume=35, start_position="live", _stream="monitor-dialog-1",
+        client=object(), runner=runner, status=status,
+        _timer=SimpleNamespace(Stop=lambda: None),
+        GetParent=lambda: SimpleNamespace(announcer=SimpleNamespace(say=spoken.append)),
+    )
+    dialog._issue = lambda action, **kwargs: gui.RecordingMonitorDialog._issue(
+        dialog, action, **kwargs,
+    )
+    gui.RecordingMonitorDialog._move(dialog, 10)
+    gui.RecordingMonitorDialog._move(dialog, 10)
+    submitted[0][3](RuntimeError("przerwano"))
+
+    assert dialog._requested_position is None
+    assert dialog._pending is None
+    assert spoken == ["Nie można odsłuchać nagrania: przerwano"]
+
+
 def test_closing_before_monitor_start_response_stops_only_that_dialog() -> None:
     calls = []
     submitted = []

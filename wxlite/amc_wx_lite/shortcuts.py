@@ -3340,7 +3340,6 @@ def _help_entries() -> list[tuple[str, str, Action]]:
     Action.SESSION_HEOS,
         Action.APPLE_MUSIC_OPEN_ORIGINAL,
         Action.TIDAL_PLAY_NATIVE,
-        Action.TIDAL_OPEN_ORIGINAL,
         Action.TIDAL_STOP_NATIVE,
         Action.SESSION_ENABLE,
         Action.SESSION_DISABLE_CURRENT,

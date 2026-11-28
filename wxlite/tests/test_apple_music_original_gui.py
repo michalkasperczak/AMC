@@ -162,7 +162,8 @@ def test_context_menu_has_explicit_user_facing_original_action() -> None:
         "Otwórz utwór w oryginalnym Apple Music",
         "Powiązania Apple Music…",
     ]
-    assert gui._LIST_CONTEXT_ACTION_GROUPS[0][0] is Action.APPLE_MUSIC_OPEN_ORIGINAL
+    assert gui._LIST_CONTEXT_ACTION_GROUPS[0][0] is Action.ACTIVATE
+    assert Action.APPLE_MUSIC_OPEN_ORIGINAL in gui._LIST_CONTEXT_ACTION_GROUPS[3]
 
 
 def test_apple_music_transport_uses_only_apple_session() -> None:

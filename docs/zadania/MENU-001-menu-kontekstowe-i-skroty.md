@@ -3,6 +3,44 @@
 Status: **W trakcie; korekta natywnej granicy `Ctrl+Shift+0` jest przetestowana
 w źródłach, ale jeszcze niezainstalowana**.
 
+## Aktualizacja 28.11.2026 — kolejność menu listy
+
+Korekta użytkownika z 25.11.2026 zastępuje historyczny porządek menu opisany
+niżej. Na zaznaczonym elemencie menu zaczyna się od działania Enter i dostępnych
+wariantów odtwarzania/odsłuchu. Potem następują „Odtwarzaj jako następne”,
+zwykła kolejka, Ulubione, Biblioteka, playlista i preset; dalej kopiowanie
+nazwy oraz ścieżki/adresu. Informacje, otwarcie w oryginalnym TIDAL/Apple Music,
+pobieranie, edycja i nawigacja są później. Pozycje niedostępne nadal są
+pomijane przez wspólną bramkę menu, a nazwa, skrót i wykonanie pochodzą z tych
+samych wpisów, co pasek menu. Powiązania TIDAL/Spotify pozostają po informacjach.
+
+Użytkownik 28.11.2026 wskazał także błędną pozycję „Przekaż utwór do
+oryginalnego TIDALa” w menu Podcastów i YouTube. Przyczyną była dodatkowa
+droga menu kontekstowego bez bramki sesji; wspólna funkcja dostępności także
+przepuszczała tę akcję poza TIDAL. Obie drogi korzystają teraz z jednego
+warunku: sesja TIDAL, zaznaczony utwór, identyfikator utworu i albumu.
+Oryginalny TIDAL pozostaje opcją wyłącznie menu kontekstowego; usunięto jego
+wpis z pełnej pomocy bez skrótu. Paleta nigdy nie otrzymywała tej akcji z
+menu głównego i test potwierdza jej brak. Wykonanie w innej sesji chroni
+istniejąca bramka `_play_tidal_original_selected`.
+
+Testy bez pulpitu: siedem testów menu kontekstowego, TIDAL i Apple Music
+zaliczonych (`7 passed`). Zmiana dotyczy kodu i testów, bez kompilacji,
+instalacji ani odsłuchu NVDA. Pełny odbiór menu z NVDA we wszystkich sesjach
+pozostaje otwarty; sama kolejność w modelu nie dowodzi kolejności mowy
+natywnego menu. Wersja i commit będą dopisane po wydaniu.
+
+Porównanie pełnych trzech modułów na izolowanym `git archive` commitu bazowego
+`581d1609`: baza miała 8 niezaliczonych i 73 zaliczone testy, obecne drzewo ma
+6 niezaliczonych i 77 zaliczonych. Pozostałe sześć błędów występowało już w
+bazie: jedno historyczne oczekiwanie Shift+F6, cztery niekompletne atrapy
+TIDAL bez `_youtube_playback_active` i jedna bez `_in_download_history`.
+Nie są dowodem regresji tej zmiany; pełna bramka testowa pozostaje czerwona.
+
+Korekta z 28.11.2026 zastępuje również historyczny poniższy opis
+`Ctrl+Shift+Enter`: ten skrót został wycofany; „Odtwarzaj jako następne” ma
+`Shift+Enter` tam, gdzie jest dostępne.
+
 ## Korekta użytkownika z 25.11.2026 — przegląd wszystkich sesji
 
 Użytkownik nadal słyszy cyfry na początku niektórych pozycji menu kontekstowego. Poprzednie testy etykiet nie zamykają tego zgłoszenia; trzeba odczytać faktyczne menu z NVDA w każdej sesji i ustalić, czy cyfra pochodzi z natywnego klawisza dostępu, etykiety menu, drugiej kolumny czy innej warstwy. Nie zakładać, że jest to identyfikator wewnętrzny bez pomiaru. NVDA ma otrzymać tylko nazwę czynności i ewentualnie jeden prawdziwy skrót.

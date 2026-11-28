@@ -686,6 +686,56 @@ def test_context_menu_reuses_only_enabled_user_facing_menu_entries() -> None:
     assert all("Action." not in command.label for command in commands)
 
 
+def test_context_menu_orders_selected_item_actions_before_details() -> None:
+    from amc_wx_lite import menu_model
+
+    class Native:
+        def __init__(self, label: str) -> None:
+            self.label = label
+
+        def IsEnabled(self):  # noqa: N802 - wx API
+            return True
+
+        def GetItemLabel(self):  # noqa: N802 - wx API
+            return self.label
+
+    frame = object.__new__(LiteFrame)
+    frame.navigator = types.SimpleNamespace(
+        active=SessionId.FILES,
+        session=types.SimpleNamespace(
+            model=types.SimpleNamespace(
+                selected_row=types.SimpleNamespace(kind="track", path="")
+            ),
+        ),
+    )
+    frame._refresh_menu_state = lambda: None
+    frame._in_download_history = lambda: False
+    actions = (
+        Action.QUICK_INFORMATION,
+        Action.COPY_ADDRESS,
+        Action.TOGGLE_FAVORITE,
+        Action.ACTIVATE,
+        Action.REMOVE_SELECTED,
+        Action.MANAGE_PLAYLIST_MEMBERSHIP,
+        Action.PLAY_NEXT_ONCE,
+        Action.COPY_NAME,
+    )
+    frame._menu_items = [
+        (Native(action.value), menu_model.MenuItem(action.value, action))
+        for action in actions
+    ]
+
+    groups = frame._context_menu_command_groups(player=False)
+    assert [[command.action for command in group] for group in groups] == [
+        [Action.ACTIVATE],
+        [Action.PLAY_NEXT_ONCE, Action.TOGGLE_FAVORITE,
+         Action.MANAGE_PLAYLIST_MEMBERSHIP],
+        [Action.COPY_NAME, Action.COPY_ADDRESS],
+        [Action.QUICK_INFORMATION],
+        [Action.REMOVE_SELECTED],
+    ]
+
+
 def test_context_menu_shows_action_then_real_shortcut_without_access_letter() -> None:
     from amc_wx_lite import menu_model
 

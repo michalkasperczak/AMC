@@ -666,22 +666,43 @@ class _ContextMenuCommand:
     checked: bool = False
 
 
-# The old AMC exposed item operations in this order.  The wx interface reuses
-# the existing menu-bar entries instead of duplicating their labels, enabled
-# state or dispatch logic.  Empty groups are removed before the popup is built.
+# The context menu begins with the selected item's primary operation, then
+# queue/library actions and copying.  It reuses live menu-bar entries for
+# labels, enabled state and dispatch; empty groups disappear from the popup.
 _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
     (
-        Action.APPLE_MUSIC_OPEN_ORIGINAL,
+        Action.ACTIVATE,
         Action.OPEN_RECORDING_MONITOR,
         Action.OPEN_RECORDING_MONITOR_ALTERNATE,
-        Action.ACTIVATE,
         Action.PLAY_LOCAL_VIDEO,
         Action.PLAY_LOCAL_AUDIO,
-        Action.APPLE_MUSIC_RELATIONS,
         Action.TIDAL_PLAY_NATIVE,
-        Action.TIDAL_OPEN_ORIGINAL,
+    ),
+    (
+        Action.TOGGLE_PLAY_NEXT,
+        Action.PLAY_NEXT_ONCE,
+        Action.ADD_TO_QUEUE,
+        Action.TOGGLE_FAVORITE,
+        Action.TOGGLE_PODCAST_LIBRARY,
+        Action.TIDAL_TOGGLE_LIBRARY,
+        Action.APPLE_MUSIC_TOGGLE_LIBRARY,
+        Action.SPOTIFY_TOGGLE_LIBRARY,
+        Action.SPOTIFY_TOGGLE_FAVORITE,
+        Action.MANAGE_PLAYLIST_MEMBERSHIP,
+        Action.ASSIGN_PRESET,
+    ),
+    (
+        Action.COPY_NAME,
+        Action.COPY_DOWNLOAD_NAME,
+        Action.COPY_ADDRESS,
+        Action.RELINK_DOWNLOAD,
+    ),
+    (
         Action.QUICK_INFORMATION,
         Action.ITEM_PROPERTIES,
+        Action.TIDAL_OPEN_ORIGINAL,
+        Action.APPLE_MUSIC_OPEN_ORIGINAL,
+        Action.APPLE_MUSIC_RELATIONS,
     ),
     (
         Action.REFRESH_PODCAST,
@@ -708,25 +729,6 @@ _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
         Action.RECORD_PAUSE,
         Action.RECORD_SPLIT,
         Action.ADD_RADIO_SCHEDULE,
-    ),
-    (
-        Action.TOGGLE_PLAY_NEXT,
-        Action.PLAY_NEXT_ONCE,
-        Action.ADD_TO_QUEUE,
-        Action.TOGGLE_FAVORITE,
-        Action.TOGGLE_PODCAST_LIBRARY,
-        Action.TIDAL_TOGGLE_LIBRARY,
-        Action.APPLE_MUSIC_TOGGLE_LIBRARY,
-        Action.SPOTIFY_TOGGLE_LIBRARY,
-        Action.SPOTIFY_TOGGLE_FAVORITE,
-        Action.MANAGE_PLAYLIST_MEMBERSHIP,
-        Action.ASSIGN_PRESET,
-    ),
-    (
-        Action.COPY_NAME,
-        Action.COPY_DOWNLOAD_NAME,
-        Action.COPY_ADDRESS,
-        Action.RELINK_DOWNLOAD,
     ),
     (
         Action.RENAME_LIBRARY_ITEM,
@@ -3253,6 +3255,7 @@ class RecordingMonitorDialog(wx.Dialog):
         self._closing = False
         self._syncing = False
         self._pending: tuple[str, int, int | None, float | None] | None = None
+        self._requested_position: int | None = None
         self._snapshot: dict = {}
         self._stream = f"recording-monitor-{id(self)}"
 
@@ -3376,6 +3379,8 @@ class RecordingMonitorDialog(wx.Dialog):
                volume: int | None = None, rate: float | None = None) -> None:
         if self._closing:
             return
+        if action == "seek":
+            self._requested_position = seconds
         if self._busy:
             if action != "status":
                 self._pending = (action, seconds, volume, rate)
@@ -3395,12 +3400,16 @@ class RecordingMonitorDialog(wx.Dialog):
                 self._timer.Start(1000)
                 self.timeline.SetFocus()
             pending, self._pending = self._pending, None
+            if pending is None or pending[0] != "seek":
+                self._requested_position = None
             if pending is not None:
                 wx.CallAfter(self._issue, pending[0], seconds=pending[1],
                              volume=pending[2], rate=pending[3])
 
         def failed(error: Exception) -> None:
             self._busy = False
+            self._pending = None
+            self._requested_position = None
             if self._closing:
                 self._stop_after_close()
                 return
@@ -3440,13 +3449,32 @@ class RecordingMonitorDialog(wx.Dialog):
         self._issue("resume" if self._snapshot.get("paused") else "pause")
 
     def _move(self, delta: int) -> None:
-        position = int(float(self._snapshot.get("positionSeconds") or 0)) + delta
+        # Repeated arrows arrive before the host acknowledges the first seek.
+        # Accumulate against the latest requested target, not an old status tick.
+        base = self._requested_position
+        if base is None:
+            base = int(float(self._snapshot.get("positionSeconds") or 0))
+        position = base + delta
         first = int(float(self._snapshot.get("firstSeconds") or 0))
         end = int(float(self._snapshot.get("endSeconds") or 0))
         self._issue("seek", seconds=max(first, min(end, position)))
 
     def _on_key(self, event: wx.KeyEvent) -> None:
         chord = chord_from_event(event).canonical
+        # MSW can deliver translated characters (or ASCII control characters)
+        # in EVT_CHAR_HOOK. The physical key survives in GetRawKeyCode. Keep
+        # this correction local to the recording listener's command surface.
+        if chord not in self._COMMANDS:
+            try:
+                raw = int(event.GetRawKeyCode())
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                raw = -1
+            if event.ControlDown() and event.ShiftDown() and not event.AltDown():
+                if raw in (0x45, 0x52, 0x54):
+                    chord = f"Ctrl+Shift+{chr(raw)}"
+            elif event.ShiftDown() and not event.ControlDown() and not event.AltDown():
+                if raw in (0xBC, 0xBE):
+                    chord = "Shift+," if raw == 0xBC else "Shift+."
         if chord in ("Escape",):
             self._close(event)
             return
@@ -12578,13 +12606,8 @@ class LiteFrame(wx.Frame):
                 enabled = False
             if entry.action is Action.UNDO_PODCAST_FAVORITE and not self._action_available_in_active_session(entry.action):
                 enabled = False
-            if entry.action is Action.TIDAL_OPEN_ORIGINAL and not (
-                self.navigator.active is SessionId.TIDAL
-                and selected_row is not None
-                and selected_row.kind == "track"
-                and bool(selected_row.service_id)
-                and bool(selected_row.related_album_service_id)
-            ):
+            if (entry.action is Action.TIDAL_OPEN_ORIGINAL
+                    and not self._action_available_in_active_session(entry.action)):
                 enabled = False
             if (
                 entry.action is Action.APPLE_MUSIC_OPEN_ORIGINAL
@@ -13079,6 +13102,7 @@ class LiteFrame(wx.Frame):
                     if (
                         action is Action.TIDAL_OPEN_ORIGINAL
                         and has_row
+                        and getattr(self.navigator, "active", None) is SessionId.TIDAL
                         and self._action_available_in_active_session(action)
                     ):
                         presentation = command_presentation(action)
@@ -13128,7 +13152,7 @@ class LiteFrame(wx.Frame):
                 ))
             if commands:
                 groups.append(tuple(commands))
-            if not player and group_index == 0:
+            if not player and group_index == 3:
                 relations = self._relation_context_menu_commands()
                 if relations:
                     groups.append(relations)
@@ -28223,7 +28247,9 @@ class LiteFrame(wx.Frame):
             self._podcast_loaded_counts[subscription_id] = page.loaded_count
             preferred = intent.preferred_id
             if completion_message:
-                preferred = state.model.selected_id or preferred
+                preferred = LiteFrame._podcast_focus_id(
+                    self, state.model.selected_id or preferred
+                )
             if intent.load_more and previous_count < len(page.rows):
                 candidate = page.rows[previous_count]
                 if candidate.kind == "episode":
@@ -29345,7 +29371,9 @@ class LiteFrame(wx.Frame):
                 self._podcast_inbox_sort_mode = page.sort_mode
             preferred = intent.preferred_id
             if completion_message:
-                preferred = state.model.selected_id or preferred
+                preferred = LiteFrame._podcast_focus_id(
+                    self, state.model.selected_id or preferred
+                )
             if intent.load_more and previous_count < len(page.rows):
                 candidate = page.rows[previous_count]
                 if candidate.kind in ("podcast", "episode"):
@@ -30006,7 +30034,9 @@ class LiteFrame(wx.Frame):
             if self.navigator.active is SessionId.PODCASTS:
                 current_state = self.navigator.sessions[SessionId.PODCASTS]
                 if current_state.view is View.LIST:
-                    current_id = current_state.model.selected_id or preferred_id
+                    current_id = LiteFrame._podcast_focus_id(
+                        self, current_state.model.selected_id or preferred_id
+                    )
             if not self._reload_podcast_list_after_download(current_id, message):
                 self.announcer.say(message)
 
@@ -31134,6 +31164,23 @@ class LiteFrame(wx.Frame):
             prepared,
             failed,
         )
+
+    def _podcast_focus_id(self, fallback_id: str | None) -> str | None:
+        """Use the native focused row as the download refresh anchor.
+
+        With Ctrl/Shift multiselection, a selection event may leave the model
+        anchored on a different row. The visible control is authoritative for
+        the user's current cursor, including when its list is filtered.
+        """
+        control = getattr(self, "podcasts_list", None)
+        if control is not None:
+            try:
+                focused_id = control.shown_item_id(control.GetFocusedItem())
+            except (AttributeError, TypeError, RuntimeError, ValueError):
+                focused_id = None
+            if focused_id:
+                return focused_id
+        return fallback_id
 
     def _reload_podcast_list_after_download(
         self, preferred_id: str, completion_message: str
@@ -42871,6 +42918,13 @@ class LiteFrame(wx.Frame):
     def _action_available_in_active_session(self, action: Action) -> bool:
         if self.navigator.active is SessionId.RADIO and action is Action.VIEW_SAVED_QUEUE:
             return False
+        if action is Action.TIDAL_OPEN_ORIGINAL:
+            row = self.navigator.session.model.selected_row
+            return bool(
+                self.navigator.active is SessionId.TIDAL
+                and row is not None and row.kind == "track"
+                and row.service_id and row.related_album_service_id
+            )
         if action is Action.UNDO_PODCAST_FAVORITE:
             return bool(
                 self.navigator.active is SessionId.PODCASTS
@@ -42972,12 +43026,6 @@ class LiteFrame(wx.Frame):
                     self._tidal_native_adapter is not None
                     and row is not None and row.kind == "track"
                     and native_track_id(row.service_id) is not None
-                )
-            if action is Action.TIDAL_OPEN_ORIGINAL:
-                row = self.navigator.session.model.selected_row
-                return bool(
-                    row is not None and row.kind == "track"
-                    and row.service_id and row.related_album_service_id
                 )
             if action in TIDAL_NATIVE_ONLY_ACTIONS:
                 return bool(

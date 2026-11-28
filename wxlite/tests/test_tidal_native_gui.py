@@ -51,7 +51,7 @@ def test_native_command_has_one_surface_in_test_and_public(
     assert Action.TIDAL_OPEN_ORIGINAL not in {
         entry.action for entry in entries_for_session(SessionId.TIDAL)
     }
-    assert Action.TIDAL_OPEN_ORIGINAL in _LIST_CONTEXT_ACTION_GROUPS[0]
+    assert Action.TIDAL_OPEN_ORIGINAL in _LIST_CONTEXT_ACTION_GROUPS[3]
 
 
 def test_native_track_id_accepts_real_catalog_ids_and_rejects_other_kinds() -> None:
@@ -80,6 +80,41 @@ def test_native_command_is_in_track_context_menu() -> None:
     groups = LiteFrame._context_menu_command_groups(frame, player=False)
     assert groups[0][0].label == "Odtwórz utwór TIDAL w AMC"
     assert groups[0][0].action is Action.TIDAL_PLAY_NATIVE
+
+
+def test_original_tidal_is_only_a_tidal_track_context_option() -> None:
+    row = Row(
+        "tidal:tracks:1", "Utwór", "track",
+        service_id="tracks:1", related_album_service_id="albums:7",
+    )
+    frame = LiteFrame.__new__(LiteFrame)
+    frame.navigator = SimpleNamespace(
+        active=SessionId.PODCASTS,
+        session=SimpleNamespace(model=SimpleNamespace(selected_row=row)),
+    )
+    frame._menu_items = []
+    frame._refresh_menu_state = lambda: None
+    frame._relation_context_menu_commands = lambda: ()
+
+    assert not frame._action_available_in_active_session(
+        Action.TIDAL_OPEN_ORIGINAL
+    )
+    assert frame._context_menu_command_groups(player=False) == ()
+    assert Action.TIDAL_OPEN_ORIGINAL not in {
+        entry.action for entry in entries_for_session(SessionId.PODCASTS)
+    }
+    assert describe("Podcasty i YouTube", {Action.TIDAL_OPEN_ORIGINAL}) == []
+
+    frame.navigator.active = SessionId.TIDAL
+    assert frame._action_available_in_active_session(Action.TIDAL_OPEN_ORIGINAL)
+    groups = frame._context_menu_command_groups(player=False)
+    assert [command.action for group in groups for command in group] == [
+        Action.TIDAL_OPEN_ORIGINAL
+    ]
+    assert Action.TIDAL_OPEN_ORIGINAL not in {
+        entry.action for entry in entries_for_session(SessionId.TIDAL)
+    }
+    assert describe("TIDAL", {Action.TIDAL_OPEN_ORIGINAL}) == []
 
 
 def test_native_transport_keys_use_tidal_session_without_stealing_list_arrows() -> None:

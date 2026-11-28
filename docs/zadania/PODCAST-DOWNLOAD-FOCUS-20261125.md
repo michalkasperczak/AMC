@@ -47,3 +47,13 @@ Następny krok: poprawić wybór po asynchronicznym zakończeniu `Ctrl+D`, doda�
 ## Ponowny przegląd 28.11.2026
 
 Użytkownik nadal podejrzewa cofanie kursora po Ctrl+D. Kod przechwytuje wybór w chwili zakończenia pobierania oraz ponownie w chwili ukończenia drugiego, asynchronicznego odświeżenia listy. Dodano test przejścia A→B podczas pobierania i B→A podczas odświeżania; w obu fazach pozostaje najnowszy wybór. Moduły testów pobierania i Biblioteki: 20 zaliczonych. Nie stwierdzono nowej przyczyny źródłowej, więc rzeczywisty fokus kontrolki i NVDA trzeba sprawdzić po instalacji; sam test modelu nie jest dowodem odbioru.
+
+## Korekta 28.11.2026 — kotwica natywnego fokusu podczas Ctrl+D
+
+Zgłoszenie użytkownika o możliwym przeskoku po `Ctrl+D` skłoniło do ponownego przeglądu. Poprawka z alpha.531 czytała najnowsze `model.selected_id` w obu fazach asynchronicznych. Przy wielokrotnym wyborze lista Windows może jednak mieć sfokusowany inny wiersz niż ostatni wiersz zapisany przez zdarzenie zaznaczenia w modelu. Po zakończeniu pobierania oraz po odświeżeniu AMC odczytuje teraz `item_id` rzeczywiście sfokusowanego, widocznego wiersza natywnej listy. Gdy nie ma takiego wiersza, zachowuje poprzednie zachowanie modelu. Przeliczenie przez widoczną listę obejmuje także aktywny filtr.
+
+Materiał do dokumentacji użytkownika: podczas pobierania odcinka możesz przeglądać listę i używać wielokrotnego zaznaczenia. Po ukończeniu `Ctrl+D` AMC podaje wynik pobierania i pozostawia kursor na bieżącym wierszu. Dotyczy sesji Podcasty i YouTube w obu profilach. Komunikat pozostaje „Pobrano odcinek: [tytuł]” albo podsumowanie wielu odcinków. Nie zmienia się przebieg pobierania ani miejsce zapisania pliku.
+
+Testy: `PYTHONPATH=wxlite python -m pytest -q wxlite/tests/test_podcast_download.py` — 11/11 zaliczonych; nowe regresje obejmują rozjazd natywnego fokusu i modelu w obu fazach asynchronicznych oraz brak sfokusowanego wiersza. `python -m compileall -q wxlite/amc_wx_lite/gui.py` i `git diff --check` — kod 0. Testy uruchomiono 28.11.2026; nie wykonano żywego odbioru NVDA. Kod nie jest jeszcze dowodem kompilacji instalatora, instalacji ani wydania. Dokładny numer wersji i commit dopisać po wspólnej publikacji.
+
+Znane ograniczenie: testy nie obserwują zdarzeń MSAA/UIA i wypowiedzi NVDA na fizycznym oknie Windows. Odbiór na żywo nadal jest otwarty.

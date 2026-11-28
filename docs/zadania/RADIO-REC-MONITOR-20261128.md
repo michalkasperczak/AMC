@@ -26,3 +26,27 @@ Cause: an asynchronous stop from a closed dialog could arrive after a new start 
 Verification: the C# stale-stop regression failed before the fix and passes afterward. `LiteHost.HandlerTests` passes; 72 Python recording/profile tests pass, including close-before-start-response and Test/Public Ctrl+Enter parity. The C# suite also checks serialization of parallel monitor commands. Live audio and manual NVDA acceptance remain pending. A full installer build and publication are separate release steps.
 
 Draft guide/changelog text for user review: “You can close and quickly reopen a running recording monitor. A late close from the old window will not stop the new listener.” Do not publish this draft automatically.
+
+## Korekta 28.11.2026 — gesty klawiatury w odsłuchu / Keyboard controls
+
+### PL
+
+Zgłoszenie użytkownika z 28.11.2026: w odsłuchu aktywnego nagrania strzałki poziome działały inaczej niż w zwykłym odtwarzaczu, `Ctrl+Shift+E/R/T` nie podawało czasu, a `Shift+,` i `Shift+.` nie zmieniały prędkości. Ta korekta uściśla wcześniejszy opis skrótów z 25.11 i 28.11; poprzednie testy modelu nie dowodziły obsługi rzeczywistych kodów `EVT_CHAR_HOOK` Windows.
+
+Źródłowa przyczyna: wx/MSW może przekazać do okna znak po translacji modyfikatorów (`<`, `>`) albo znak kontrolny zamiast litery `E`, `R` lub `T`. Dotychczasowy test podawał zwykły kod litery, dlatego nie wykrywał usterki. Odsłuch rozpoznaje teraz fizyczne kody tych pięciu klawiszy, wyłącznie przy dokładnie wymaganych modyfikatorach. `Left/Right` skacze o 10 sekund, `Shift+Left/Right` o 30, `Ctrl+Left/Right` o 60; szybkie kolejne naciśnięcia sumują cel skoku także przed odpowiedzią hosta. Odsłuch i zapis nagrania pozostają osobnymi torami; ta poprawka nie dotyka komend przechwytywania ani plików użytkownika.
+
+Materiał do dokumentacji użytkownika: W oknie „Odsłuch nagrania” strzałki w lewo i prawo zmieniają pozycję o 10 sekund, z Shift o 30 sekund, a z Ctrl o minutę. `Ctrl+Shift+E`, `R` i `T` czytają kolejno czas od początku dostępnego fragmentu, czas do końca bufora i długość dostępnego fragmentu. `Shift+,` spowalnia, `Shift+.` przyspiesza, `Ctrl+.` przywraca normalne tempo. Te same gesty są w pomocy `F1` odsłuchu. Zachowanie należy do Test i Public; Apple Music i HEOS nie są potrzebne do tej funkcji.
+
+Testy i wynik: 5 wariantów przetłumaczonych natywnych kodów klawiatury oraz test trzech szybkich strzałek oraz czyszczenia kolejki po błędzie są zielone; cały `wxlite/tests/test_radio_recording.py`: 66/66 zaliczonych w projektowym Pythonie 3.14 / wxPython 4.3.1. Jest to wynik kodu źródłowego. Fizyczny odsłuch, mowa NVDA, build GitHub, instalacja i publikacja wymagają osobnych potwierdzeń.
+
+Zmiany: `wxlite/amc_wx_lite/gui.py`, `wxlite/tests/test_radio_recording.py`, ten rekord. Wersja bazowa alpha.537; commit i wersja wydania do uzupełnienia po integracji.
+
+### EN
+
+User correction on 28 November 2026: the recording listener's horizontal arrows differed from the regular player, `Ctrl+Shift+E/R/T` did not announce times, and `Shift+,` / `Shift+.` did not change speed. This supersedes the earlier assumption that model-only shortcut tests proved the real Windows key path.
+
+wx/MSW may deliver translated punctuation or ASCII control characters through `EVT_CHAR_HOOK`. The listener now recognizes the physical comma, period, E, R and T keys for those exact chords. Repeated Left/Right seeks accumulate while an earlier seek is in flight. The steps are 10 seconds normally, 30 with Shift, and 60 with Ctrl. The recording capture and user media are untouched.
+
+Draft guide: In Recording Monitor, use Left/Right to seek by 10 seconds, Shift+Left/Right by 30 seconds and Ctrl+Left/Right by one minute. `Ctrl+Shift+E/R/T` announces elapsed, remaining and total available buffer time. `Shift+,` slows playback, `Shift+.` speeds it up, and `Ctrl+.` resets normal speed. `F1` lists these commands. Both Test and Public include the listener.
+
+Verification: five translated-key cases and one repeated-arrow case and one failure-reset case pass; the full recording Python module passes 66/66. Live NVDA/audio acceptance, GitHub build, installation and publication are separate pending stages. Base version: alpha.537; final commit/release to be recorded after integration.

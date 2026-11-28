@@ -243,6 +243,68 @@ def test_ctrl_d_keeps_cursor_moved_during_download() -> None:
     assert not frame._podcast_download_pending
 
 
+def test_ctrl_d_prefers_native_focused_row_over_stale_model() -> None:
+    frame = _frame()
+    frame.podcasts_list = SimpleNamespace(
+        GetFocusedItem=lambda: 0,
+        shown_item_id=lambda index: "private-episode-2" if index == 0 else None,
+    )
+    gui.LiteFrame._download_podcast_episodes(frame)
+
+    assert frame.reloaded == [("private-episode-2", "Pobrano: 2")]
+
+
+def test_ctrl_d_native_focus_falls_back_when_control_has_no_row() -> None:
+    frame = _frame()
+    frame.podcasts_list = SimpleNamespace(
+        GetFocusedItem=lambda: -1,
+        shown_item_id=lambda _index: None,
+    )
+    gui.LiteFrame._download_podcast_episodes(frame)
+
+    assert frame.reloaded == [("private-episode-1", "Pobrano: 2")]
+
+
+def test_ctrl_d_episode_refresh_prefers_native_focus_over_stale_model() -> None:
+    rows = [
+        Row("episode-a", "Pierwszy odcinek", "episode"),
+        Row("episode-b", "Drugi odcinek", "episode"),
+    ]
+    navigator = gui.Navigator()
+    navigator.active = SessionId.PODCASTS
+    navigator.apply_podcast_episodes("podcast-1", "Podcast", rows)
+    navigator.session.model.select_id("episode-a")
+    jobs = []
+    frame = SimpleNamespace(
+        navigator=navigator,
+        podcasts=SimpleNamespace(
+            subscription=lambda _id: SimpleNamespace(title="Podcast"),
+            episodes=lambda _id, **_kwargs: SimpleNamespace(
+                rows=rows, loaded_count=2, total_count=2,
+            ),
+        ),
+        runner=SimpleNamespace(submit=lambda name, work, done, failed: jobs.append(
+            (name, work, done, failed)
+        )),
+        podcasts_list=SimpleNamespace(
+            GetFocusedItem=lambda: 0,
+            shown_item_id=lambda index: "episode-b" if index == 0 else None,
+        ),
+        _podcast_loaded_counts={},
+        _sync_views=lambda: None,
+        announcer=SimpleNamespace(say=lambda _text: None),
+    )
+
+    gui.LiteFrame._open_podcast_view(
+        frame, gui.OpenPodcastView("podcast-1"),
+        completion_message="Pobrano odcinek",
+    )
+    _name, work, done, _failed = jobs.pop(0)
+    done(work())
+
+    assert navigator.session.model.selected_id == "episode-b"
+
+
 def test_ctrl_d_second_async_refresh_keeps_latest_selection() -> None:
     rows = [
         Row("episode-a", "Pierwszy odcinek", "episode"),
