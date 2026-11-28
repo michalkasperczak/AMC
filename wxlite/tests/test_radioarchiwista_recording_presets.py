@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 from amc_wx_lite import i18n, menu_model, profile_presets
+from amc_wx_lite.gui import LiteFrame
 from amc_wx_lite.command_palette import entries_for_session
 from amc_wx_lite.list_model import Row
 from amc_wx_lite.navigation import Navigator, PlayMedia, SessionId, View
+from amc_wx_lite.profile_presets import ResolvedPreset
 from amc_wx_lite.radioarchiwista_source import (
     ArchiveRecording,
     RadioarchiwistaError,
@@ -185,3 +188,76 @@ def test_archive_preset_supported_types_are_spoken_in_both_languages():
         assert "recording" in i18n.tr("presets.activate.archiveMissing", slot="1")
     finally:
         i18n.configure(original)
+
+def _preset_frame(monkeypatch, entry, lookup):
+    navigator = Navigator()
+    navigator.switch_session(SessionId.RADIOARCHIWISTA)
+    selected = Row("rarch:station:other", "Inna stacja", "folder")
+    navigator.session.model.replace([selected])
+    spoken = []
+    played = []
+    calls = []
+    source = SimpleNamespace(preset_recording_row=lambda item_id: (
+        calls.append(item_id) or lookup(item_id)
+    ))
+    frame = SimpleNamespace(
+        navigator=navigator,
+        layout=SimpleNamespace(state_json="unused"),
+        announcer=SimpleNamespace(say=spoken.append),
+        _preset_inputs=lambda _session: ({}, []),
+        _last_preset_slot_by_session={},
+        _radioarchiwista_source=lambda: source,
+        _session_open_player_on_preset=lambda _session: False,
+        _run=lambda events: played.extend(events),
+    )
+    frame.runner = SimpleNamespace(
+        submit=lambda _name, work, done, _failed: done(work())
+    )
+    monkeypatch.setattr(
+        profile_presets, "resolve_preset",
+        lambda *_args, **_kwargs: ResolvedPreset(entry),
+    )
+    return frame, selected, calls, spoken, played
+
+
+def test_gui_recording_preset_reloads_then_plays_current_catalog_url(monkeypatch):
+    recording = _recording(url="https://example.invalid/current.mp3")
+    entry = profile_presets.target_from_row(
+        SessionId.RADIOARCHIWISTA, recording_rows((recording,))[0]
+    ).as_entry(4)
+    fresh = Row(
+        recording.item_id, "Radio Poznań, 28 listopada 2026, 11:00",
+        "recording", url=recording.audio_url, position_seconds=85.0,
+        duration_ticks=3600 * 10_000_000,
+    )
+    frame, selected, calls, spoken, played = _preset_frame(
+        monkeypatch, entry, lambda _item_id: fresh
+    )
+
+    LiteFrame._activate_preset(frame, 4)
+
+    assert calls == [recording.item_id]
+    assert len(played) == 2 and isinstance(played[0], PlayMedia)
+    assert played[0].source == recording.audio_url
+    assert played[0].position_seconds == 85.0
+    assert frame.navigator.session.model.selected_id == selected.item_id
+    assert frame._last_preset_slot_by_session[SessionId.RADIOARCHIWISTA] == 4
+    assert spoken == []
+
+
+def test_gui_missing_recording_preset_announces_without_playing(monkeypatch):
+    recording = _recording()
+    entry = profile_presets.target_from_row(
+        SessionId.RADIOARCHIWISTA, recording_rows((recording,))[0]
+    ).as_entry(7)
+    frame, selected, calls, spoken, played = _preset_frame(
+        monkeypatch, entry, lambda _item_id: None
+    )
+
+    LiteFrame._activate_preset(frame, 7)
+
+    assert calls == [recording.item_id]
+    assert spoken == ["Nagranie z presetu 7 nie jest już dostępne w katalogu"]
+    assert played == []
+    assert frame.navigator.session.model.selected_id == selected.item_id
+    assert frame._last_preset_slot_by_session == {}

@@ -21,3 +21,13 @@
 - Targeted source, navigation, preset and shortcut tests: 77 passed, including midnight, fresh URL, missing target, position and command parity. GUI integration, build, install, release and a manual NVDA check remain distinct milestones.
 - Target version: after alpha.535. No data migration is required. Public and Test share this behavior; Apple Music and HEOS are outside this task. Source/test commit: `3d03e759`. A separate audit of existing Podcasts/YouTube Favorites Ctrl+Z and profile presets passed 43 tests; no undo code was changed.
 
+
+### Integracja GUI, 28.11.2026
+
+- Po dodaniu przez koordynatora gałęzi `_activate_preset` do roboczego GUI dopisano dwa testy: ponowny odczyt nagrania i odtwarzanie jego bieżącego URL, oraz brak nagrania zakończony komunikatem bez odtwarzania. Sam plik GUI jest w tym momencie zmianą roboczą koordynatora, nie częścią tego commitu.
+- Testy własnego modułu: 9 zaliczonych. Połączony zestaw źródła, presetów Podcastów, profilu i GUI: 85 zaliczonych. Ręczny NVDA, build, instalacja i wydanie nadal wymagają osobnych wyników.
+
+### GUI integration, 28 November 2026
+
+- After the coordinator added the `_activate_preset` branch to the working GUI, two tests now cover fresh recording lookup/playback and a missing recording announced without playback. The GUI source is the coordinator's working change, outside this commit.
+- The local test module passed 9 tests; the combined source, profile, Podcasts preset and GUI set passed 85. Manual NVDA, build, install and release require separate verification.
