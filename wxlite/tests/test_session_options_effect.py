@@ -107,6 +107,10 @@ class FakeClient:
     def close(self) -> None:
         self.calls.append(("close", {}))
 
+    def youtube_broadcast_capabilities(self):
+        self.calls.append(("youtube.broadcastCapabilities", {}))
+        return {"available": False}
+
     def call(self, op, args=None, **kwargs):
         self.calls.append((op, dict(args or {})))
         return {}
@@ -381,6 +385,7 @@ def test_nowy_proces_dostaje_wybory_sesji_a_nie_sam_global():
         _queue_persistence_arguments=lambda: {},
         _on_engine_event=lambda *a: None,
         _load_initial_content=lambda: None,
+        _resume_playback_after_update=lambda: None,
         _initialize_tidal_native_adapter=lambda _client: None,
         _schedule_automatic_application_update_check=lambda: None,
         _update_media_components=lambda *, automatic: None,
@@ -396,6 +401,7 @@ def test_nowy_proces_dostaje_wybory_sesji_a_nie_sam_global():
             ),
             "common_data_snapshot_path": lambda: Path("synthetic-snapshot"),
             "HostCollation": lambda _call: object(),
+            "youtube_capability_available": lambda _payload: False,
             "_startup_smoke_mode": lambda: False,
         },
     )(frame)
@@ -432,6 +438,7 @@ def test_diagnostyka_hosta_trafia_do_dziennika_frontendu():
         _queue_persistence_arguments=lambda: {},
         _on_engine_event=lambda *a: None,
         _load_initial_content=lambda: None,
+        _resume_playback_after_update=lambda: None,
         _initialize_tidal_native_adapter=lambda _client: None,
         _schedule_automatic_application_update_check=lambda: None,
         _update_media_components=lambda *, automatic: None,
@@ -447,6 +454,7 @@ def test_diagnostyka_hosta_trafia_do_dziennika_frontendu():
             ),
             "common_data_snapshot_path": lambda: Path("synthetic-snapshot"),
             "HostCollation": lambda _call: object(),
+            "youtube_capability_available": lambda _payload: False,
             "_startup_smoke_mode": lambda: False,
             "_append_frontend_log": lambda target, text: logged.append((target, text)),
         },
