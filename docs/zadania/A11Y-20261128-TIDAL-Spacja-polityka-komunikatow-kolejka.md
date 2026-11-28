@@ -27,3 +27,7 @@ Kod źródłowy: dodane testy regresji Spacji w wxlite/tests/test_session_option
 PL: W sesji TIDAL NVDA+End czyta bieżący opis odtwarzania, w tym bitrate, kiedy źródło poda dane pozwalające go obliczyć. Spacja wstrzymuje lub wznawia materiał. Potwierdzenie głosowe zależy od ustawień komunikatów ogólnych i TIDAL pod Ctrl+Alt+Enter; błąd pozostaje słyszalny. Gdy nic nie gra, wybierz utwór z listy. W sesji Podcasty ta sama zasada potwierdzeń obejmuje odtwarzacz YouTube. Shift+Enter ustawia zaznaczony materiał jako następny.
 
 EN: In TIDAL, NVDA+End reads the current playback details, including bitrate when the source provides enough information to calculate it. Space pauses or resumes playback. Its spoken confirmation follows the global and TIDAL message settings under Ctrl+Alt+Enter; errors remain audible. When nothing is playing, select a track from the list. The same confirmation setting applies to YouTube playback in Podcasts. Shift+Enter schedules the selected item to play next.
+
+
+## Wynik integracji i wydania / Integration and release, 28.11.2026
+Po poprawce GUI 40/40 testów ustawień sesji i 49/49 połączonych testów Spacji oraz presetów przeszło. Oba profile zbudowano, opublikowano i zainstalowano jako alpha.536 ze źródła `d9e11b74`; szczegóły w `RELEASE-ALPHA536-20261128-Test-Public.md`. Nie wykonano odbioru NVDA ani rzeczywistego TIDAL. English: Session policy tests passed; both profiles were built, published and installed. Live NVDA/TIDAL acceptance remains open.

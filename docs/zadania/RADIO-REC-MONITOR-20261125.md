@@ -83,3 +83,7 @@ zatrzymuje tylko odsłuchiwane nagranie. Nie publikować szkicu instrukcji
 automatycznie bez odbioru użytkownika.
 
 Wersja: `0.1.0-alpha.531`, commit `bc49032eb5ddf792403a0ca31cba4a9cdb176363`. Test i Public opublikowane 25.11.2026; szczegóły w `RELEASE-ALPHA531-20261125-Test-Public.md`. Instalacja i odbiór NVDA otwarte.
+
+
+## Korekta sesji odsłuchu i wydanie / Monitor ownership and release, 28.11.2026
+Szybkie zamknięcie i ponowne otwarcie odsłuchu mogło przekazać spóźniony Stop ze starego okna do nowego. Token sesji i blokada hosta usuwają ten wyścig; testy Python nagrywania 67/67 i test hosta C# `--recording-monitor-only` przeszły. Oba profile alpha.536 (`d9e11b74`) opublikowano i zainstalowano. Odsłuch i NVDA na żywym nagraniu pozostają do odbioru. English: A stale monitor window can no longer stop the new session. Both profiles include the fix; live audio and NVDA acceptance remain open.

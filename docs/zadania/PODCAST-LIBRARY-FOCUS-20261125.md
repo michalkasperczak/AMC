@@ -50,3 +50,7 @@ PL: Po `Ctrl+Shift+L` użytkownik może przesunąć kursor również podczas pon
 EN: After `Ctrl+Shift+L`, the user may move the cursor during the second asynchronous library read. The refresh keeps that latest selection if it still exists in the returned rows. If the selected source was removed, the previously chosen visible neighbour remains selected. The completion message follows the list update. Shortcut, menu, help, and command palette remain unchanged.
 
 Testy celowane: `pytest -q wxlite/tests/test_podcast_library_queue.py wxlite/tests/test_podcast_download.py -p no:cacheprovider` — 22 passed. Nowy test najpierw odtworzył skok kursora (1 failed przed poprawką), a po poprawce oba nowe scenariusze przeszły. Nie wykonano w tym audycie kompilacji, instalacji, publikacji ani fizycznego odbioru NVDA; odbiór w zainstalowanym AMC pozostaje otwarty. Wersja i commit wydania: do uzupełnienia przez integrację wydania.
+
+
+## Wynik wydania / Release outcome, 28.11.2026
+Poprawka drugiego odświeżenia biblioteki jest w obu zainstalowanych profilach alpha.536, commit źródłowy `d9e11b74`. Zestaw fokusu 22/22 i zbiorczy zestaw Python 203/203 przeszły. Fizyczny fokus/NVDA pozostaje do odbioru. English: The second refresh focus fix is installed in both alpha.536 profiles; targeted and combined tests passed. Live NVDA focus acceptance remains open.

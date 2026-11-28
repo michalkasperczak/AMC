@@ -31,3 +31,7 @@
 
 - After the coordinator added the `_activate_preset` branch to the working GUI, two tests now cover fresh recording lookup/playback and a missing recording announced without playback. The GUI source is the coordinator's working change, outside this commit.
 - The local test module passed 9 tests; the combined source, profile, Podcasts preset and GUI set passed 85. Manual NVDA, build, install and release require separate verification.
+
+
+## Wynik wydania / Release outcome, 28.11.2026
+Gałąź GUI aktywacji presetu weszła do alpha.536 (`d9e11b74`); 9/9 testów modułu oraz 85/85 połączonych testów źródła, profilu, Podcastów i GUI przeszło. Test i Public zbudowano, opublikowano i zainstalowano. Odbiór presetu z NVDA i rzeczywistym katalogiem pozostaje otwarty. English: GUI activation is in alpha.536; source and GUI tests passed, and both profiles were released and installed. Live NVDA and archive playback remain to be checked.
