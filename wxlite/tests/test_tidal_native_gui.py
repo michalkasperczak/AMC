@@ -196,6 +196,7 @@ def test_percent_home_end_and_volume_route_to_native_tidal() -> None:
             set_volume=lambda value, session: volume_calls.append((value, session)),
         ),
         navigator=SimpleNamespace(active=SessionId.TIDAL),
+        _youtube_playback_active=lambda: False,
         _tidal_native_has_playback=True,
         _seek_tidal_native_absolute=lambda **kwargs: seeks.append(kwargs),
         volume_slider=slider,
@@ -398,6 +399,7 @@ def test_native_skip_stays_in_amc_adapter() -> None:
     target = Row("tidal:tracks:2", "Drugi", "track", service_id="tracks:2")
     frame = SimpleNamespace(
         navigator=SimpleNamespace(active=SessionId.TIDAL),
+        _youtube_playback_active=lambda: False,
         _tidal_native_has_playback=True,
         _tidal_native_adjacent_row=lambda forward: target if forward else None,
         _play_tidal_native_row=lambda row, preserve_source=False: calls.append(
@@ -419,6 +421,7 @@ def test_space_and_shift_a_route_native_only_when_active() -> None:
     frame = SimpleNamespace(
         client=client, runner=runner,
         navigator=SimpleNamespace(active=SessionId.TIDAL),
+        _youtube_playback_active=lambda: False,
         _tidal_native_has_playback=True,
         state=SimpleNamespace(audio_output_device_ids_by_session={}),
         _profile_audio_outputs={},
@@ -439,6 +442,7 @@ def test_native_seek_and_status_use_tidal_not_files_session() -> None:
         client=client,
         runner=SimpleNamespace(submit=lambda _name, work, _done, _failed: work()),
         navigator=SimpleNamespace(active=SessionId.TIDAL),
+        _youtube_playback_active=lambda: False,
         _playing_sessions={SessionId.TIDAL},
         _tidal_native_has_playback=True,
         _refresh_radio_transport_status=lambda: None,
@@ -457,6 +461,7 @@ def test_context_help_disables_native_commands_for_external_tidal() -> None:
         ),
         _tidal_native_adapter=object(),
         _tidal_native_has_playback=False,
+        _in_download_history=lambda: False,
     )
     assert LiteFrame._action_available_in_active_session(
         frame, Action.TIDAL_PLAY_NATIVE,

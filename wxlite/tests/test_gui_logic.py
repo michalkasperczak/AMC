@@ -1021,12 +1021,15 @@ def test_player_context_exposes_queue_navigation_with_readable_shortcuts() -> No
     assert shuffle_command.checked is True
 
 
-def test_shift_f6_returns_to_the_list() -> None:
+def test_shift_f6_opens_active_playback_and_f6_returns_to_the_list() -> None:
     import wx
 
     chord = chord_from_event(FakeKeyEvent(wx.WXK_F6, shift=True))
     assert chord.canonical == "Shift+F6"
-    assert resolve(chord, player_view=True, radio_session=False) is Action.SHOW_LIST
+    assert resolve(chord, player_view=True, radio_session=False) is Action.SHOW_ACTIVE_PLAYBACK
+    return_chord = chord_from_event(FakeKeyEvent(wx.WXK_F6))
+    assert return_chord.canonical == "F6"
+    assert resolve(return_chord, player_view=True, radio_session=False) is Action.SHOW_LIST
 
 
 def test_ctrl_f1_describes_keys_without_executing_them() -> None:

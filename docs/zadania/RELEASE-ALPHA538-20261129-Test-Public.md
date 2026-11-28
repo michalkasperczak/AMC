@@ -29,3 +29,8 @@ English: Recording monitor key handling and rapid seeks, native podcast download
 ## Instalacja i odbiór / Installation and acceptance
 
 Kontrola 28.11.2026 o 23:55 czasu polskiego wykazała chronione okno planu rozpoczętego o 23:00, z czasem 120 minut; ochrona trwa co najmniej do 29.11 o 01:02. Dlatego lokalna instalacja obu profili jest odłożona do końca okna i ponownego odczytu stanu. Publikacja GitHub nie zamknęła procesów AMC. Żywy odbiór NVDA, fizyczne naciśnięcia w odsłuchu i AirPlay na Sonos Biuro pozostają osobnymi krokami. Szkic instrukcji PL/EN nie jest automatycznie zatwierdzonym podręcznikiem.
+## Uzupełnienie po publikacji: aparatura testowa / Post-release test harness
+
+Po opublikowaniu instalatorów skorygowano wyłącznie siedem przestarzałych testów: oczekiwanie Shift+F6/F6, atrapy TIDAL bez metod obecnej sesji YouTube i historii pobrań oraz opis ustawień rozszerzony wcześniej o Podcasty i YouTube. Nie zmieniono kodu aplikacji, wersji ani artefaktów alpha.538. Pełne 13 modułów komend, menu, presetów, Podcastów i odsłuchu: **309/309 zaliczonych** po tej korekcie. Wynik ten potwierdza spójność obecnego źródła i testów; dowodem zawartości instalatorów pozostaje wcześniejszy commit `5c91b42a` i GitHub Actions build `46198730011`.
+
+English: Seven stale test expectations or fixtures were corrected after publication, with no product-code changes. All 309 tests in the 13 relevant modules now pass. The installers still originate from the exact earlier source commit.
