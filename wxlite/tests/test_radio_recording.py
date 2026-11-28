@@ -925,13 +925,17 @@ def test_recording_monitor_and_rename_client_routes_keep_ids_out_of_labels() -> 
     client.radio_recording_monitor("internal-456", "start", volume=42)
     client.radio_recording_monitor("internal-456", "seek", seconds=93)
     client.radio_recording_monitor(
-        "internal-456", "start", start_position="beginning"
+        "internal-456", "start", start_position="beginning",
+        monitor_token="second-dialog",
+    )
+    client.radio_recording_monitor(
+        "internal-456", "stop", monitor_token="first-dialog",
     )
     client.stop_radio_recording("internal-456")
     client.rename_active_radio_recording("internal-456", "Nowa audycja")
     assert [item[0] for item in calls] == [
         "radio.recordingMonitor", "radio.recordingMonitor",
-        "radio.recordingMonitor", "radio.recordingStopOne",
+        "radio.recordingMonitor", "radio.recordingMonitor", "radio.recordingStopOne",
         "radio.recordingRename",
     ]
     assert calls[0][1] == {
@@ -940,8 +944,10 @@ def test_recording_monitor_and_rename_client_routes_keep_ids_out_of_labels() -> 
     }
     assert calls[1][1]["seconds"] == 93
     assert calls[2][1]["startPosition"] == "beginning"
-    assert calls[3][1] == {"recordingId": "internal-456"}
-    assert calls[4][1] == {"recordingId": "internal-456", "name": "Nowa audycja"}
+    assert calls[2][1]["monitorToken"] == "second-dialog"
+    assert calls[3][1]["monitorToken"] == "first-dialog"
+    assert calls[4][1] == {"recordingId": "internal-456"}
+    assert calls[5][1] == {"recordingId": "internal-456", "name": "Nowa audycja"}
 
 
 def test_radio_navigator_accepts_active_recordings_and_back_returns_to_stations() -> None:
@@ -1406,6 +1412,36 @@ def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() ->
 
     assert spoken == ["Odsłuch nagrania", "Do końca bufora 0:30"]
     assert dialog.stop_recording_requested
+
+
+def test_closing_before_monitor_start_response_stops_only_that_dialog() -> None:
+    calls = []
+    submitted = []
+
+    def monitor(recording_id, action, **kwargs):
+        calls.append((recording_id, action, kwargs))
+        return {"monitorToken": kwargs["monitor_token"]}
+
+    runner = SimpleNamespace(submit=lambda stream, work, done, failed:
+                             submitted.append((stream, work, done, failed)))
+    dialog = SimpleNamespace(
+        _closing=False, _busy=False, _stream="monitor-dialog-1",
+        recording_id="recording-one", _monitor_token="dialog-one",
+        volume=35, start_position="live", client=SimpleNamespace(
+            radio_recording_monitor=monitor), runner=runner,
+    )
+    dialog._stop_after_close = lambda: gui.RecordingMonitorDialog._stop_after_close(dialog)
+
+    gui.RecordingMonitorDialog._issue(dialog, "start")
+    assert len(submitted) == 1
+    submitted[0][1]()
+    dialog._closing = True
+    submitted[0][2]({"monitorToken": "dialog-one"})
+    assert len(submitted) == 2
+    submitted[1][1]()
+    assert [(item[1], item[2]["monitor_token"]) for item in calls] == [
+        ("start", "dialog-one"), ("stop", "dialog-one"),
+    ]
 
 
 def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(monkeypatch):

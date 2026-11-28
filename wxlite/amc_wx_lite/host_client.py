@@ -2803,16 +2803,15 @@ class LiteHostClient:
     def radio_recording_monitor(
         self, recording_id: str, action: str, *, volume: int = 35,
         seconds: int = 0, rate: float = 1.0,
-        start_position: str = "live",
+        start_position: str = "live", monitor_token: str | None = None,
     ) -> Any:
         """Control a listener attached to the private capture buffer."""
-        return self.call(
-            "radio.recordingMonitor",
-            {"recordingId": recording_id, "action": action,
-             "volume": volume, "seconds": seconds, "rate": rate,
-             "startPosition": start_position},
-            timeout=5.0,
-        )
+        args = {"recordingId": recording_id, "action": action,
+                "volume": volume, "seconds": seconds, "rate": rate,
+                "startPosition": start_position}
+        if monitor_token is not None:
+            args["monitorToken"] = monitor_token
+        return self.call("radio.recordingMonitor", args, timeout=5.0)
 
     def rename_active_radio_recording(self, recording_id: str, name: str) -> Any:
         return self.call(

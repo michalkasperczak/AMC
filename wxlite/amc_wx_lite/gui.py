@@ -3245,6 +3245,7 @@ class RecordingMonitorDialog(wx.Dialog):
         self.client = client
         self.runner = runner
         self.recording_id = intent.recording_id
+        self._monitor_token = uuid.uuid4().hex
         self.volume = max(0, min(100, volume))
         self.start_position = ("beginning" if start_position == "beginning" else "live")
         self.stop_recording_requested = False
@@ -3416,6 +3417,7 @@ class RecordingMonitorDialog(wx.Dialog):
                 volume=self.volume if volume is None else volume,
                 seconds=seconds, rate=1.0 if rate is None else rate,
                 start_position=self.start_position,
+                monitor_token=self._monitor_token,
             ),
             done, failed,
         )
@@ -3506,7 +3508,8 @@ class RecordingMonitorDialog(wx.Dialog):
     def _stop_after_close(self) -> None:
         self.runner.submit(
             self._stream + "-stop",
-            lambda: self.client.radio_recording_monitor(self.recording_id, "stop"),
+            lambda: self.client.radio_recording_monitor(
+                self.recording_id, "stop", monitor_token=self._monitor_token),
             lambda _payload: None, lambda _error: None,
         )
 

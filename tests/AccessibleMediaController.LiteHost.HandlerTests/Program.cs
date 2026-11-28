@@ -35,6 +35,8 @@ internal static class Program
                     throw new InvalidOperationException(
                         "Wspólne polecenia odsłuchu i zmiany nazwy nagrania mają być domyślnie dostępne w obu profilach.");
             }
+            StaleMonitorStopCannotCloseReopenedListener();
+            MonitorRequestsAreSerializedAcrossOutputSideEffects();
             Console.WriteLine("LiteHost automatic refresh dispatcher: OK");
             return 0;
         }
@@ -47,6 +49,76 @@ internal static class Program
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void StaleMonitorStopCannotCloseReopenedListener()
+    {
+        // Two dialog instances may finish their asynchronous requests out of order.
+        // A late Stop from the first must not detach the second listener for the
+        // same recording. Exercise the real Monitor command, without user audio.
+        using var coordinator = new LiteRadioRecordingCoordinator();
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic;
+        var idField = typeof(LiteRadioRecordingCoordinator).GetField("_monitorId", flags)!;
+        idField.SetValue(coordinator, "recording-one");
+        using var stale = JsonDocument.Parse(
+            "{\"recordingId\":\"recording-one\",\"action\":\"stop\",\"monitorToken\":\"first-dialog\"}");
+        coordinator.Monitor(stale.RootElement);
+        if ((string?)idField.GetValue(coordinator) != "recording-one")
+            throw new InvalidOperationException(
+                "Spóźnione zamknięcie pierwszego odsłuchu wyłączyło ponownie otwarty odsłuch.");
+        var tokenField = typeof(LiteRadioRecordingCoordinator).GetField(
+            "_monitorToken", flags)!;
+        tokenField.SetValue(coordinator, "second-dialog");
+        coordinator.Monitor(stale.RootElement);
+        if ((string?)idField.GetValue(coordinator) != "recording-one"
+            || (string?)tokenField.GetValue(coordinator) != "second-dialog")
+            throw new InvalidOperationException(
+                "Spóźnione zamknięcie pierwszego odsłuchu wyłączyło ponownie otwarty odsłuch.");
+
+        using var current = JsonDocument.Parse(
+            "{\"recordingId\":\"recording-one\",\"action\":\"stop\",\"monitorToken\":\"second-dialog\"}");
+        coordinator.Monitor(current.RootElement);
+        if (idField.GetValue(coordinator) is not null
+            || tokenField.GetValue(coordinator) is not null)
+            throw new InvalidOperationException(
+                "Zamknięcie bieżącego odsłuchu nie zwolniło jego sesji.");
+    }
+    private static void MonitorRequestsAreSerializedAcrossOutputSideEffects()
+    {
+        // Monitor holds this gate over the whole command, including output
+        // start/stop. A second request must not overtake a slow first request.
+        using var coordinator = new LiteRadioRecordingCoordinator();
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic;
+        var gate = typeof(LiteRadioRecordingCoordinator).GetField(
+            "_monitorGate", flags)!.GetValue(coordinator)!;
+        using var request = JsonDocument.Parse(
+            "{\"recordingId\":\"recording-one\",\"action\":\"stop\",\"monitorToken\":\"first-dialog\"}");
+        using var entered = new ManualResetEventSlim();
+        Monitor.Enter(gate);
+        Task? pending = null;
+        try
+        {
+            pending = Task.Run(() =>
+            {
+                entered.Set();
+                coordinator.Monitor(request.RootElement);
+            });
+            if (!entered.Wait(TimeSpan.FromSeconds(5)))
+                throw new InvalidOperationException("Nie rozpoczęto równoległego polecenia odsłuchu.");
+            if (pending.Wait(TimeSpan.FromMilliseconds(100)))
+                throw new InvalidOperationException(
+                    "Polecenie odsłuchu ominęło blokadę chroniącą wyjście audio.");
+        }
+        finally
+        {
+            Monitor.Exit(gate);
+        }
+        if (pending is null || !pending.Wait(TimeSpan.FromSeconds(5)))
+            throw new InvalidOperationException("Polecenie odsłuchu nie zakończyło się po zwolnieniu blokady.");
     }
 
     private static int DispatchRequested(string root, string argsJson)

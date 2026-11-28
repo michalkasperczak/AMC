@@ -124,6 +124,10 @@ def test_recording_monitor_and_live_rename_have_parity_in_both_profiles() -> Non
                 radio_recording_context=True,
             ) is Action.OPEN_RECORDING_MONITOR
             assert resolve(
+                Chord("Return", ctrl=True), player_view=False, radio_session=True,
+                radio_recording_context=True,
+            ) is Action.OPEN_RECORDING_MONITOR_ALTERNATE
+            assert resolve(
                 Chord("F2"), player_view=False, radio_session=True,
                 radio_recording_context=True,
             ) is Action.RENAME_ACTIVE_RECORDING

@@ -23,6 +23,8 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
     private readonly string? _monitorBufferFolder;
     private readonly bool _monitorEnabled;
     private string? _monitorId;
+    private string? _monitorToken;
+    private readonly object _monitorGate = new();
     private bool _disposed;
 
     public LiteRadioRecordingCoordinator(
@@ -319,18 +321,31 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
     /// </summary>
     public object Monitor(JsonElement args)
     {
+        // Keep output start/stop side effects in the same order as ownership changes.
+        // In particular, a late Stop must finish before a new Start can attach.
+        lock (_monitorGate) return MonitorCore(args);
+    }
+
+    private object MonitorCore(JsonElement args)
+    {
         var action = LiteArgs.RequireText(args, "action");
         var id = LiteArgs.ReadText(args, "recordingId");
+        var monitorToken = LiteArgs.ReadText(args, "monitorToken");
         ActiveRecording? active;
         lock (_gate)
         {
             ThrowIfDisposed();
             if (action == "stop")
             {
-                active = _monitorId == id
-                    && _active.TryGetValue(id ?? string.Empty, out var monitored)
-                        ? monitored : null;
-                if (_monitorId == id) _monitorId = null;
+                var ownsMonitor = _monitorId == id
+                    && (monitorToken is null || _monitorToken == monitorToken);
+                active = ownsMonitor && _active.TryGetValue(id ?? string.Empty, out var monitored)
+                    ? monitored : null;
+                if (ownsMonitor)
+                {
+                    _monitorId = null;
+                    _monitorToken = null;
+                }
             }
             else
             {
@@ -353,6 +368,8 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
                 {
                     _active.TryGetValue(_monitorId ?? string.Empty, out previous);
                     _monitorId = active.Id;
+                    _monitorToken = monitorToken ?? Guid.NewGuid().ToString("N");
+                    monitorToken = _monitorToken;
                 }
                 if (previous is not null && previous.Id != active.Id)
                     previous.Control.GetMediaOutput()?.StopRecordingMonitor();
@@ -360,35 +377,45 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
                 var startPosition = LiteArgs.ReadText(args, "startPosition");
                 if (!output.StartRecordingMonitor(volume,
                     startAtLive: startPosition != "beginning"))
+                {
+                    lock (_gate)
+                    {
+                        if (_monitorId == active.Id && _monitorToken == monitorToken)
+                        {
+                            _monitorId = null;
+                            _monitorToken = null;
+                        }
+                    }
                     throw new LiteRequestException("Nie udało się uruchomić odsłuchu nagrania.");
+                }
                 break;
             case "pause":
-                RequireMonitor(active.Id);
+                RequireMonitor(active.Id, monitorToken);
                 output.PauseRecordingMonitor();
                 break;
             case "resume":
-                RequireMonitor(active.Id);
+                RequireMonitor(active.Id, monitorToken);
                 output.ResumeRecordingMonitor();
                 break;
             case "seek":
-                RequireMonitor(active.Id);
+                RequireMonitor(active.Id, monitorToken);
                 var seconds = LiteArgs.ReadInt(args, "seconds", 0, 0, int.MaxValue);
                 output.Seek(TimeSpan.FromSeconds(seconds));
                 break;
             case "live":
-                RequireMonitor(active.Id);
+                RequireMonitor(active.Id, monitorToken);
                 output.JumpToLive();
                 break;
             case "volume":
-                RequireMonitor(active.Id);
+                RequireMonitor(active.Id, monitorToken);
                 output.SetVolume(LiteArgs.ReadInt(args, "volume", output.Volume, 0, 100));
                 break;
             case "rate":
-                RequireMonitor(active.Id);
+                RequireMonitor(active.Id, monitorToken);
                 output.SetPlaybackRate(LiteArgs.ReadDouble(args, "rate", 1d, 0.5d, 2d));
                 break;
             case "status":
-                RequireMonitor(active.Id);
+                RequireMonitor(active.Id, monitorToken);
                 break;
             default:
                 throw new LiteRequestException("Nieznane polecenie odsłuchu nagrania.");
@@ -404,15 +431,16 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
             behindLiveSeconds = output.BehindLive.TotalSeconds,
             volume = output.Volume,
             playbackRate = output.PlaybackRate,
-            supportsPlaybackRate = output.SupportsPlaybackRate
+            supportsPlaybackRate = output.SupportsPlaybackRate,
+            monitorToken
         };
     }
 
-    private void RequireMonitor(string id)
+    private void RequireMonitor(string id, string? monitorToken)
     {
         lock (_gate)
         {
-            if (_monitorId != id)
+            if (_monitorId != id || (monitorToken is not null && _monitorToken != monitorToken))
                 throw new LiteRequestException("Najpierw otwórz odsłuch tego nagrania.");
         }
     }
@@ -608,6 +636,11 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
         lock (_gate)
         {
             _active.Remove(active.Id);
+            if (_monitorId == active.Id)
+            {
+                _monitorId = null;
+                _monitorToken = null;
+            }
             _history.Insert(0, completed);
             if (_history.Count > 1_000)
                 _history.RemoveRange(1_000, _history.Count - 1_000);
