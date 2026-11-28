@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from amc_wx_lite import i18n, menu_model, profile_presets
+from amc_wx_lite import gui, i18n, menu_model, profile_presets
 from amc_wx_lite.command_palette import entries_for_session
 from amc_wx_lite.gui import LiteFrame
 from amc_wx_lite.list_model import Row
@@ -248,3 +248,114 @@ def test_extra_preset_activation_keys_match_menu_palette_and_help(slot, chord):
     assert menu_actions[action].shortcut == chord
     assert palette_actions[action].shortcut == chord
     assert chord in dict(describe("Podcasty i YouTube"))
+
+
+def test_occupied_podcast_slot_two_can_be_replaced_and_then_activated(
+    tmp_path, monkeypatch,
+) -> None:
+    """Direct assignment replaces slot 2 and activation resolves its new item."""
+    old_source, _podcast, _playlist, new_episode = _rows()
+    old_entry = target_from_row(SessionId.PODCASTS, old_source).as_entry(2)
+    navigator = Navigator()
+    navigator.switch_session(SessionId.PODCASTS)
+    navigator.session.model.replace([new_episode])
+    state = SimpleNamespace(preset_overrides={
+        SessionId.PODCASTS.value: [old_entry.to_payload()],
+    })
+    spoken: list[str] = []
+    saved: list[list[dict]] = []
+    played: list[object] = []
+
+    class ConfirmReplacement:
+        def __init__(self, _parent, **kwargs):
+            assert kwargs["direct_slot"] == 2
+            assert kwargs["target"].target_id == new_episode.item_id
+            assert kwargs["choices"][1].target_id == old_source.item_id
+            self.selected_slot = 2
+            self.selected_action = "save"
+            self.fixed_target_selected = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ShowModal(self):  # noqa: N802 - wx dialog API
+            return gui.wx.ID_OK
+
+    monkeypatch.setattr(gui, "PresetAssignmentDialog", ConfirmReplacement)
+    frame = SimpleNamespace(
+        navigator=navigator,
+        layout=SimpleNamespace(state_json=tmp_path / "absent-source-state.json"),
+        state=state,
+        announcer=SimpleNamespace(say=spoken.append),
+        store=SimpleNamespace(save=lambda snapshot: saved.append(
+            [dict(item) for item in snapshot.preset_overrides[SessionId.PODCASTS.value]
+            ]
+        )),
+        _last_preset_slot_by_session={},
+        _run=lambda events: played.extend(events),
+        _session_open_player_on_preset=lambda _session: False,
+        podcasts=SimpleNamespace(episode_row=lambda item_id: (
+            new_episode if item_id == new_episode.item_id else None
+        )),
+    )
+    frame._current_preset_target = lambda: LiteFrame._current_preset_target(frame)
+    frame._preset_inputs = lambda _session: (state.preset_overrides, [])
+    frame.runner = SimpleNamespace(submit=lambda _name, work, done, _failed: done(work()))
+
+    LiteFrame._assign_preset(frame, 2)
+    assert len(saved) == 1
+    assert [(entry["slot"], entry["targetId"]) for entry in saved[0]] == [
+        (2, new_episode.item_id)
+    ]
+    assert spoken == ["Zapisano preset 2: Film przykładowy"]
+
+    LiteFrame._activate_preset(frame, 2)
+    assert any(isinstance(event, PlayMedia) and event.source == new_episode.path
+               for event in played)
+    assert frame._last_preset_slot_by_session[SessionId.PODCASTS] == 2
+
+def test_occupied_podcast_slot_requires_double_key_before_replacement() -> None:
+    """The dialog does not replace an occupied slot on an accidental Enter."""
+    old_source, _podcast, _playlist, new_episode = _rows()
+    old_entry = target_from_row(SessionId.PODCASTS, old_source).as_entry(2)
+    target = target_from_row(SessionId.PODCASTS, new_episode)
+    spoken: list[str] = []
+    completed: list[int] = []
+
+    class ListSelection:
+        index = 1
+
+        def GetSelection(self):  # noqa: N802 - wx list API
+            return self.index
+
+        def SetSelection(self, index):  # noqa: N802 - wx list API
+            self.index = index
+
+    class DialogState:
+        _choices = profile_presets.choices((old_entry,))
+        _target = target
+        _remove_pending = False
+        _last_requested_slot = None
+        _replacement_armed_slot = None
+        preset_list = ListSelection()
+        _announcer = SimpleNamespace(say=spoken.append)
+        EndModal = lambda self, result: completed.append(result)  # noqa: N815
+
+        @property
+        def selected_choice(self):
+            return self._choices[self.preset_list.GetSelection()]
+
+    dialog = DialogState()
+    gui.PresetAssignmentDialog._select_slot(dialog, 2, announce=True)
+    gui.PresetAssignmentDialog._confirm(dialog, None)
+    assert completed == []
+    assert "Naciśnij dwa razy" in spoken[-1]
+
+    gui.PresetAssignmentDialog._select_slot(dialog, 2, announce=True)
+    assert "Potwierdzono Preset 2" in spoken[-1]
+    gui.PresetAssignmentDialog._confirm(dialog, None)
+    assert completed == [gui.wx.ID_OK]
+    assert (dialog.selected_slot, dialog.selected_action) == (2, "save")
