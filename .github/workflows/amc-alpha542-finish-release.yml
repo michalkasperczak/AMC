@@ -34,6 +34,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Pobierz narzędzie przygotowania manifestu
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5fc5aeab4128b2bbdc28aecbd9989b1a723cbc49
+          persist-credentials: false
+
       - name: Publish exact validated installer and evidence
         shell: bash
         env:
@@ -61,13 +67,25 @@ jobs:
           test "$(stat -c '%s' "$installer")" = "$AMC_BYTES"
           test "$(sha256sum "$installer" | cut -d ' ' -f 1)" = "$AMC_SHA256"
           test -f "$installer.integrity.json"
-          test -f "$directory/amc-update-$AMC_PROFILE.json"
           test -f "$directory/installer-compile-evidence.json"
-          test "$(find "$directory" -maxdepth 1 -type f | wc -l)" = 4
-          for file in "$directory"/*.json; do jq -e . "$file" >/dev/null; done
+          test "$(find "$directory" -maxdepth 1 -type f | wc -l)" = 3
+          notes="$RUNNER_TEMP/amc-alpha542-$AMC_PROFILE-notes.md"
+          gh release view "$AMC_TAG" --repo "$repo" --json body --jq .body > "$notes"
+          pwsh -NoProfile -File ./scripts/Publish-AMCRelease.ps1 \
+            -Profile "$AMC_PROFILE" -Version '0.1.0-alpha.542' \
+            -ArtifactsDirectory "$directory" -NotesPath "$notes"
+          manifest="$directory/amc-update-$AMC_PROFILE.json"
+          test -f "$manifest"
+          for file in "$installer.integrity.json" "$directory/installer-compile-evidence.json" "$manifest"; do
+            jq -e . "$file" >/dev/null
+          done
+          jq -e --arg tag "$AMC_TAG" --arg sha "$source_sha" --arg profile "$AMC_PROFILE" \
+            '.tag == $tag and .sourceRevision == $sha and .profile == $profile' "$manifest"
 
-          gh release upload "$AMC_TAG" "$directory"/* --repo "$repo" --clobber
-          for file in "$directory"/*; do
+          gh release upload "$AMC_TAG" "$installer" "$installer.integrity.json" \
+            "$directory/installer-compile-evidence.json" "$manifest" --repo "$repo" --clobber
+          for file in "$installer" "$installer.integrity.json" \
+              "$directory/installer-compile-evidence.json" "$manifest"; do
             name=$(basename "$file")
             bytes=$(stat -c '%s' "$file")
             digest="sha256:$(sha256sum "$file" | cut -d ' ' -f 1)"
