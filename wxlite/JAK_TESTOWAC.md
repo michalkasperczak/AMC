@@ -464,13 +464,16 @@ przemilczeć nazwy jedynego wiersza. Strzałki na gotowej liście nadal czytają
 krótko od nazwy pliku, bez przedrostka „Nagrywane”. Powtórz próbę po Escape i
 ponownym `Alt+R`, aby sprawdzić przywrócenie zaznaczenia.
 
-W wersji z przyrostem RADIO-REC-MONITOR naciśnij Enter na trwającym nagraniu.
-Ma otworzyć „Odsłuch nagrania”, zacząć od najstarszego dostępnego fragmentu i
-nie uruchomić zwykłego odtwarzania stacji. Sprawdź Tabem pauzę samego odsłuchu,
-cofanie i przejście naprzód o 30 sekund, początek bufora, koniec na żywo,
-wpisanie czasu oraz zamknięcie. Po zamknięciu fokus wraca na ten sam wiersz;
-nagrywanie trwa. Powtórz otwarcie. Z NVDA sprawdź pełne nazwy kontrolek i brak
-technicznych identyfikatorów. Podczas tego samego nagrania naciśnij `F2`, nadaj
+W „Nagrywane” (Alt+R) otwórz to samo trwające nagranie kolejno przez Enter i
+Ctrl+Enter. W ustawieniach programu (Ctrl+,), na karcie Radio, pole „Początek
+odsłuchu nagrania” podaje obydwa przypisania. Zapisz drugą opcję i sprawdź,
+czy oba skróty zamieniły zachowanie. Przy przewiniętym odsłuchu sprawdź z NVDA
+Ctrl+Shift+E (od początku dostępnego bufora), Ctrl+Shift+R (do końca bufora)
+i Ctrl+Shift+T (długość bufora). 0, 5 i 9 mają przejść do 0%, 50% i 90%
+dostępnego zakresu, End wraca na żywo. Porównaj F1, Ctrl+F1, Shift+F10 i
+Ctrl+Shift+K. Po Escape fokus ma wrócić na ten sam wiersz, a nagrywanie ma
+trwać. Z NVDA sprawdź także nazwy opcji, strzałki, zapis lub anulowanie i
+ponowne otwarcie ustawień. Podczas tego samego nagrania naciśnij `F2`, nadaj
 inną nazwę bez rozszerzenia, spróbuj też istniejącej nazwy, a po zakończeniu
 sprawdź rzeczywistą nazwę i odsłuch gotowego pliku. Test wykonuj na nowym
 nagraniu próbnym, nie na jedynym egzemplarzu materiału użytkownika.

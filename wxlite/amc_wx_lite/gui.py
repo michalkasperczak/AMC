@@ -3214,6 +3214,17 @@ class StationDialog(wx.Dialog):
         return self.name_field.GetValue().strip(), self.url_field.GetValue().strip()
 
 
+def recording_monitor_start_for_shortcut(preferred: str, *, alternate: bool = False) -> str:
+    beginning = (preferred == "beginning") != alternate
+    return "beginning" if beginning else "live"
+
+
+_RECORDING_MONITOR_START_LABELS = {
+    "live": "na żywo",
+    "beginning": "od początku dostępnego fragmentu",
+}
+
+
 class RecordingMonitorDialog(wx.Dialog):
     """Local listener for a growing recording; capture remains independent."""
 
@@ -3237,8 +3248,13 @@ class RecordingMonitorDialog(wx.Dialog):
         "Ctrl+Shift+E": ("elapsed", 0, "czas od początku dostępnego fragmentu"),
         "Ctrl+Shift+R": ("remaining", 0, "czas do końca bufora"),
         "Ctrl+Shift+T": ("total", 0, "długość dostępnego fragmentu"),
+        **{str(digit): ("percent", digit * 10, f"przejdź do {digit * 10}% bufora")
+           for digit in range(10)},
         "Ctrl+R": ("stop_recording", 0, "zatrzymaj to nagranie"),
-        "F1": ("help", 0, "pomoc odsłuchu"),
+        "F1": ("help", 0, "pełna pomoc odsłuchu"),
+        "Ctrl+F1": ("key_help", 0, "włącz lub wyłącz pomoc klawiatury"),
+        "Ctrl+Shift+K": ("palette", 0, "paleta poleceń odsłuchu"),
+        "Shift+F10": ("menu", 0, "menu poleceń odsłuchu"),
     }
 
     def __init__(self, parent: wx.Window, client, runner, intent, volume: int,
@@ -3258,6 +3274,7 @@ class RecordingMonitorDialog(wx.Dialog):
         self._requested_position: int | None = None
         self._snapshot: dict = {}
         self._stream = f"recording-monitor-{id(self)}"
+        self._keyboard_help_active = False
 
         outer = wx.BoxSizer(wx.VERTICAL)
         self.status = wx.StaticText(self, label="Uruchamianie odsłuchu nagrania")
@@ -3270,6 +3287,11 @@ class RecordingMonitorDialog(wx.Dialog):
         outer.Add(self.timeline, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
         self.time_label = wx.StaticText(self, label="Dostępny fragment: 0:00")
         outer.Add(self.time_label, 0, wx.ALL, 10)
+        # Own the live region here. The parent frame is inactive while this
+        # dialog is modal, so its announcer intentionally suppresses speech.
+        speech_status = wx.StaticText(self, label="")
+        outer.Add(speech_status, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+        self._announcer = Announcer(speech_status)
 
         controls = wx.BoxSizer(wx.HORIZONTAL)
         self.pause_button = wx.Button(self, label="Wstrzymaj odsłuch")
@@ -3303,6 +3325,7 @@ class RecordingMonitorDialog(wx.Dialog):
         self.pause_button.Bind(wx.EVT_BUTTON, self._toggle_pause)
         close.Bind(wx.EVT_BUTTON, self._close)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
+        self.Bind(wx.EVT_CONTEXT_MENU, lambda _event: self._show_command_menu())
         self.Bind(wx.EVT_CLOSE, self._close)
         self._timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, lambda _event: self._issue("status"), self._timer)
@@ -3373,7 +3396,7 @@ class RecordingMonitorDialog(wx.Dialog):
             message = "Na żywo"
         else:
             message = self.status.GetLabel()
-        self.GetParent().announcer.say(message)
+        self._announcer.say(message)
 
     def _issue(self, action: str, *, seconds: int = 0,
                volume: int | None = None, rate: float | None = None) -> None:
@@ -3395,10 +3418,10 @@ class RecordingMonitorDialog(wx.Dialog):
             self.pause_button.Enable()
             self.timeline.Enable()
             self._show_status(payload)
-            self._announce_action(action, payload)
             if action == "start":
                 self._timer.Start(1000)
                 self.timeline.SetFocus()
+            self._announce_action(action, payload)
             pending, self._pending = self._pending, None
             if pending is None or pending[0] != "seek":
                 self._requested_position = None
@@ -3417,7 +3440,7 @@ class RecordingMonitorDialog(wx.Dialog):
             message = f"Nie można odsłuchać nagrania: {error}"
             self.status.SetLabel(message)
             self.status.SetName(message)
-            self.GetParent().announcer.say(message)
+            self._announcer.say(message)
 
         self.runner.submit(
             self._stream,
@@ -3475,13 +3498,30 @@ class RecordingMonitorDialog(wx.Dialog):
             elif event.ShiftDown() and not event.ControlDown() and not event.AltDown():
                 if raw in (0xBC, 0xBE):
                     chord = "Shift+," if raw == 0xBC else "Shift+."
-        if chord in ("Escape",):
+        if chord in {"Left", "Up", "Down", "End"} and LiteFrame._screen_reader_modifier_down():
+            event.Skip()
+            return
+        if getattr(self, "_keyboard_help_active", False):
+            if chord in ("Ctrl+F1", "Escape"):
+                self._keyboard_help_active = False
+                self._announcer.say("Pomoc klawiatury wyłączona")
+            elif not LiteFrame._is_modifier_only_event(event):
+                command = self._COMMANDS.get(chord)
+                if command is None:
+                    self._announcer.say({
+                        "Return": "Nazwa odsłuchu na suwaku",
+                        "Space": "Wstrzymaj lub wznów na suwaku",
+                    }.get(chord, "Brak skrótu odsłuchu"))
+                else:
+                    self._announcer.say(command[2])
+            return
+        if chord == "Escape":
             self._close(event)
             return
         if chord in ("Return", "Space"):
             if wx.Window.FindFocus() is self.timeline:
                 if chord == "Return":
-                    self.GetParent().announcer.say("Odsłuch nagrania")
+                    self._announcer.say("Odsłuch nagrania")
                 else:
                     self._toggle_pause()
                 return
@@ -3491,11 +3531,15 @@ class RecordingMonitorDialog(wx.Dialog):
         if command is None:
             event.Skip()
             return
-        kind, amount, _description = command
+        kind = command[0]
         if kind in ("move", "volume", "rate") and wx.Window.FindFocus() not in (
                 self.timeline, self.volume_slider, self.rate_choice, self.pause_button):
             event.Skip()
             return
+        RecordingMonitorDialog._execute_command(self, chord, event)
+
+    def _execute_command(self, chord: str, event: wx.Event | None = None) -> None:
+        kind, amount, _description = self._COMMANDS[chord]
         if kind == "move":
             self._move(amount)
         elif kind == "start":
@@ -3509,29 +3553,86 @@ class RecordingMonitorDialog(wx.Dialog):
             self._issue("rate", rate=next_playback_rate(current, amount))
         elif kind == "rate_reset":
             self._issue("rate", rate=1.0)
-        elif kind in ("elapsed", "remaining", "total"):
+        elif kind in ("elapsed", "remaining", "total", "percent"):
             if not self._snapshot:
-                self.GetParent().announcer.say("Odsłuch jest uruchamiany")
+                self._announcer.say("Odsłuch jest uruchamiany")
                 return
             first = float(self._snapshot.get("firstSeconds") or 0)
-            end = float(self._snapshot.get("endSeconds") or 0)
-            position = float(self._snapshot.get("positionSeconds") or 0)
+            end = max(first, float(self._snapshot.get("endSeconds") or 0))
+            if kind == "percent":
+                self._issue("seek", seconds=round(first + (end - first) * amount / 100))
+                return
+            position = max(first, min(end, float(self._snapshot.get("positionSeconds") or 0)))
             if kind == "elapsed":
                 message = f"Od początku dostępnego fragmentu {self._clock(position - first)}"
             elif kind == "remaining":
                 message = f"Do końca bufora {self._clock(end - position)}"
             else:
                 message = f"Dostępny fragment {self._clock(end - first)}"
-            self.GetParent().announcer.say(message)
+            self._announcer.say(message)
         elif kind == "help":
-            help_text = ". ".join(
-                f"{key}: {description}" for key, (_kind, _value, description)
-                in self._COMMANDS.items()
-            )
-            self.GetParent().announcer.say("Odsłuch nagrania. " + help_text)
+            help_text = "\n".join((
+                "Enter na suwaku\tNazwa odsłuchu",
+                "Spacja na suwaku\tWstrzymaj lub wznów",
+                "Escape\tZamknij odsłuch",
+                *(f"{key}\t{description}" for key, (_kind, _amount, description)
+                  in self._COMMANDS.items()),
+            ))
+            wx.MessageBox(help_text, "Skróty odsłuchu nagrania", wx.OK | wx.ICON_INFORMATION, self)
+        elif kind == "key_help":
+            self._keyboard_help_active = True
+            self._announcer.say("Pomoc klawiatury włączona")
+        elif kind == "palette":
+            self._show_command_palette()
+        elif kind == "menu":
+            self._show_command_menu()
         elif kind == "stop_recording":
             self.stop_recording_requested = True
             self._close(event)
+
+    def _discoverable_commands(self):
+        for chord, (kind, _amount, description) in self._COMMANDS.items():
+            if kind in ("palette", "menu"):
+                continue
+            if not self._snapshot and kind in {
+                "move", "start", "live", "rate", "rate_reset", "percent",
+            }:
+                continue
+            if kind in ("rate", "rate_reset") and not self._snapshot.get(
+                "supportsPlaybackRate", True
+            ):
+                continue
+            yield chord, kind, description
+
+    def _show_command_palette(self) -> None:
+        entries = tuple(
+            CommandPaletteEntry(action=chord, name=description.capitalize(), shortcut=chord)
+            for chord, _kind, description in self._discoverable_commands()
+        )
+        with CommandPaletteDialog(self, entries) as dialog:
+            selected = dialog.selected_entry if dialog.ShowModal() == wx.ID_OK else None
+        if selected is not None:
+            wx.CallAfter(self._execute_command, selected.action)
+
+    def _show_command_menu(self) -> None:
+        menu = wx.Menu()
+        choices = {}
+        percentages = wx.Menu()
+        try:
+            for chord, kind, description in self._discoverable_commands():
+                parent = percentages if kind == "percent" else menu
+                item = parent.Append(wx.ID_ANY, f"{description.capitalize()} ({chord})")
+                choices[item.GetId()] = chord
+            if percentages.GetMenuItemCount():
+                menu.AppendSubMenu(percentages, "Skok procentowy")
+                percentages = None  # the parent menu now owns the submenu
+            selected = choices.get(self.GetPopupMenuSelectionFromUser(menu))
+        finally:
+            if percentages is not None:
+                percentages.Destroy()
+            menu.Destroy()
+        if selected is not None:
+            wx.CallAfter(self._execute_command, selected)
 
     def _stop_after_close(self) -> None:
         self.runner.submit(
@@ -3541,7 +3642,7 @@ class RecordingMonitorDialog(wx.Dialog):
             lambda _payload: None, lambda _error: None,
         )
 
-    def _close(self, _event: wx.Event) -> None:
+    def _close(self, _event: wx.Event | None) -> None:
         if self._closing:
             return
         self._closing = True
@@ -9612,16 +9713,18 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
         radio_layout.Add(recording_heading, 0, wx.BOTTOM | wx.EXPAND, 8)
 
         monitor_start_label = wx.StaticText(
-            radio, label="&Rozpocznij odsłuch nagrania:"
+            radio, label="&Początek odsłuchu nagrania"
         )
-        self._monitor_start_values = ["live", "beginning"]
+        self._monitor_start_values = list(_RECORDING_MONITOR_START_LABELS)
         self.monitor_start = wx.Choice(
-            radio, choices=["Na żywo", "Od początku dostępnego fragmentu"]
+            radio,
+            choices=[
+                f"Enter {label}. Ctrl+Enter "
+                f"{_RECORDING_MONITOR_START_LABELS[recording_monitor_start_for_shortcut(mode, alternate=True)]}"
+                for mode, label in _RECORDING_MONITOR_START_LABELS.items()
+            ],
         )
-        self.monitor_start.SetName("Początek odsłuchu nagrania")
-        self.monitor_start.SetHelpText(
-            "Enter używa wybranego początku, a Ctrl+Enter uruchamia odsłuch w drugim trybie"
-        )
+        self.monitor_start.SetName("Początek odsłuchu nagrania, przypisanie Enter i Ctrl+Enter")
         selected_start = getattr(options, "radio_recording_monitor_start", "live")
         self.monitor_start.SetSelection(
             self._monitor_start_values.index(selected_start)
@@ -13409,6 +13512,13 @@ class LiteFrame(wx.Frame):
     def _on_list_shortcut_hook(self, event: wx.KeyEvent) -> None:
         """Polecenia, ktorych natywna lista nie moze zabrac jako liter."""
         canonical = chord_from_event(event).canonical
+        if (
+            canonical in ("Return", "Ctrl+Return")
+            and self.navigator.active is SessionId.RADIO
+            and self.navigator.session.library_view is LibraryView.ACTIVE_RADIO_RECORDINGS
+        ):
+            self._on_key(event)
+            return
         if (canonical in {"Left", "Escape"}
                 and self.navigator.active is SessionId.HEOS
                 and (canonical == "Escape" or not self._screen_reader_modifier_down())):
@@ -37076,11 +37186,9 @@ class LiteFrame(wx.Frame):
         if client is None:
             self.announcer.say("Silnik odsłuchu jest niedostępny")
             return
-        start_position = self.options.radio_recording_monitor_start
-        if intent.alternate:
-            start_position = (
-                "beginning" if start_position == "live" else "live"
-            )
+        start_position = recording_monitor_start_for_shortcut(
+            self.options.radio_recording_monitor_start, alternate=intent.alternate,
+        )
         dialog = RecordingMonitorDialog(
             self, client, self.runner, intent, self.options.volume,
             start_position,
@@ -43295,7 +43403,12 @@ class LiteFrame(wx.Frame):
                 and self.navigator.view is View.LIST
                 and self.navigator.session.library_view
                 is LibraryView.ACTIVE_RADIO_RECORDINGS):
-            lines.append("Odsłuch nagrania: Enter otwiera od bieżącego momentu.")
+            preferred = self.options.radio_recording_monitor_start
+            lines.append(
+                "Odsłuch nagrania. "
+                f"Enter {_RECORDING_MONITOR_START_LABELS[preferred]}. "
+                f"Ctrl+Enter {_RECORDING_MONITOR_START_LABELS[recording_monitor_start_for_shortcut(preferred, alternate=True)]}."
+            )
             lines.extend(
                 f"{key}\t{description}"
                 for key, (_kind, _value, description) in

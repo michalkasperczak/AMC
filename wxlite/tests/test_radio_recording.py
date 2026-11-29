@@ -1369,7 +1369,7 @@ def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() ->
                    "endSeconds": 130},
         _COMMANDS=gui.RecordingMonitorDialog._COMMANDS,
         _clock=gui.RecordingMonitorDialog._clock,
-        GetParent=lambda: SimpleNamespace(announcer=SimpleNamespace(say=spoken.append)),
+        _announcer=SimpleNamespace(say=spoken.append),
         _close=lambda _event: None,
         stop_recording_requested=False,
     )
@@ -1440,7 +1440,7 @@ def test_recording_monitor_accepts_translated_windows_shortcuts(
                    "endSeconds": 130, "playbackRate": 1.0},
         _COMMANDS=gui.RecordingMonitorDialog._COMMANDS,
         _clock=gui.RecordingMonitorDialog._clock,
-        GetParent=lambda: SimpleNamespace(announcer=SimpleNamespace(say=spoken.append)),
+        _announcer=SimpleNamespace(say=spoken.append),
         _issue=lambda action, **kwargs: issued.append((action, kwargs)),
     )
 
@@ -1475,6 +1475,45 @@ def test_recording_monitor_accepts_translated_windows_shortcuts(
 
     assert spoken == ([expected_speech] if expected_speech else [])
     assert issued == ([('rate', {'rate': expected_rate})] if expected_rate else [])
+
+
+def test_recording_monitor_digits_seek_across_available_buffer_and_appear_in_commands() -> None:
+    issued = []
+    dialog = SimpleNamespace(
+        _snapshot={"firstSeconds": 30, "positionSeconds": 87, "endSeconds": 130},
+        _COMMANDS=gui.RecordingMonitorDialog._COMMANDS,
+        _issue=lambda action, **kwargs: issued.append((action, kwargs)),
+    )
+    key_type = sys.modules["test_gui_logic"].FakeKeyEvent
+    expected = {"0": 30, "5": 80, "9": 120}
+    discoverable = {chord for chord, kind, _ in
+                    gui.RecordingMonitorDialog._discoverable_commands(dialog)
+                    if kind == "percent"}
+    assert discoverable == set("0123456789")
+    for digit, target in expected.items():
+        gui.RecordingMonitorDialog._on_key(dialog, key_type(ord(digit)))
+        assert issued[-1] == ("seek", {"seconds": target})
+
+
+def test_active_recordings_intercept_both_enter_keys_before_native_list() -> None:
+    key_type = sys.modules["test_gui_logic"].FakeKeyEvent
+    routed = []
+    frame = SimpleNamespace(
+        navigator=SimpleNamespace(
+            active=SessionId.RADIO,
+            session=SimpleNamespace(library_view=LibraryView.ACTIVE_RADIO_RECORDINGS),
+        ),
+        _on_key=lambda event: routed.append(gui.chord_from_event(event).canonical),
+    )
+    for modified in (False, True):
+        event = key_type(gui.wx.WXK_RETURN, ctrl=modified)
+        LiteFrame._on_list_shortcut_hook(frame, event)
+    assert routed == ["Return", "Ctrl+Return"]
+    frame.navigator.session.library_view = LibraryView.FAVORITES
+    untouched = key_type(gui.wx.WXK_RETURN, ctrl=True)
+    untouched.Skip = lambda: routed.append("native")
+    LiteFrame._on_list_shortcut_hook(frame, untouched)
+    assert routed == ["Return", "Ctrl+Return", "native"]
 
 
 def test_recording_monitor_repeated_arrows_accumulate_before_host_reply() -> None:
@@ -1512,7 +1551,7 @@ def test_recording_monitor_failure_clears_queued_seek() -> None:
         volume=35, start_position="live", _stream="monitor-dialog-1",
         client=object(), runner=runner, status=status,
         _timer=SimpleNamespace(Stop=lambda: None),
-        GetParent=lambda: SimpleNamespace(announcer=SimpleNamespace(say=spoken.append)),
+        _announcer=SimpleNamespace(say=spoken.append),
     )
     dialog._issue = lambda action, **kwargs: gui.RecordingMonitorDialog._issue(
         dialog, action, **kwargs,

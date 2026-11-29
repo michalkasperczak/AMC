@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Iterable, Mapping
+from typing import Generic, Iterable, Mapping, TypeVar
 
 from . import i18n
 from . import menu_model
@@ -18,9 +18,12 @@ from .search_catalog import normalize_search_text, query_words
 from .shortcuts import Action, command_presentation, ctrl_f5_presentation, describe_action
 
 
+CommandKey = TypeVar("CommandKey", Action, str)
+
+
 @dataclass(frozen=True, slots=True)
-class CommandPaletteEntry:
-    action: Action
+class CommandPaletteEntry(Generic[CommandKey]):
+    action: CommandKey
     name: str
     shortcut: str | None = None
 
@@ -109,8 +112,8 @@ def entries_for_session(
 
 
 def filter_entries(
-    entries: tuple[CommandPaletteEntry, ...], query: str
-) -> tuple[CommandPaletteEntry, ...]:
+    entries: tuple[CommandPaletteEntry[CommandKey], ...], query: str
+) -> tuple[CommandPaletteEntry[CommandKey], ...]:
     """Filtruj po wszystkich słowach, bez rozróżniania wielkości i akcentów."""
 
     words = query_words(query)

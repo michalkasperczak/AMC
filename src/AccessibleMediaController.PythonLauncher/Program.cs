@@ -119,7 +119,8 @@ internal static class Program
                             existing.Value.Title,
                             bundle.Root,
                             existing.Value.PackageRoot,
-                            profile.PreferredInstallationFolder)
+                            profile.PreferredInstallationFolder,
+                            bundle.Manifest.DisplayVersion)
                         == ExistingInstanceAction.Activate)
                     {
                         ActivateWindow(existing.Value.Handle);

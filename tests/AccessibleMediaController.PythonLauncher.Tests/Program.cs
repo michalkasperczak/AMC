@@ -389,6 +389,20 @@ internal static class Program
                 @"D:\Projekty Codex\AMC Python",
                 @"D:\Projekty Codex\AMC Python",
                 "AMC Python"));
+
+        const string root = @"D:\Projekty Codex\AMC Python";
+        foreach (var title in new[] {
+            "AMC Test — 29.11.2026, 01:09",
+            "Radio Poznań — AMC Test — 29.11.2026, 01:09",
+        })
+        {
+            Equal(ExistingInstanceAction.Activate, ExistingInstancePolicy.Decide(
+                "2026.11.29-77a9b814", title, root, root, "AMC Python",
+                "29.11.2026, 01:09"));
+        }
+        Equal(ExistingInstanceAction.RequestSafeReplacement, ExistingInstancePolicy.Decide(
+            "2026.11.29-77a9b814", "AMC Test — 28.11.2026, 23:53",
+            root, root, "AMC Python", "29.11.2026, 01:09"));
     }
 
     private static void LauncherRecognizesCurrentAndLegacyTitles()

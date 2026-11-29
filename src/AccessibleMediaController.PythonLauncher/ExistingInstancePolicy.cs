@@ -28,7 +28,8 @@ internal static partial class ExistingInstancePolicy
         string existingWindowTitle,
         string requestedPackageRoot,
         string? existingPackageRoot,
-        string preferredInstallationFolder)
+        string preferredInstallationFolder,
+        string requestedDisplayVersion = "")
     {
         var requested = NormalizeBuildLabel(requestedBuildLabel);
         var existing = BuildLabelFromWindowTitle(existingWindowTitle);
@@ -36,11 +37,17 @@ internal static partial class ExistingInstancePolicy
             && string.Equals(requested, existing, StringComparison.OrdinalIgnoreCase))
             return ExistingInstanceAction.Activate;
 
-        // Replacing files in the same installation while its old process is
-        // still alive is the ordinary updater scenario.  The title describes
-        // the loaded code, so a different label here really means old memory.
         if (SameDirectory(requestedPackageRoot, existingPackageRoot))
+        {
+            // Current titles end with the public-facing date and time from
+            // the manifest, optionally preceded by the playing item and AMC.
+            if (!string.IsNullOrWhiteSpace(requestedDisplayVersion) &&
+                existingWindowTitle.EndsWith(
+                    " — " + requestedDisplayVersion, StringComparison.Ordinal))
+                return ExistingInstanceAction.Activate;
+
             return ExistingInstanceAction.RequestSafeReplacement;
+        }
 
         // Only the stable, user-facing installation may supersede an arbitrary
         // test-output copy.  Starting an old test package must never close the
