@@ -12,7 +12,7 @@ from amc_wx_lite.menu_model import menus_for_session
 from amc_wx_lite.navigation import SessionId
 from amc_wx_lite.radioarchiwista_source import (
     ArchiveRecording, RadioarchiwistaError, download_fragment,
-    fragment_destination, fragment_range, parse_fragment_time,
+    fragment_destination, fragment_file_stem, fragment_range, parse_fragment_time,
 )
 from amc_wx_lite.shortcuts import Action, chord_from_canonical, describe, resolve
 
@@ -144,3 +144,58 @@ def test_late_cancel_after_export_removes_new_fragment(tmp_path: Path) -> None:
         )
     assert not destination.exists()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_custom_fragment_name_is_a_safe_single_component(tmp_path: Path) -> None:
+    assert fragment_file_stem("") is None
+    assert fragment_file_stem("  Moja audycja.mp3  ") == "Moja audycja"
+    assert fragment_destination(
+        tmp_path, recording(), 0, 60, file_name="Moja audycja"
+    ).name == "Moja audycja.mp3"
+    (tmp_path / "Moja audycja.mp3").write_bytes(b"existing")
+    assert fragment_destination(
+        tmp_path, recording(), 0, 60, file_name="Moja audycja.mp3"
+    ).name == "Moja audycja-2.mp3"
+    for unsafe in ("../other", "podfolder\\other", "CON", "COM1.mp3", "a:b", ".mp3"):
+        with pytest.raises(RadioarchiwistaError, match="nazwę pliku"):
+            fragment_file_stem(unsafe)
+
+
+def test_filesystem_without_safe_publish_leaves_no_partial_output(
+    monkeypatch, tmp_path: Path,
+) -> None:
+    from amc_wx_lite import radioarchiwista_source as source
+
+    destination = tmp_path / "fragment.mp3"
+
+    def unsupported(_source, _destination):
+        raise OSError("hard links unsupported")
+
+    monkeypatch.setattr(source.os, "link", unsupported)
+    with pytest.raises(RadioarchiwistaError, match="bezpiecznie zapisać"):
+        download_fragment(
+            recording(), destination, 0, 60,
+            export=lambda _source, target, *_args: Path(target).write_bytes(b"MP3 fragment"),
+            fetch=lambda _url: FakeResponse(b"MP3 source"),
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_late_collision_preserves_other_file_and_numbers_result(tmp_path: Path) -> None:
+    destination = tmp_path / "Moja audycja.mp3"
+
+    def export(_source: str, staging: str, _start: int, _end: int) -> None:
+        assert Path(staging).parent != tmp_path
+        Path(staging).write_bytes(b"finished clip")
+        destination.write_bytes(b"other file created during export")
+
+    result = download_fragment(
+        recording(), destination, 0, 60, export=export,
+        fetch=lambda _url: FakeResponse(b"MP3 source"),
+    )
+    assert destination.read_bytes() == b"other file created during export"
+    assert result.name == "Moja audycja-2.mp3"
+    assert result.read_bytes() == b"finished clip"
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "Moja audycja-2.mp3", "Moja audycja.mp3",
+    ]

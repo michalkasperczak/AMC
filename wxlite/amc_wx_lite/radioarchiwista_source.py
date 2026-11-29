@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
 import re
 import tempfile
 import threading
@@ -681,14 +682,37 @@ def fragment_range(recording: ArchiveRecording, start: str, end: str) -> tuple[i
     return start_seconds, end_seconds
 
 
+def fragment_file_stem(value: str | None) -> str | None:
+    """Single safe Windows filename component, or ``None`` for automatic naming."""
+    name = (value or "").strip()
+    if not name:
+        return None
+    if name.lower().endswith(".mp3"):
+        name = name[:-4].rstrip()
+    if (
+        not name or len(name) > 150 or name.endswith(".")
+        or any(ord(char) < 32 or char in '<>:"/\\|?*' for char in name)
+        or re.fullmatch(r"(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?", name)
+    ):
+        raise RadioarchiwistaError(
+            "Wpisz nazwę pliku bez ścieżki i znaków niedozwolonych w Windows"
+        )
+    return name
+
+
 def fragment_destination(
-    directory: Path, recording: ArchiveRecording, start_seconds: int, end_seconds: int
+    directory: Path, recording: ArchiveRecording, start_seconds: int, end_seconds: int,
+    *, file_name: str | None = None,
 ) -> Path:
-    original = download_destination(directory, recording)
-    label = (
-        f"{original.stem} od-{start_seconds // 60:02d}-{start_seconds % 60:02d} "
-        f"do-{end_seconds // 60:02d}-{end_seconds % 60:02d}"
-    )
+    custom_stem = fragment_file_stem(file_name)
+    if custom_stem is None:
+        original = download_destination(directory, recording)
+        label = (
+            f"{original.stem} od-{start_seconds // 60:02d}-{start_seconds % 60:02d} "
+            f"do-{end_seconds // 60:02d}-{end_seconds % 60:02d}"
+        )
+    else:
+        label = custom_stem
     for number in range(1, 1001):
         suffix = "" if number == 1 else f"-{number}"
         candidate = Path(directory) / f"{label}{suffix}.mp3"
@@ -718,22 +742,38 @@ def download_fragment(
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="fragment-", dir=destination.parent) as folder:
         source = Path(folder) / "nagranie.mp3"
+        fragment = Path(folder) / "fragment.mp3"
         stream_to_file(
             recording.audio_url, source, progress=progress,
             should_cancel=should_cancel, fetch=fetch,
         )
         if should_cancel is not None and should_cancel():
             raise RadioarchiwistaError("Pobieranie fragmentu anulowane")
-        try:
-            export(str(source), str(destination), start_seconds, end_seconds)
-            if should_cancel is not None and should_cancel():
-                raise RadioarchiwistaError("Pobieranie fragmentu anulowane")
-            if not destination.is_file() or destination.stat().st_size == 0:
-                raise RadioarchiwistaError("Nie udało się zapisać fragmentu nagrania")
-        except Exception:
-            destination.unlink(missing_ok=True)
-            raise
-    return destination
+        # The host may take minutes to export. It must never write directly to
+        # the chosen final path: another process can create that name while the
+        # transfer is in progress. Keep the export private until it is complete.
+        export(str(source), str(fragment), start_seconds, end_seconds)
+        if should_cancel is not None and should_cancel():
+            raise RadioarchiwistaError("Pobieranie fragmentu anulowane")
+        if not fragment.is_file() or fragment.stat().st_size == 0:
+            raise RadioarchiwistaError("Nie udało się zapisać fragmentu nagrania")
+        for number in range(1, 1001):
+            candidate = destination if number == 1 else destination.with_name(
+                f"{destination.stem}-{number}{destination.suffix}"
+            )
+            try:
+                # A hard link on the same volume claims a free name atomically
+                # and never replaces an existing file. The temporary link is
+                # removed with the staging folder after this function returns.
+                os.link(fragment, candidate)
+            except FileExistsError:
+                continue
+            except OSError as error:
+                raise RadioarchiwistaError(
+                    "Nie można bezpiecznie zapisać fragmentu na tym systemie plików"
+                ) from error
+            return candidate
+    raise RadioarchiwistaError("Nie można wybrać wolnej nazwy fragmentu")
 
 
 #: Pobieranie pliku strumieniowo, bez wx i bez wątków: wołane w tle GUI.

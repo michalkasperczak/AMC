@@ -50,6 +50,8 @@ def test_progress_reaches_100_without_native_completion_dialog(monkeypatch, tmp_
     frame = wx.Frame(None)
     frame.navigator = SimpleNamespace(sessions={SessionId.RADIOARCHIWISTA: object()})
     frame._radioarchiwista_downloads = set()
+    monkeypatch.setattr(gui.LiteFrame, "_radioarchiwista_download_folder",
+                        staticmethod(lambda _frame: tmp_path))
     frame._radioarchiwista_source = lambda: SimpleNamespace(recording_by_id=lambda _id: object())
     frame.layout = SimpleNamespace(lite_settings_dir=tmp_path)
     frame.status_field = wx.StaticText(frame)
@@ -76,8 +78,17 @@ def test_progress_reaches_100_without_native_completion_dialog(monkeypatch, tmp_
         app.Yield()
         assert "100 procent" in button.GetName()
         assert "100 procent" in frame.status_field.GetLabel()
+        queued_fragment = object()
+        frame._radioarchiwista_fragment_queue = [queued_fragment]
+        started_fragments = []
+        monkeypatch.setattr(
+            gui.LiteFrame, "_start_radioarchiwista_fragment",
+            staticmethod(lambda _frame, request: started_fragments.append(request)),
+        )
         frame.runner.done(result)
-        assert focused == [True, True]
+        app.Yield()
+        assert started_fragments == [queued_fragment]
+        assert focused == [True]
         assert frame._radioarchiwista_downloads == set()
         assert any("Pobrano nagranie" in message for message in spoken)
         assert saved == [(destination, {"title": "Audycja", "source": "archive"})]

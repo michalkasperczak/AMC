@@ -2891,7 +2891,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.TOGGLE_RADIOARCHIWISTA_FAVORITE: "Dodaj lub usuń stację albo nagranie z ulubionych",
         Action.RENAME_RADIOARCHIWISTA_ITEM: "Zmień lokalną nazwę stacji lub nagrania",
         Action.RADIOARCHIWISTA_DOWNLOAD: "Pobierz wybrane nagranie",
-        Action.RADIOARCHIWISTA_DOWNLOAD_FRAGMENT: "Pobierz fragment nagrania Radio Archiwisty",
+        Action.RADIOARCHIWISTA_DOWNLOAD_FRAGMENT: "Pobierz fragment nagrania Radio Archiwisty; kolejne fragmenty trafiają do kolejki",
         Action.SEEK_BACK_10: "Przewin 10 sekund wstecz",
         Action.SEEK_FORWARD_10: "Przewin 10 sekund w przod",
         Action.SEEK_BACK_30: "Przewin 30 sekund wstecz",

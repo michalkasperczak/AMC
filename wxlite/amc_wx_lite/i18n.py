@@ -196,6 +196,8 @@ _CATALOGS: dict[str, dict[str, str]] = {
             "Rozpoczęto pobieranie fragmentu Radio Archiwisty w tle. "
             "Możesz dalej korzystać z AMC"
         ),
+        "rarch.fragment.queued": "Dodano do kolejki pobierania: {name}. Pozycja {position}",
+        "rarch.fragment.queueFull": "Kolejka pobierania fragmentów jest pełna (50 pozycji)",
         "rarch.download.done": "Pobrano nagranie do: {path}",
         "rarch.download.failed": "Nie udało się pobrać nagrania: {error}",
         "rarch.recording.noAudio": "To nagranie nie ma dostępnego pliku audio",
@@ -495,6 +497,8 @@ _CATALOGS: dict[str, dict[str, str]] = {
             "Started downloading the Radio Archiwista fragment in the background. "
             "You can continue using AMC"
         ),
+        "rarch.fragment.queued": "Added to the download queue: {name}. Position {position}",
+        "rarch.fragment.queueFull": "The fragment download queue is full (50 items)",
         "rarch.download.done": "Recording downloaded to: {path}",
         "rarch.download.failed": "Could not download the recording: {error}",
         "rarch.recording.noAudio": "This recording has no audio file available",

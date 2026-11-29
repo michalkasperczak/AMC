@@ -93,7 +93,7 @@ def test_catalog_commands_match_menu_and_help() -> None:
     by_action = {item.action: item for item in entries}
     assert by_action[Action.SESSION_CONFIGURE_CURRENT].shortcut == "Ctrl+F5"
     assert by_action[Action.RADIOARCHIWISTA_DOWNLOAD].needs_radioarchiwista_recording
-    assert by_action[Action.TOGGLE_RADIOARCHIWISTA_FAVORITE].needs_radioarchiwista_recording
+    assert not by_action[Action.TOGGLE_RADIOARCHIWISTA_FAVORITE].needs_radioarchiwista_recording
     help_text = describe("Radio Archiwista", set(RADIOARCHIWISTA_SUPPORTED_ACTIONS))
     assert any(key == "F5" and "katalog" in value.lower() for key, value in help_text)
     assert any(key == "Ctrl+F5" and "katalog" in value.lower() for key, value in help_text)

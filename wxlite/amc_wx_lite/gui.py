@@ -3552,6 +3552,16 @@ class RecordingMonitorDialog(wx.Dialog):
             self.EndModal(wx.ID_CANCEL)
 
 
+@dataclass(frozen=True, slots=True)
+class _ArchiveFragmentRequest:
+    row: Row
+    recording: object
+    target_dir: Path
+    start_seconds: int
+    end_seconds: int
+    file_name: str | None
+
+
 class RadioarchiwistaFragmentDialog(wx.Dialog):
     """Dwie dostępne granice czasowe bez zmiany źródłowego nagrania."""
 
@@ -3559,6 +3569,7 @@ class RadioarchiwistaFragmentDialog(wx.Dialog):
         super().__init__(parent, title="Pobierz fragment Radio Archiwisty")
         self.recording = recording
         self.selected_range: tuple[int, int] | None = None
+        self.selected_file_name: str | None = None
         panel = wx.Panel(self)
         inner = wx.BoxSizer(wx.VERTICAL)
         instruction = wx.StaticText(
@@ -3575,7 +3586,14 @@ class RadioarchiwistaFragmentDialog(wx.Dialog):
             panel, value=f"{duration // 60}:{duration % 60:02d}", size=(220, -1)
         )
         self.end_field.SetName("Koniec fragmentu, minuty i sekundy")
-        for label, field in ((start_label, self.start_field), (end_label, self.end_field)):
+        file_label = wx.StaticText(panel, label="&Nazwa pliku (opcjonalnie):")
+        self.file_field = wx.TextCtrl(panel, value="", size=(320, -1))
+        self.file_field.SetName("Nazwa pliku, opcjonalnie; bez ścieżki, AMC doda MP3")
+        for label, field in (
+            (start_label, self.start_field),
+            (end_label, self.end_field),
+            (file_label, self.file_field),
+        ):
             inner.Add(label, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
             inner.Add(field, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         panel.SetSizer(inner)
@@ -3597,6 +3615,14 @@ class RadioarchiwistaFragmentDialog(wx.Dialog):
         except _radioarchiwista_module.RadioarchiwistaError as error:
             wx.MessageBox(str(error), "Nieprawidłowy zakres fragmentu", wx.OK | wx.ICON_WARNING, self)
             self.start_field.SetFocus()
+            return
+        try:
+            self.selected_file_name = _radioarchiwista_module.fragment_file_stem(
+                self.file_field.GetValue()
+            )
+        except _radioarchiwista_module.RadioarchiwistaError as error:
+            wx.MessageBox(str(error), "Nieprawidłowa nazwa pliku", wx.OK | wx.ICON_WARNING, self)
+            self.file_field.SetFocus()
             return
         self.EndModal(wx.ID_OK)
 
@@ -24034,10 +24060,15 @@ class LiteFrame(wx.Frame):
         def finish() -> None:
             nonlocal finished
             finished = True
+            focused = wx.Window.FindFocus()
+            while focused is not None and focused is not dialog:
+                focused = focused.GetParent()
+            restore_focus = focused is dialog
             if not dialog.IsBeingDeleted():
                 dialog.Destroy()
             self._radioarchiwista_downloads.discard(row.item_id)
-            self._restore_focus_after_dialog()
+            if restore_focus:
+                self._restore_focus_after_dialog()
 
         def work() -> Path:
             recording = source.recording_by_id(row.item_id)
@@ -24065,6 +24096,7 @@ class LiteFrame(wx.Frame):
             self.status_field.SetLabel(message)
             self.status_bar.show(message)
             self.announcer.say(message)
+            wx.CallAfter(LiteFrame._start_next_radioarchiwista_fragment, self)
 
         def failed(error: Exception) -> None:
             log_stage("anulowano" if cancel_event.is_set() else f"błąd: {type(error).__name__}")
@@ -24077,6 +24109,7 @@ class LiteFrame(wx.Frame):
             self.status_field.SetLabel(message)
             self.status_bar.show(message)
             self._run(self.navigator.apply_radioarchiwista_message(message))
+            wx.CallAfter(LiteFrame._start_next_radioarchiwista_fragment, self)
 
         self._radioarchiwista_downloads.add(row.item_id)
         log_stage("rozpoczęto")
@@ -24088,9 +24121,6 @@ class LiteFrame(wx.Frame):
         row = LiteFrame._description_target_row(self, SessionId.RADIOARCHIWISTA)
         if row is None or row.kind != "recording" or not row.url:
             self.announcer.say(i18n.tr("rarch.selectForDownload"))
-            return
-        if self._radioarchiwista_downloads:
-            self.announcer.say(i18n.tr("rarch.download.busy"))
             return
         source = self._radioarchiwista_source()
         client = self.client
@@ -24105,6 +24135,7 @@ class LiteFrame(wx.Frame):
         try:
             selected = range_dialog.ShowModal() == wx.ID_OK
             time_range = range_dialog.selected_range
+            file_name = getattr(range_dialog, "selected_file_name", None)
         finally:
             range_dialog.Destroy()
             self._restore_focus_after_dialog()
@@ -24112,7 +24143,42 @@ class LiteFrame(wx.Frame):
             return
 
         start_seconds, end_seconds = time_range
-        target_dir = LiteFrame._radioarchiwista_download_folder(self)
+        request = _ArchiveFragmentRequest(
+            row, recording, LiteFrame._radioarchiwista_download_folder(self),
+            start_seconds, end_seconds, file_name,
+        )
+        queue = self.__dict__.setdefault("_radioarchiwista_fragment_queue", [])
+        if len(queue) >= 50:
+            self.announcer.say(i18n.tr("rarch.fragment.queueFull"))
+            return
+        queue.append(request)
+        if self._radioarchiwista_downloads:
+            message = i18n.tr("rarch.fragment.queued", name=row.title, position=len(queue))
+            self.status_field.SetLabel(message)
+            self.status_bar.show(message)
+            self.announcer.say(message)
+            return
+        LiteFrame._start_next_radioarchiwista_fragment(self)
+
+    def _start_next_radioarchiwista_fragment(self) -> None:
+        if self._radioarchiwista_downloads:
+            return
+        queue = self.__dict__.get("_radioarchiwista_fragment_queue", [])
+        if queue:
+            LiteFrame._start_radioarchiwista_fragment(self, queue.pop(0))
+
+    def _start_radioarchiwista_fragment(self, request: _ArchiveFragmentRequest) -> None:
+        row = request.row
+        recording = request.recording
+        target_dir = request.target_dir
+        start_seconds = request.start_seconds
+        end_seconds = request.end_seconds
+        file_name = request.file_name
+        client = self.client
+        if client is None:
+            self.announcer.say(i18n.tr("rarch.session.unavailable"))
+            wx.CallAfter(LiteFrame._start_next_radioarchiwista_fragment, self)
+            return
         cancel_event = threading.Event()
         export_started = threading.Event()
         cancel_lock = threading.Lock()
@@ -24192,8 +24258,22 @@ class LiteFrame(wx.Frame):
 
         cancel_button.Bind(wx.EVT_BUTTON, lambda _event: cancel())
         dialog.Bind(wx.EVT_CLOSE, on_close)
+        previous_focus = wx.Window.FindFocus()
         dialog.Show()
-        wx.CallAfter(self._restore_focus_after_dialog)
+        # A queued request may start while the user edits another control.
+        # The modeless progress window must not move that focus to the list.
+        if previous_focus is not None:
+            def restore_previous_focus() -> None:
+                try:
+                    if not previous_focus.IsBeingDeleted():
+                        previous_focus.SetFocus()
+                except RuntimeError:
+                    # The user may have closed that control before CallAfter.
+                    pass
+
+            wx.CallAfter(restore_previous_focus)
+        else:
+            wx.CallAfter(self._restore_focus_after_dialog)
         set_status(waiting)
 
         def show_download_progress(percent: int) -> None:
@@ -24242,9 +24322,14 @@ class LiteFrame(wx.Frame):
             self.__dict__.pop("_radioarchiwista_fragment_progress", None)
             self._radioarchiwista_downloads.discard(row.item_id)
             log_stage(outcome)
+            focused = wx.Window.FindFocus()
+            while focused is not None and focused is not dialog:
+                focused = focused.GetParent()
+            restore_focus = focused is dialog
             if not dialog.IsBeingDeleted():
                 dialog.Destroy()
-            self._restore_focus_after_dialog()
+            if restore_focus:
+                self._restore_focus_after_dialog()
 
         def work() -> Path:
             if cancel_event.is_set():
@@ -24261,7 +24346,8 @@ class LiteFrame(wx.Frame):
                     "Zapis fragmentu MP3 wymaga składnika FFmpeg"
                 )
             target = _radioarchiwista_module.fragment_destination(
-                target_dir, recording, start_seconds, end_seconds
+                target_dir, recording, start_seconds, end_seconds,
+                file_name=file_name,
             )
             if cancel_event.is_set():
                 raise _radioarchiwista_module.RadioarchiwistaError(
@@ -24299,6 +24385,7 @@ class LiteFrame(wx.Frame):
             self.status_field.SetLabel(message)
             self.status_bar.show(message)
             self.announcer.say(message)
+            wx.CallAfter(LiteFrame._start_next_radioarchiwista_fragment, self)
 
         def failed(error: Exception) -> None:
             finish("anulowano" if cancel_event.is_set() else f"błąd: {type(error).__name__}")
@@ -24309,11 +24396,12 @@ class LiteFrame(wx.Frame):
             self.status_field.SetLabel(message)
             self.status_bar.show(message)
             self.announcer.say(message)
+            wx.CallAfter(LiteFrame._start_next_radioarchiwista_fragment, self)
 
         self._radioarchiwista_downloads.add(row.item_id)
         self._radioarchiwista_fragment_progress = show_export_progress
         log_stage("rozpoczęto")
-        self.announcer.say(i18n.tr("rarch.fragment.startedBackground"))
+        self.announcer.say(f"{i18n.tr('rarch.fragment.startedBackground')} {row.title}")
         self.runner.submit("radioarchiwista.fragment", work, done, failed)
 
     def _refresh_radioarchiwista_view(self) -> None:
