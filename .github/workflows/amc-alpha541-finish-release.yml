@@ -1,0 +1,70 @@
+name: AMC alpha.541 — publish verified artifacts
+
+on:
+  push:
+    branches:
+      - codex/heos-next-test-20261123
+    paths:
+      - .github/workflows/amc-alpha541-finish-release.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: test
+            tag: test-2026.11.29.1804
+            artifact: amc-test-alpha541-79ed7746389f8f8a5bc41c6fe5423c6afc7d23a8
+            installer: AMC-Test-2026-11-29-1804.exe
+            bytes: 214647129
+            sha256: 3263f2a001c22a7e77787ce11337fc76671bc4006c9a8cc05580324c04d6d955
+          - profile: public
+            tag: public-2026.11.29.1804
+            artifact: amc-public-alpha541-79ed7746389f8f8a5bc41c6fe5423c6afc7d23a8
+            installer: AMC-Public-2026-11-29-1804.exe
+            bytes: 134072010
+            sha256: 8bc0c51cc58c4a67bd22027784446a467d0a302fa0e3a7a1bc1597788d6aba0b
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download and publish exact validated installer
+        shell: bash
+        env:
+          AMC_PROFILE: ${{ matrix.profile }}
+          AMC_TAG: ${{ matrix.tag }}
+          AMC_ARTIFACT: ${{ matrix.artifact }}
+          AMC_INSTALLER: ${{ matrix.installer }}
+          AMC_BYTES: ${{ matrix.bytes }}
+          AMC_SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          repo='michalkasperczak/AMC'
+          source_sha='79ed7746389f8f8a5bc41c6fe5423c6afc7d23a8'
+          target=$(gh release view "$AMC_TAG" --repo "$repo" --json targetCommitish --jq .targetCommitish)
+          test "$target" = "$source_sha"
+          directory="$RUNNER_TEMP/amc-alpha541-$AMC_PROFILE"
+          mkdir -p "$directory"
+          gh run download 46287354000 --repo "$repo" --name "$AMC_ARTIFACT" --dir "$directory"
+          installer="$directory/$AMC_INSTALLER"
+          test -f "$installer"
+          test "$(stat -c '%s' "$installer")" = "$AMC_BYTES"
+          test "$(sha256sum "$installer" | cut -d ' ' -f 1)" = "$AMC_SHA256"
+          gh release upload "$AMC_TAG" "$installer" --repo "$repo" --clobber
+          gh release view "$AMC_TAG" --repo "$repo" --json assets |
+            jq -e --arg name "$AMC_INSTALLER" --arg digest "sha256:$AMC_SHA256" --argjson bytes "$AMC_BYTES" '
+              [.assets[] | select(.name == $name and .digest == $digest and .size == $bytes and .state == "uploaded")] | length == 1
+            '
+          if [ "$AMC_PROFILE" = public ]; then
+            gh release edit "$AMC_TAG" --repo "$repo" --draft=false --latest
+          else
+            gh release edit "$AMC_TAG" --repo "$repo" --draft=false --prerelease --latest=false
+          fi
+          gh release view "$AMC_TAG" --repo "$repo" --json isDraft,assets |
+            jq -e '.isDraft == false and (.assets | length) == 4'
