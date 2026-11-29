@@ -1,8 +1,10 @@
 # Rejestr zadań AMC
 
-**UPD-001 / 29.11.2026: aktualizacja błędnie wykrywała okno nagrywania po jego wcześniejszym zakończeniu.** Poprawiono raport hosta i regułę GUI. 35 testów Pythona i test hosta przeszły; Test i Public alpha.543 opublikowano i zapisano lokalnie. Instalacja i odbiór NVDA są otwarte. [Dowody](UPD-001-20261129-falszywa-blokada-aktualizacji.md) i [szkic instrukcji](UPD-001-20261129-szkic-poradnika-i-zmian.md).
+**RADIO-MONITOR / 29.11.2026: okno odsłuchu nagrania mówiło mimo wyłączonych komunikatów.** Poprawka źródłowa respektuje ustawienia mowy sesji Radio i przenosi początkowy fokus z aktualizowanego co sekundę suwaka na przycisk pauzy. [Dowody i odbiór](RADIO-MONITOR-20261129-cisza-komunikatow.md).
 
-**CAST-006 / 29.11.2026: Sonos Roam 2 „Biuro” był cichy przy PCM i słyszalny po poprawce ALAC.** Dwie próby PCM nie dały dźwięku mimo stanu AIRPLAY; odizolowany ALAC oraz poprawiony kod AMC były słyszalne. 84 celowane testy przeszły; instalatory Test i Public alpha.542 zostały opublikowane. Lokalna instalacja i odbiór NVDA są otwarte. [Dowody i dalszy krok](CAST-006-20261129-Sonos-Roam-AirPlay.md).
+**UPD-001 / 29.11.2026: aktualizacja błędnie wykrywała okno nagrywania po jego wcześniejszym zakończeniu.** Poprawiono raport hosta i regułę GUI. 35 testów Pythona i test hosta przeszły; Test i Public alpha.543 opublikowano, zainstalowano i uruchomiono ponownie. Odbiór GUI i NVDA jest otwarty. [Dowody](UPD-001-20261129-falszywa-blokada-aktualizacji.md) i [szkic instrukcji](UPD-001-20261129-szkic-poradnika-i-zmian.md).
+
+**CAST-006 / 29.11.2026: Sonos Roam 2 „Biuro” był cichy przy PCM i słyszalny po poprawce ALAC.** Dwie próby PCM nie dały dźwięku mimo stanu AIRPLAY; odizolowany ALAC oraz poprawiony kod AMC były słyszalne. 84 celowane testy przeszły; poprawkę z alpha.542 zainstalowano w obu profilach jako część alpha.543. Odbiór AirPlay z widocznego GUI i NVDA jest otwarty. [Dowody i dalszy krok](CAST-006-20261129-Sonos-Roam-AirPlay.md).
 
 **AMC Test i Public alpha.541 / 29.11.2026: oba wydania opublikowane i zweryfikowane.** „Nagrane”, „Pobrane pliki” i foldery korzystają z tego samego ustawienia sesji Pliki. Pozycje plików spoza Biblioteki i kolejki są zapisywane po ścieżce. Zainstalowane profile wykrywają aktualizację, a harmonogramy Radia chroniły nagrania przed restartem. [Opis PL/EN i wyniki](PLIKI-20261129-wznowienie-nagranych-i-pobranych.md).
 

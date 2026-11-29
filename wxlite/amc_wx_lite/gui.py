@@ -3258,7 +3258,8 @@ class RecordingMonitorDialog(wx.Dialog):
     }
 
     def __init__(self, parent: wx.Window, client, runner, intent, volume: int,
-                 start_position: str = "live") -> None:
+                 start_position: str = "live",
+                 message_policy: MessagePolicy | None = None) -> None:
         super().__init__(parent, title="Odsłuch nagrania")
         self.client = client
         self.runner = runner
@@ -3275,6 +3276,7 @@ class RecordingMonitorDialog(wx.Dialog):
         self._snapshot: dict = {}
         self._stream = f"recording-monitor-{id(self)}"
         self._keyboard_help_active = False
+        self._message_policy = message_policy or MessagePolicy()
 
         outer = wx.BoxSizer(wx.VERTICAL)
         self.status = wx.StaticText(self, label="Uruchamianie odsłuchu nagrania")
@@ -3374,10 +3376,10 @@ class RecordingMonitorDialog(wx.Dialog):
             self.rate_choice.Enable(bool(payload.get("supportsPlaybackRate", True)))
         finally:
             self._syncing = False
-        self.pause_button.SetLabel(
-            "Wznów odsłuch" if payload.get("paused") else "Wstrzymaj odsłuch"
-        )
-        self.pause_button.SetName(self.pause_button.GetLabel())
+        pause_label = "Wznów odsłuch" if payload.get("paused") else "Wstrzymaj odsłuch"
+        if self.pause_button.GetLabel() != pause_label:
+            self.pause_button.SetLabel(pause_label)
+            self.pause_button.SetName(pause_label)
 
     def _announce_action(self, action: str, payload: dict) -> None:
         if action == "status":
@@ -3396,13 +3398,24 @@ class RecordingMonitorDialog(wx.Dialog):
             message = "Na żywo"
         else:
             message = self.status.GetLabel()
-        self._announcer.say(message)
+        policy = self._message_policy
+        allowed = (
+            policy.announces_playback if action in ("start", "pause", "resume")
+            else policy.announces_volume if action == "volume"
+            else policy.announces_percent_seek if action == "percent_seek"
+            else policy.announces_arrow_seek if action in ("seek", "live")
+            else True
+        )
+        if allowed and policy.speaks_routine:
+            self._announcer.say(message)
+        else:
+            self._announcer.show(message)
 
     def _issue(self, action: str, *, seconds: int = 0,
                volume: int | None = None, rate: float | None = None) -> None:
         if self._closing:
             return
-        if action == "seek":
+        if action in ("seek", "percent_seek"):
             self._requested_position = seconds
         if self._busy:
             if action != "status":
@@ -3420,10 +3433,12 @@ class RecordingMonitorDialog(wx.Dialog):
             self._show_status(payload)
             if action == "start":
                 self._timer.Start(1000)
-                self.timeline.SetFocus()
+                # The timeline value changes every second. Focusing it makes
+                # NVDA announce every time or percentage update unprompted.
+                self.pause_button.SetFocus()
             self._announce_action(action, payload)
             pending, self._pending = self._pending, None
-            if pending is None or pending[0] != "seek":
+            if pending is None or pending[0] not in ("seek", "percent_seek"):
                 self._requested_position = None
             if pending is not None:
                 wx.CallAfter(self._issue, pending[0], seconds=pending[1],
@@ -3445,7 +3460,7 @@ class RecordingMonitorDialog(wx.Dialog):
         self.runner.submit(
             self._stream,
             lambda: self.client.radio_recording_monitor(
-                self.recording_id, action,
+                self.recording_id, "seek" if action == "percent_seek" else action,
                 volume=self.volume if volume is None else volume,
                 seconds=seconds, rate=1.0 if rate is None else rate,
                 start_position=self.start_position,
@@ -3560,7 +3575,8 @@ class RecordingMonitorDialog(wx.Dialog):
             first = float(self._snapshot.get("firstSeconds") or 0)
             end = max(first, float(self._snapshot.get("endSeconds") or 0))
             if kind == "percent":
-                self._issue("seek", seconds=round(first + (end - first) * amount / 100))
+                target = round(first + (end - first) * amount / 100)
+                self._issue("percent_seek", seconds=target)
                 return
             position = max(first, min(end, float(self._snapshot.get("positionSeconds") or 0)))
             if kind == "elapsed":
@@ -37192,6 +37208,7 @@ class LiteFrame(wx.Frame):
         dialog = RecordingMonitorDialog(
             self, client, self.runner, intent, self.options.volume,
             start_position,
+            message_policy=LiteFrame._session_messages(self, SessionId.RADIO),
         )
         try:
             dialog.ShowModal()

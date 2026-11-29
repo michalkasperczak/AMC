@@ -1414,6 +1414,67 @@ def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() ->
     assert dialog.stop_recording_requested
 
 
+def test_recording_monitor_respects_radio_message_settings() -> None:
+    from types import SimpleNamespace
+
+    spoken = []
+    shown = []
+    dialog = SimpleNamespace(
+        volume=42,
+        status=SimpleNamespace(GetLabel=lambda: "Odsłuch. 2:50"),
+        _announcer=SimpleNamespace(say=spoken.append, show=shown.append),
+        _message_policy=gui.MessagePolicy(
+            seek_messages=False, volume_messages=False,
+            playback_messages=False,
+        ),
+    )
+    for action in ("pause", "resume", "volume", "seek", "percent_seek", "live"):
+        gui.RecordingMonitorDialog._announce_action(dialog, action, {})
+    assert spoken == []
+    assert shown == [
+        "Wstrzymano odsłuch", "Wznowiono odsłuch",
+        "Głośność odsłuchu 42 procent", "Odsłuch. 2:50",
+        "Odsłuch. 2:50", "Na żywo",
+    ]
+
+    dialog._message_policy = gui.MessagePolicy()
+    gui.RecordingMonitorDialog._announce_action(dialog, "pause", {})
+    assert spoken == ["Wstrzymano odsłuch"]
+
+    dialog._message_policy = gui.MessagePolicy(arrow_seek_messages=False)
+    gui.RecordingMonitorDialog._announce_action(dialog, "seek", {})
+    gui.RecordingMonitorDialog._announce_action(dialog, "percent_seek", {})
+    assert spoken == ["Wstrzymano odsłuch", "Odsłuch. 2:50"]
+
+
+def test_recording_monitor_focuses_stable_control_after_start() -> None:
+    from types import SimpleNamespace
+
+    focused = []
+    calls = []
+    payload = {"paused": False, "positionSeconds": 20}
+    dialog = SimpleNamespace(
+        _closing=False, _busy=False, _pending=None,
+        _requested_position=None, _stream="monitor-test",
+        _monitor_token="test", recording_id="test", start_position="live",
+        volume=50,
+        client=SimpleNamespace(radio_recording_monitor=lambda _id, action, **_kwargs:
+                               (calls.append(action), payload)[1]),
+        runner=SimpleNamespace(submit=lambda _stream, work, done, _failed: done(work())),
+        pause_button=SimpleNamespace(Enable=lambda: None,
+                                     SetFocus=lambda: focused.append("pause")),
+        timeline=SimpleNamespace(Enable=lambda: None,
+                                 SetFocus=lambda: focused.append("timeline")),
+        _timer=SimpleNamespace(Start=lambda _interval: None),
+        _show_status=lambda _payload: None,
+        _announce_action=lambda _action, _payload: None,
+    )
+    gui.RecordingMonitorDialog._issue(dialog, "start")
+    assert focused == ["pause"]
+    gui.RecordingMonitorDialog._issue(dialog, "percent_seek", seconds=50)
+    assert calls == ["start", "seek"]
+
+
 @pytest.mark.parametrize(
     ("key_code", "raw_code", "ctrl", "shift", "expected_speech", "expected_rate"),
     [
@@ -1477,7 +1538,12 @@ def test_recording_monitor_accepts_translated_windows_shortcuts(
     assert issued == ([('rate', {'rate': expected_rate})] if expected_rate else [])
 
 
-def test_recording_monitor_digits_seek_across_available_buffer_and_appear_in_commands() -> None:
+def test_recording_monitor_digits_seek_across_available_buffer_and_appear_in_commands(
+    monkeypatch,
+) -> None:
+    # VK_0 also checks the real Windows modifier state. Keep this synthetic
+    # event independent of whatever keys the user presses during the test.
+    monkeypatch.setattr(gui, "_windows_virtual_key_down", lambda _key: False)
     issued = []
     dialog = SimpleNamespace(
         _snapshot={"firstSeconds": 30, "positionSeconds": 87, "endSeconds": 130},
@@ -1492,7 +1558,7 @@ def test_recording_monitor_digits_seek_across_available_buffer_and_appear_in_com
     assert discoverable == set("0123456789")
     for digit, target in expected.items():
         gui.RecordingMonitorDialog._on_key(dialog, key_type(ord(digit)))
-        assert issued[-1] == ("seek", {"seconds": target})
+        assert issued[-1] == ("percent_seek", {"seconds": target})
 
 
 def test_active_recordings_intercept_both_enter_keys_before_native_list() -> None:
@@ -1603,8 +1669,10 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
     class Dialog:
         stop_recording_requested = False
 
-        def __init__(self, _parent, _client, _runner, _intent, _volume, start):
+        def __init__(self, _parent, _client, _runner, _intent, _volume, start,
+                     *, message_policy):
             starts.append(start)
+            assert isinstance(message_policy, gui.MessagePolicy)
 
         def ShowModal(self):
             return None

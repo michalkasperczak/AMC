@@ -48,3 +48,7 @@ Następny krok: lokalną instalację wykonywać tylko po odczytowej kontroli nag
 ## Wersja i commit
 
 Badana instalacja: AMC Test alpha.539, commit `77a9b814eac30afa715c8edf774e98fa0cf3ba7c`. Baza źródłowa poprawki: `codex/heos-next-test-20261123`, przed zmianą HEAD `6aa521a5d16885995cae80f9d57c824f53ccf7d6`, wersja źródeł alpha.541. Źródła alpha.542: commit `5fc5aeab4128b2bbdc28aecbd9989b1a723cbc49`. Workflow publikacji po poprawce: `96f9fe7d`. Build: 46292332145; publikacja: 46293478925. Test: `test-2026.11.29.1857`, instalator 214652261 bajtów, SHA-256 `7331daebb154eabc9d097b18775aaed1c9592f003a2170a8d99b2f0bb9affec4`. Public: `public-2026.11.29.1857`, instalator 134090293 bajty, SHA-256 `2b97c666b5f86e817b3ec6a4e8385628656621a4b3f4e53eac3f0850ca6c45d4`. Oba wydania opublikowane; lokalna instalacja **niewykonana**.
+
+## Korekta z 29.11.2026, po godzinie 20:38
+
+Powyższy zapis o niewykonanej instalacji opisuje stan wydania alpha.542 i zostaje zastąpiony dla bieżących profili: źródła AirPlay weszły również do kolejnego wydania alpha.543, które zainstalowano lokalnie w Test i Public. Manifesty obu instalacji wskazują commit źródeł `8116bbfbf7efd6809819c67f5f1d01c6462bd05e`. Użytkownik potwierdził, że aktualizacja się udała i odsłuch działa lepiej. Próba rzeczywistego materiału przez Sonos z widocznego AMC oraz odczyt NVDA poleceń `Shift+C` i `Shift+M` pozostają otwarte.
