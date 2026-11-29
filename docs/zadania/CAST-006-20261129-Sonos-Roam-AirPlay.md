@@ -1,6 +1,6 @@
 # CAST-006 — słyszalne AirPlay 2 na Sonos Roam 2
 
-Data: 29.11.2026. Zakres: bieżące AMC wxPython, jeden sprawdzony odbiornik Sonos Roam 2 „Biuro”. Stan: poprawka źródłowa i fizyczny odsłuch z kodu źródłowego potwierdzone; build, instalacja, publikacja oraz odbiór interfejsu i NVDA otwarte.
+Data: 29.11.2026. Zakres: bieżące AMC wxPython, jeden sprawdzony odbiornik Sonos Roam 2 „Biuro”. Stan: poprawka źródłowa, fizyczny odsłuch z kodu źródłowego, build Test/Public i publikacja potwierdzone; lokalna instalacja oraz odbiór interfejsu i NVDA otwarte.
 
 ## Decyzja i korekta użytkownika
 
@@ -26,18 +26,25 @@ Nowy `wxlite/amc_wx_lite/airplay_alac_compat.py` tworzy ramkę ALAC i ogranicza 
 - Odizolowany ALAC z niezmienionego runtime alpha.539: ramka 1411 bajtów i dokładne odtworzenie PCM w kontroli bitowej; 1671 pakietów, Sonos `PLAYING`/`AIRPLAY`, brak błędu, **sygnał słyszalny** według użytkownika.
 - Poprawiony kod źródłowy w `work/HEOS-001-next-test`, uruchomiony z dołączonym runtime bez instalacji: 1671 pakietów, niezerowy PCM, Sonos `PLAYING`/`AIRPLAY`, moduł zgodności załadowany, brak błędu, **łagodny ton słyszalny** według użytkownika. Po obu próbach źródło Sonosa wróciło do wcześniejszego radia, głośność pozostała 39, nie pozostał proces FFmpeg ani Python.
 - Celowane testy w przypiętym Pythonie wxPython 4.3.1: `python -m pytest -q -p no:cacheprovider -o pythonpath=wxlite wxlite/tests/test_airplay_alac_compat.py wxlite/tests/test_mirror_airplay_route.py wxlite/tests/test_mirror_airplay.py wxlite/tests/test_airplay_primary.py wxlite/tests/test_bundle_layout.py` — **84 zaliczone, 0 pominiętych**. Test pakietu sprawdza obecność modułu ALAC w obu profilach.
-- `git diff --check` — bez błędów. Fizyczna próba ominęła widoczne okno AMC i NVDA, więc nie jest odbiorem skrótów ani fokusu. Nie uruchomiono jeszcze pełnego buildu, instalatora ani publikacji.
+- `git diff --check` — bez błędów. Fizyczna próba ominęła widoczne okno AMC i NVDA, więc nie jest odbiorem skrótów ani fokusu.
+- GitHub Actions build [46292332145](https://github.com/michalkasperczak/AMC/actions/runs/46292332145): Test i Public zakończone sukcesem. Sprawdzono wersję źródeł, przypięte pyatv 0.18.0, obecność modułu ALAC w obu manifestach paczek, uruchomienie kandydatów, profile oraz integralność instalatorów.
+https://github.com/michalkasperczak/AMC/actions/runs/46292332145
+- Pierwsza próba publikacji [46293093956](https://github.com/michalkasperczak/AMC/actions/runs/46293093956) zatrzymała się przed wysłaniem plików: workflow oczekiwał manifestu aktualizacji wewnątrz artefaktu buildu, choć wcześniejsze wydania tworzyły go dopiero w fazie wydania. Oba szkice pozostały niepubliczne i puste. Poprawiono workflow, użyto `Publish-AMCRelease.ps1` bez `-Publish` do wytworzenia manifestu z pliku integralności. Lokalna sucha próba dla Public potwierdziła tag, kanał `stable`, commit i SHA-256. Ponowna publikacja [46293478925](https://github.com/michalkasperczak/AMC/actions/runs/46293478925) zakończyła się sukcesem w obu profilach.
+https://github.com/michalkasperczak/AMC/actions/runs/46293093956
+https://github.com/michalkasperczak/AMC/actions/runs/46293478925
+- Niezależny odczyt GitHub potwierdził oba wydania `draft=false`, po cztery pliki `uploaded`, zgodne z buildem nazwy, rozmiary i SHA-256 instalatorów oraz tagi wskazujące commit źródeł `5fc5aeab4128b2bbdc28aecbd9989b1a723cbc49`. Test jest prerelease, Public nie jest prerelease i endpoint `releases/latest` wskazuje Public alpha.542.
+- Opublikowane manifesty aktualizatora pobrano ponownie i porównano ich SHA-256 z zasobami GitHub. Oba mają wersję alpha.542, właściwy tag i commit źródeł; Test ma kanał `test`, Public `stable`. Rozmiary i SHA-256 instalatorów w manifestach zgadzają się z instalatorami na GitHub.
 
 ## Materiał do dokumentacji użytkownika
 
-W AMC `Shift+C` wybiera jeden główny cel: komputer, Google Cast albo AirPlay. `Shift+M` wybiera dodatkowy odsłuch obok komputera. Na sprawdzonym Sonos Roam 2 „Biuro” poprawiony tor AirPlay 2 wysyła dźwięk przez ALAC; użytkownik usłyszał sygnał z kodu źródłowego. Wybór urządzenia odbywa się strzałkami i Enterem; Escape anuluje. Nie ogłaszać tej poprawki jako zainstalowanej przed wydaniem i aktualizacji. Główne `Shift+C` oraz odczyt NVDA na widocznym interfejsie nadal wymagają próby po instalacji.
+W AMC `Shift+C` wybiera jeden główny cel: komputer, Google Cast albo AirPlay. `Shift+M` wybiera dodatkowy odsłuch obok komputera. Na sprawdzonym Sonos Roam 2 „Biuro” poprawiony tor AirPlay 2 wysyła dźwięk przez ALAC; użytkownik usłyszał sygnał z kodu źródłowego. Wybór urządzenia odbywa się strzałkami i Enterem; Escape anuluje. Nie ogłaszać tej poprawki jako zainstalowanej przed lokalną aktualizacją. Główne `Shift+C` oraz odczyt NVDA na widocznym interfejsie nadal wymagają próby po instalacji. [Szkic poradnika i listy zmian](CAST-006-20261129-szkic-poradnika-i-zmian.md) wymaga korekty i zatwierdzenia użytkownika; nie został opublikowany jako poradnik.
 
 ## Znane ograniczenia i następny krok
 
 Potwierdzony odbiornik to tylko Sonos Roam 2; nie ogłaszać naprawy dla wszystkich Sonosów, WiiM ani Denona. ALAC używa nieskompresowanych ramek, a źródło nadal przechodzi przez FFmpeg i może mieć opóźnienie. FFmpeg jest obecnie znajdowany w PATH z instalacji BlindRSS, co pozostaje ryzykiem pakowania. Wcześniejszy problem zmiany głośności w dodatkowym torze bez jawnego poziomu jest osobny. Odbiór fizycznego materiału w widocznym AMC, głównego `Shift+C`, dodatkowego `Shift+M` oraz NVDA pozostaje otwarty.
 
-Następny krok: sprawdzić testy pakowania i profilów, przygotować spójne wydanie Test/Public z tej samej bazy, zweryfikować oba instalatory i opublikować zgodnie z istniejącą zgodą projektu. Lokalną instalację wykonywać tylko po odczytowej kontroli nagrywania i osobnym ustaleniu potrzeby próby w żywym AMC.
+Następny krok: lokalną instalację wykonywać tylko po odczytowej kontroli nagrywania i osobnym ustaleniu potrzeby próby w żywym AMC. Następnie sprawdzić rzeczywisty materiał w głównym `Shift+C` i dodatkowym `Shift+M`, komunikaty NVDA i powrót fokusu.
 
 ## Wersja i commit
 
-Badana instalacja: AMC Test alpha.539, commit `77a9b814eac30afa715c8edf774e98fa0cf3ba7c`. Baza źródłowa poprawki: `codex/heos-next-test-20261123`, przed zmianą HEAD `6aa521a5d16885995cae80f9d57c824f53ccf7d6`, wersja źródeł alpha.541. Przygotowano wersję alpha.542 oraz workflow budowania Test/Public, który sprawdza pyatv 0.18.0 i obecność modułu ALAC w manifeście. Nowy commit, build, instalacja i publikacja: **jeszcze nie wykonane**.
+Badana instalacja: AMC Test alpha.539, commit `77a9b814eac30afa715c8edf774e98fa0cf3ba7c`. Baza źródłowa poprawki: `codex/heos-next-test-20261123`, przed zmianą HEAD `6aa521a5d16885995cae80f9d57c824f53ccf7d6`, wersja źródeł alpha.541. Źródła alpha.542: commit `5fc5aeab4128b2bbdc28aecbd9989b1a723cbc49`. Workflow publikacji po poprawce: `96f9fe7d`. Build: 46292332145; publikacja: 46293478925. Test: `test-2026.11.29.1857`, instalator 214652261 bajtów, SHA-256 `7331daebb154eabc9d097b18775aaed1c9592f003a2170a8d99b2f0bb9affec4`. Public: `public-2026.11.29.1857`, instalator 134090293 bajty, SHA-256 `2b97c666b5f86e817b3ec6a4e8385628656621a4b3f4e53eac3f0850ca6c45d4`. Oba wydania opublikowane; lokalna instalacja **niewykonana**.
