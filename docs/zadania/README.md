@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**AMC Test i Public alpha.540 / 29.11.2026: oba wydania opublikowane i zweryfikowane.** Odsłuch ma własne komunikaty NVDA, skoki 0–9 po buforze oraz działające przypisanie Enter i Ctrl+Enter. Launcher przywołuje okno tej samej wersji. Zainstalowane profile widzą aktualizację. Chronione nagrania wstrzymały restart. [Opis PL/EN i weryfikacja](RADIO-MONITOR-20261129-odsluch-czas-skoki-start.md).
+
 **AMC Test i Public alpha.539 / 29.11.2026: opublikowane na GitHubie i zainstalowane.** Radio Archiwista przyjmuje kolejkę fragmentów Ctrl+Shift+D i opcjonalną nazwę pliku bez nadpisywania; oba profile zawierają też wspólne poprawki alpha.538. Test ma Apple Music i HEOS, Public ich nie ma. Odbiór NVDA i rzeczywistych usług czeka na użytkownika. [Dowody wydania](RELEASE-ALPHA539-20261129-Test-Public.md), [szkic instrukcji PL/EN](ALPHA539-instrukcja-i-lista-zmian-szkic.md).
 
 **RARCH-004 / 29.11.2026: wydane w Test i Public alpha.539; 15 testów celowanych zaliczonych.** Radio Archiwista przyjmuje kolejne fragmenty do kolejki i opcjonalną nazwę pliku; zachowuje fokus oraz istniejące pliki. Kompilacja, publikacja i instalacja zostały potwierdzone osobno; odbiór NVDA pozostaje otwarty. [Zachowanie PL/EN i wyniki](RARCH-004-20261129-kolejka-fragmentow.md).

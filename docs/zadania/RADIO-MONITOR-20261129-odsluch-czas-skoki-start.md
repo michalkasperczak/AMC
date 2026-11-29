@@ -21,3 +21,15 @@
 ## Weryfikacja / Verification
 
 Oddzielny test z natywnym wx sprawdza trzy zdarzenia ogłoszenia z okna odsłuchu, gdy okno nadrzędne jest nieaktywne. Testy logiki obejmują skoki w buforze z przesuniętym początkiem, oba przypisania Enter, przechwycenie obu klawiszy na liście i dostępność w obu profilach. Próby launchera obejmują współczesny tytuł okna z utworem i bez utworu oraz zmianę wersji. Nagrywanie, odsłuch i mowa NVDA na żywo są osobnym odbiorem po wydaniu.
+
+## Wydanie i stan instalacji / Release and installation status
+
+- Commit źródeł obu profili: 98e999b7042bf4b244437ca9b5296038c1f8d927. Publikacja instalatorów: 11c658cc. Działające profile mają ten sam kod odsłuchu. Public pomija Apple Music i HEOS.
+- Wyniki: 174 zaliczone testy wx z atrapą i logiki aplikacji, 1 zaliczony test natywnego wx z prawdziwym oknem dialogowym i przechwyconym zgłoszeniem WinEvent, 49 zaliczonych testów launchera i aktualizatora. Natywna próba sprawdzała zdarzenia dostępności, bez odsłuchu mowy NVDA.
+- Build GitHub Actions 46282653819 i publikacja 46283331664 zakończyły się sukcesem w obu profilach. Zweryfikowano commit, profil, dowód kompilacji, rozmiar i sumę SHA-256 lokalnie i na GitHubie. Oba wydania mają po cztery zasoby. Public jest wydaniem najnowszym, Test jest prerelease.
+- Test: test-2026.11.29.1714, 214655937 bajtów, SHA-256 2fb80b0589274a4f4e43feb5a956428ff2b0fa0b8df5a56b1144673995d623b5.
+- Public: public-2026.11.29.1713, 134094010 bajtów, SHA-256 82a50fa6c15aa6ca431ea9ef11d7e04b363bb5a1f1d498bb1142a118fb347110.
+- Zainstalowane oba profile 0.1.0-alpha.539 wykryły 0.1.0-alpha.540 na swoich kanałach. Nie uruchomiono instalacji ani zamknięcia AMC, ponieważ oba profile były w chronionych oknach harmonogramu. Test z rzeczywistym nagraniem i NVDA pozostaje do wykonania.
+- Edytowalny scenariusz odbioru jest w punkcie 8 pliku D:\Projekty Codex\AMC - integracja wxPython\ODBIOR-AMC-2026-11-29.txt.
+
+English: Both installers were built and published successfully by GitHub Actions. Both running alpha.539 profiles see alpha.540 on their own update channels. Local installation was deferred because both profiles had protected recording schedule windows. Live recording and NVDA acceptance remain open.
