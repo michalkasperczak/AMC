@@ -18,7 +18,7 @@ Nie zmieniono skrótów, nazw ani dostępności poleceń w menu, pomocy i paleci
 - Test: `test-2026.11.29.2141`, `AMC-Test-2026-11-29-2141.exe`, 214666673 bajtów, SHA-256 `7cddba4ef9ccf5b3949b7bd984c085189e87aa769abebcc0bb96c07ab858b211`.
 - Public: `public-2026.11.29.2141`, `AMC-Public-2026-11-29-2141.exe`, 134106515 bajtów, SHA-256 `5baa5bc8e3174ece6eb3022ef1367ce14efba25c4d2c80f419965fb38e4f24de`.
 - Instalacja Public: bieżąca lista nagrań była pusta; aplikację zamknięto zwykłą ścieżką, potwierdzono brak procesów tego profilu. Instalator zwrócił kod 0. Manifest w `D:\Projekty Codex\AMC Public` wskazuje profil `public`, alpha.544, commit źródeł i etykietę 29.11.2026, 21:41. Uruchomiono `AMC.exe`; jedno drzewo procesów `AMC.exe` → `runtime\python.exe` → `host\amc_lite_host.exe` i okno `AMC Public — 29.11.2026, 21:41` zostały potwierdzone.
-- Instalacja Test: jeszcze niewykonana. O 22:00 ma rozpocząć się następne zaplanowane nagranie; nie zamykać profilu w oknie ochrony ani przy trwającym zapisie. Odbiór NVDA po instalacji obu profili pozostaje otwarty.
+- Instalacja Test: jeszcze niewykonana. Dziennik potwierdził start rzeczywistych nagrań o 22:00; zapisane niedzielne plany od tej godziny trwają 180 i 240 minut. Test pozostaje na alpha.543, aby nie przerwać plików. Przed instalacją ponownie sprawdzić brak aktywnych nagrań i bliskich terminów; najwcześniej po zakończeniu czterogodzinnego zadania i okresu ochrony, około 02:02 dnia 30.11.2026, jeśli nie ma następnego terminu. Odbiór NVDA po instalacji obu profili pozostaje otwarty.
 
 ## Odbiór z NVDA
 

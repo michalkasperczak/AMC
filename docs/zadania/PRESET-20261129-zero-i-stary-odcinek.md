@@ -1,6 +1,6 @@
 # Preset 0 w Radiu i historyczny preset 6 Podcastów
 
-Data zgłoszenia: 29.11.2026, po instalacji alpha.543. Bieżące AMC wxPython, Test i Public. Stan: diagnoza i poprawka źródłowa; testy, build, instalacja i rzeczywisty odbiór NVDA wymagają osobnego potwierdzenia.
+Data zgłoszenia: 29.11.2026, po instalacji alpha.543. Bieżące AMC wxPython, Test i Public. Stan 29.11.2026, 22:00: diagnoza, testy, build i publikacja alpha.544 potwierdzone; Public zainstalowany, Test czeka na koniec nagrań. Rzeczywisty odbiór NVDA pozostaje do potwierdzenia.
 
 ## Zgłoszenie i dowody
 
@@ -20,4 +20,4 @@ Skróty pozostają `Ctrl+Shift+0` dla miejsca 10 oraz `Ctrl+Shift+6` dla miejsca
 
 Test źródłowy obejmuje akord fizyczny, zajęty globalny hotkey, pojedyncze wywołanie przy przytrzymaniu, nieaktywne okno, pomoc klawiatury, pole filtra i współpracę z poprzednimi drogami. Test presetu Podcastów sprawdza nowy i stary typ z aktualnym odczytem odcinka. Wspólny zestaw 139 testów logiki GUI, presetów Podcastów, odsłuchu i pobierania filmów przeszedł 29.11.2026. Rzeczywiste naciśnięcie na laptopie z NVDA i odsłuch zapisanej stacji oraz odcinka pozostają do sprawdzenia po instalacji.
 
-Wersja docelowa alpha.544. Commit źródeł, wyniki końcowych testów, build, publikację i instalację dopisać po wykonaniu.
+Wersja alpha.544. Źródła `decf9476e4a7e9e93408493d0103e8c89aa585f5`; build `46307698056`, publikacja `46308549077`. Public zainstalowano i uruchomiono; Test pozostaje na alpha.543 podczas nagrań rozpoczętych o 22:00. Dokładny instalator i SHA-256 są w `RELEASE-ALPHA544-20261129-Test-Public.md`.

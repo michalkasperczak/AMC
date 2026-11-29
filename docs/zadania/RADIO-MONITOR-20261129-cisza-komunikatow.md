@@ -1,6 +1,6 @@
 # Odsłuch nagrania — niezamówione komunikaty NVDA
 
-Data zgłoszenia: 29.11.2026, po lokalnej instalacji Test i Public alpha.543. Dotyczy bieżącego AMC wxPython. Stan: poprawka źródłowa i testy odsłuchu; build, publikacja, instalacja tej kolejnej poprawki oraz odsłuch NVDA jeszcze niepotwierdzone.
+Data zgłoszenia: 29.11.2026, po lokalnej instalacji Test i Public alpha.543. Dotyczy bieżącego AMC wxPython. Stan 29.11.2026, 22:00: poprawka źródłowa i testy odsłuchu, build oraz publikacja alpha.544 potwierdzone; Public zainstalowany, Test czeka na zakończenie rzeczywistych nagrań. Odsłuch NVDA jeszcze niepotwierdzony.
 
 ## Zachowanie i przyczyna
 
@@ -23,4 +23,4 @@ Po otwarciu fokus trafia na przycisk pauzy, którego etykieta zmienia się tylko
 
 ## Wersja
 
-Wydanie docelowe: alpha.544. Numer commitu źródeł, runy build/publikacji, instalator i stan lokalnej instalacji zostaną dopisane po ich wykonaniu.
+Wydanie: alpha.544, źródła `decf9476e4a7e9e93408493d0103e8c89aa585f5`, build `46307698056`, publikacja `46308549077`. Public zainstalowano i uruchomiono z manifestem tej wersji; Test pozostaje na alpha.543 podczas nagrań z 22:00. Dokładne pliki i SHA-256 zapisano w `RELEASE-ALPHA544-20261129-Test-Public.md`.
