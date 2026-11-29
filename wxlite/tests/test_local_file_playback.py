@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from amc_wx_lite import gui
 from amc_wx_lite.list_model import Row
-from amc_wx_lite.navigation import Announce, Navigator, PlayTrack, SessionId, View
+from amc_wx_lite.navigation import Announce, LibraryView, Navigator, PlayTrack, SessionId, View
 from amc_wx_lite.shell_requests import ShellRequest
 
 FOLDER = r"D:\Muzyka\Girih"
@@ -49,6 +49,27 @@ def test_file_from_outside_is_current_for_f6_and_page_down() -> None:
     assert nav.step_playback_source(True)[0] == PlayTrack(
         rows[2].path, rows[2].item_id, rows[2].title
     )
+
+
+def test_both_histories_open_local_files_without_forcing_a_start_position(tmp_path) -> None:
+    from amc_wx_lite.download_history import DownloadEntry, download_rows
+
+    path = tmp_path / "nagrany i pobrany.mp3"
+    path.touch()
+    download_row, = download_rows([DownloadEntry(str(path), "Pobrany", "podcast_audio", 0)])
+    recording_row = Row("recording:1", "Nagranie", "track", path=str(path))
+    for view, row in (
+        (LibraryView.RECORDED_RADIO_FILES, recording_row),
+        (LibraryView.DOWNLOADED_FILES, download_row),
+    ):
+        nav = Navigator()
+        nav.active = SessionId.FILES
+        nav.apply_library_view(view, "Historia", [row])
+        intent, _announcement = nav.activate_selected()
+        assert isinstance(intent, PlayTrack)
+        assert intent.path == str(path)
+        assert intent.item_id == row.item_id
+        assert intent.position_seconds is None
 
 
 def test_file_from_outside_replaces_track_played_earlier_from_the_list() -> None:

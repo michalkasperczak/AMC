@@ -180,6 +180,7 @@ internal sealed class LiteQueueCoordinator
     /// niezerowego czasu" widziane z zewnatrz.
     /// </summary>
     private LiteResumeState? _restoredResume;
+    private (string Path, LocalFileResumeStamp? Stamp)? _externalPlaybackFile;
 
     /// <summary>
     /// Zapamietane ustawienia wznawiania z profilu: GLOBALNE i tryb SESJI
@@ -368,8 +369,15 @@ internal sealed class LiteQueueCoordinator
             var entry = FindResumeEntry(_restoredResume, requestedItemId, path);
             if (entry is null)
             {
-                return new DirectResumeTarget(requestedItemId, TimeSpan.Zero);
+                var stamp = LocalFileResumeStamp.Read(path);
+                _externalPlaybackFile = (path, stamp);
+                var externalPosition = restorePosition && _store is not null && stamp is not null
+                    && ShouldRememberPositionByPath(_restoredResume, path)
+                    ? ReadExternalPosition(_store, path, stamp.Value)
+                    : TimeSpan.Zero;
+                return new DirectResumeTarget(requestedItemId, externalPosition);
             }
+            _externalPlaybackFile = null;
 
             var item = new MediaItem
             {
@@ -400,10 +408,11 @@ internal sealed class LiteQueueCoordinator
         {
             var store = _store;
             var resume = _restoredResume;
-            if (store is null || resume is null) return false;
+            if (store is null) return false;
 
             var entry = FindResumeEntry(resume, requestedItemId, path);
-            if (entry is null) return false;
+            if (resume is null || entry is null)
+                return SaveExternalPosition(store, path, position, completed);
 
             var item = new MediaItem
             {
@@ -458,6 +467,63 @@ internal sealed class LiteQueueCoordinator
                 _lastPersistError = exception.Message;
                 return false;
             }
+        }
+    }
+
+    private TimeSpan ReadExternalPosition(
+        LiteQueueStore store, string path, LocalFileResumeStamp stamp)
+    {
+        try
+        {
+            var saved = store.ReadExternalFileResume(path);
+            return saved is { PositionTicks: > 0 } && saved.Stamp == stamp
+                ? TimeSpan.FromTicks(saved.PositionTicks)
+                : TimeSpan.Zero;
+        }
+        catch (Exception exception) when (exception is IOException or SqliteException
+                                          or UnauthorizedAccessException)
+        {
+            _lastPersistError = exception.Message;
+            return TimeSpan.Zero;
+        }
+    }
+
+    private bool SaveExternalPosition(
+        LiteQueueStore store, string path, TimeSpan position, bool completed)
+    {
+        if (!store.IsWritable) return false;
+        var stamp = LocalFileResumeStamp.Read(path);
+        if (stamp is null) return false;
+        if (_externalPlaybackFile is { } opened
+            && string.Equals(opened.Path, path, StringComparison.OrdinalIgnoreCase)
+            && opened.Stamp != stamp)
+        {
+            return false; // The path now points to a different file than the decoder opened.
+        }
+
+        var checkpoint = !completed && position > TimeSpan.Zero
+            && ShouldRememberPositionByPath(_restoredResume, path)
+            ? new ExternalLocalResume(position.Ticks, stamp.Value)
+            : null;
+        try
+        {
+            var written = store.WriteExternalFileResume(path, checkpoint);
+            if (written)
+            {
+                _persistedWrites++;
+                _lastPersistError = null;
+            }
+            else
+            {
+                _persistSkipped++;
+            }
+            return written;
+        }
+        catch (Exception exception) when (exception is LiteQueueStoreDenied or IOException
+                                          or SqliteException or UnauthorizedAccessException)
+        {
+            _lastPersistError = exception.Message;
+            return false;
         }
     }
 
@@ -622,10 +688,17 @@ internal sealed class LiteQueueCoordinator
     private bool ShouldRememberPosition(LiteResumeState? resume, MediaItem item)
     {
         var entry = resume?.Entries.GetValueOrDefault(item.Id);
+        return ShouldRememberPositionByPath(
+            resume, item.Source, entry is null ? null : ToResumeMode(entry.ResumeMode));
+    }
+
+    private bool ShouldRememberPositionByPath(
+        LiteResumeState? resume, string? path, ResumePositionMode? itemMode = null)
+    {
         var profile = ReadResumeProfileSettings();
         return ResumePositionPolicy.ShouldRememberLocalPosition(
-            entry is null ? null : ToResumeMode(entry.ResumeMode),
-            item.Source,
+            itemMode,
+            path,
             resume?.FolderPlaybackOptions,
             resume?.FolderSources,
             _sessionModeOverride ?? profile.SessionMode,

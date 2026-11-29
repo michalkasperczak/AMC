@@ -48,6 +48,27 @@ public sealed record LiteResumeEntry(
     long? FileLength,
     long? LastWriteUtcTicks);
 
+internal readonly record struct LocalFileResumeStamp(long FileLength, long LastWriteUtcTicks)
+{
+    internal static LocalFileResumeStamp? Read(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists
+                ? new LocalFileResumeStamp(file.Length, file.LastWriteTimeUtc.Ticks)
+                : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+}
+
+internal sealed record ExternalLocalResume(long PositionTicks, LocalFileResumeStamp Stamp);
+
 /// <summary>
 /// Stan WZNOWIENIA odczytany z profilu: ktory utwor byl biezacy i z jakim
 /// czasem. Zrodlem sa <c>local_state.current_item_id</c> oraz
@@ -126,6 +147,7 @@ public sealed class LiteQueueStore : IDisposable
     public const string OwnerLockFileName = "amc-lite-queue-owner.lock";
 
     public const string LibraryFileName = "library.db";
+    private const string ExternalLocalResumeFileName = "local-file-resume.db";
 
     /// <summary>Sesja lokalnej Biblioteki. Tylko ona mapuje sie na <c>local_items</c>.</summary>
     public const string LocalSessionId = "local";
@@ -717,6 +739,85 @@ public sealed class LiteQueueStore : IDisposable
         }
     }
 
+    private string ExternalLocalResumePath =>
+        Path.Combine(ProfileDirectory, ExternalLocalResumeFileName);
+
+    private static string LocalPathKey(string path)
+    {
+        var absolute = Path.GetFullPath(path);
+        return OperatingSystem.IsWindows() ? absolute.ToUpperInvariant() : absolute;
+    }
+
+    // The checkpoint is independent of library membership and the current queue.
+    internal ExternalLocalResume? ReadExternalFileResume(string path)
+    {
+        lock (_gate)
+        {
+            var database = ExternalLocalResumePath;
+            if (!File.Exists(database)) return null;
+            using var connection = OpenConnection(database, readOnly: true);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT position_ticks, file_length, last_write_utc_ticks
+                FROM file_resume WHERE path_key = $path;
+                """;
+            command.Parameters.AddWithValue("$path", LocalPathKey(path));
+            using var reader = command.ExecuteReader();
+            return reader.Read()
+                ? new ExternalLocalResume(reader.GetInt64(0),
+                    new LocalFileResumeStamp(reader.GetInt64(1), reader.GetInt64(2)))
+                : null;
+        }
+    }
+
+    internal bool WriteExternalFileResume(string path, ExternalLocalResume? checkpoint)
+    {
+        if (!IsWritable || !OwnsWriteLock)
+            throw new LiteQueueStoreDenied("Zapis pozycji pliku wymaga własnego profilu AMC.");
+        lock (_gate)
+        {
+            var database = ExternalLocalResumePath;
+            if (checkpoint is null && !File.Exists(database)) return false;
+            using var connection = OpenConnection(database, readOnly: false, createIfMissing: true);
+            using (var schema = connection.CreateCommand())
+            {
+                schema.CommandText = """
+                    CREATE TABLE IF NOT EXISTS file_resume(
+                        path_key TEXT PRIMARY KEY,
+                        position_ticks INTEGER NOT NULL,
+                        file_length INTEGER NOT NULL,
+                        last_write_utc_ticks INTEGER NOT NULL
+                    );
+                    """;
+                schema.ExecuteNonQuery();
+            }
+            using var command = connection.CreateCommand();
+            command.Parameters.AddWithValue("$path", LocalPathKey(path));
+            if (checkpoint is null)
+            {
+                command.CommandText = "DELETE FROM file_resume WHERE path_key = $path;";
+            }
+            else
+            {
+                command.CommandText = """
+                    INSERT INTO file_resume(path_key, position_ticks, file_length, last_write_utc_ticks)
+                    VALUES($path, $position, $length, $lastWrite)
+                    ON CONFLICT(path_key) DO UPDATE SET
+                        position_ticks = excluded.position_ticks,
+                        file_length = excluded.file_length,
+                        last_write_utc_ticks = excluded.last_write_utc_ticks
+                    WHERE file_resume.position_ticks <> excluded.position_ticks
+                       OR file_resume.file_length <> excluded.file_length
+                       OR file_resume.last_write_utc_ticks <> excluded.last_write_utc_ticks;
+                    """;
+                command.Parameters.AddWithValue("$position", checkpoint.PositionTicks);
+                command.Parameters.AddWithValue("$length", checkpoint.Stamp.FileLength);
+                command.Parameters.AddWithValue("$lastWrite", checkpoint.Stamp.LastWriteUtcTicks);
+            }
+            return command.ExecuteNonQuery() > 0;
+        }
+    }
+
     private static string ResumeSignature(LiteResumeCheckpoint checkpoint) =>
         (checkpoint.CurrentItemId ?? "\u0003") + "\u0002" + string.Join(
             "\u0001",
@@ -958,12 +1059,14 @@ public sealed class LiteQueueStore : IDisposable
     /// czekania na zajety plik. <c>Pooling=false</c>, zeby po zamknieciu hosta
     /// nie zostal uchwyt do bazy.
     /// </summary>
-    private static SqliteConnection OpenConnection(string databasePath, bool readOnly)
+    private static SqliteConnection OpenConnection(
+        string databasePath, bool readOnly, bool createIfMissing = false)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,
-            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly
+                : createIfMissing ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite,
             Pooling = false
         }.ToString());
         connection.CreateCollation(

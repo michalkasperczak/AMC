@@ -120,6 +120,8 @@ internal static class QueuePersistenceTests
             NajblizszeZrodloInheritSchodziDoSesjiJakOryginal();
             STATUSpodajeCzasWznowieniaDlaOkna();
             BezposredniPlikZapisujeIWznawiaPoSciezce();
+            LokalnyPlikZHistoriiWznawiaPoZmianieWidokuIRestarcie();
+            PlikSpozaBibliotekiSprawdzaOdciskIResetujePozycjePoKoncu();
             BezposredniNaturalnyKoniecZerujePozycje();
             NadpisanieGlobalneWxPythonWylaczaBezposrednieWznowienie();
             NadpisanieSesjiWxPythonMaPierwszenstwoPrzedGlobalnym();
@@ -1383,6 +1385,71 @@ internal static class QueuePersistenceTests
             "techniczne file:path zostalo zastapione stabilnym Id Biblioteki");
         Assert.True(Math.Abs((target.Position - position).TotalMilliseconds) < 1d,
             $"bezposredni plik wraca do zapisanej pozycji; dostal {target.Position}");
+    }
+
+    private static void LokalnyPlikZHistoriiWznawiaPoZmianieWidokuIRestarcie()
+    {
+        var directory = Path.Combine(_root, "historia-wznowienie");
+        var media = Path.Combine(_root, "nagranie spoza biblioteki.mp3");
+        File.WriteAllBytes(media, [1, 2, 3]);
+        var alias = Path.Combine(_root, ".", Path.GetFileName(media));
+        var position = TimeSpan.FromSeconds(87.25);
+
+        using (var first = LiteQueueStore.OpenStandalone(directory))
+        {
+            var queue = new LiteQueueCoordinator(new SilentOutput(), first);
+            queue.ConfigureResumePreferences(false, ResumePositionMode.Remember);
+            queue.PrepareDirectResume("recording:1", media, restorePosition: true);
+            Assert.True(queue.SaveDirectResume("recording:1", media, position),
+                "ustawienie Plików ma pierwszeństwo nad wyłączonym ustawieniem ogólnym");
+            Assert.True(!queue.SaveDirectResume("recording:1", media, position),
+                "identyczny checkpoint nie zapisuje ponownie tego samego czasu");
+        }
+
+        using var second = LiteQueueStore.OpenStandalone(directory);
+        var reopened = new LiteQueueCoordinator(new SilentOutput(), second);
+        foreach (var (id, path) in new[] { ("download:1", media), ("file:" + media, alias) })
+        {
+            var target = reopened.PrepareDirectResume(id, path, restorePosition: true);
+            Assert.Equal(id, target.ItemId, "widok zachowuje własne Id wiersza");
+            Assert.True(target.Position == position, "wspólny czas odczytany po ścieżce");
+        }
+
+        reopened.ConfigureResumePreferences(true, ResumePositionMode.StartFromBeginning);
+        Assert.True(reopened.PrepareDirectResume("download:1", media, restorePosition: true).Position == TimeSpan.Zero,
+            "jawny start od początku w sesji Pliki ma pierwszeństwo");
+        reopened.ConfigureResumePreferences(false, ResumePositionMode.Inherit);
+        Assert.True(reopened.PrepareDirectResume("recording:1", media, restorePosition: true).Position == TimeSpan.Zero,
+            "dziedziczenie respektuje wyłączone ustawienie ogólne");
+        reopened.ConfigureResumePreferences(true, ResumePositionMode.Inherit);
+        Assert.True(reopened.PrepareDirectResume("recording:1", media, restorePosition: true).Position == position,
+            "dziedziczenie respektuje włączone ustawienie ogólne");
+        Assert.True(reopened.PrepareDirectResume("recording:1", media, restorePosition: false).Position == TimeSpan.Zero,
+            "jawna pozycja, np. zakładka, omija zapisany czas");
+        Assert.True(!File.Exists(second.DatabasePath), "wznowienie nie tworzy kolejki");
+        Assert.True(!File.Exists(Path.Combine(directory, LiteQueueStore.LibraryFileName)),
+            "wznowienie nie dodaje pliku do Biblioteki");
+    }
+
+    private static void PlikSpozaBibliotekiSprawdzaOdciskIResetujePozycjePoKoncu()
+    {
+        var directory = Path.Combine(_root, "historia-odcisk");
+        var media = Path.Combine(_root, "wznawiany plik.mp3");
+        File.WriteAllBytes(media, [1, 2, 3]);
+        using var store = LiteQueueStore.OpenStandalone(directory);
+        var queue = new LiteQueueCoordinator(new SilentOutput(), store);
+        queue.PrepareDirectResume("download:1", media, restorePosition: true);
+        queue.SaveDirectResume("download:1", media, TimeSpan.FromSeconds(32));
+        File.AppendAllText(media, "nowa zawartość");
+        Assert.True(!queue.SaveDirectResume("download:1", media, TimeSpan.FromSeconds(42)),
+            "spóźniony checkpoint nie przypisuje starego czasu podmienionemu plikowi");
+        Assert.True(queue.PrepareDirectResume("recording:1", media, restorePosition: true).Position == TimeSpan.Zero,
+            "podmieniony plik zaczyna od początku");
+        queue.SaveDirectResume("recording:1", media, TimeSpan.FromSeconds(45));
+        Assert.True(queue.SaveDirectResume("recording:1", media, TimeSpan.Zero, completed: true),
+            "naturalny koniec usuwa checkpoint");
+        Assert.True(queue.PrepareDirectResume("file:" + media, media, restorePosition: true).Position == TimeSpan.Zero,
+            "po naturalnym końcu inne wejście również zaczyna od początku");
     }
 
     private static void BezposredniNaturalnyKoniecZerujePozycje()
