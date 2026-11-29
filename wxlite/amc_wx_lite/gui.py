@@ -3400,7 +3400,7 @@ class RecordingMonitorDialog(wx.Dialog):
             message = self.status.GetLabel()
         policy = self._message_policy
         allowed = (
-            policy.announces_playback if action in ("start", "pause", "resume")
+            policy.announces_playback if action in ("start", "pause", "resume", "rate")
             else policy.announces_volume if action == "volume"
             else policy.announces_percent_seek if action == "percent_seek"
             else policy.announces_arrow_seek if action in ("seek", "live")

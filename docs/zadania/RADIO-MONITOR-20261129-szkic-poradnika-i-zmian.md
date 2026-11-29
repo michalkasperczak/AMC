@@ -11,6 +11,6 @@ W `Ctrl+,` → „Dostępność i komunikaty” ustawienia „Włącz automatycz
 ## Lista zmian alpha.544
 
 - Ograniczono automatyczne zapowiedzi czasu i procentów w odsłuchu nagrania przez stabilny fokus po otwarciu.
-- Odsłuch nagrania respektuje istniejące ustawienia mowy sesji Radio dla pauzy, głośności i skoków.
+- Odsłuch nagrania respektuje istniejące ustawienia mowy sesji Radio dla pauzy, prędkości, głośności i skoków.
 - Skróty, menu i paleta zachowują wcześniejsze polecenia. Nie jest potrzebna migracja ustawień.
 - Testy, build, publikację, instalację i odbiór NVDA opisać po uzyskaniu wyników; nie utożsamiać tych etapów.

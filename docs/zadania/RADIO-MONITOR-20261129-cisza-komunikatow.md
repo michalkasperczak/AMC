@@ -10,7 +10,7 @@ Prywatne ustawienia Test mają `message_seek_messages=false`, `message_arrow_see
 
 ## Zmiana i miejsca działania
 
-`RecordingMonitorDialog` w `wxlite/amc_wx_lite/gui.py` otrzymuje efektywną politykę komunikatów sesji Radio. Spacja na przycisku odsłuchu nadal wstrzymuje lub wznawia; jej potwierdzenie jest wypowiadane tylko wtedy, gdy włączono komunikaty odtwarzania. Skoki strzałkami i Home/End, skoki cyframi oraz głośność korzystają ze swoich oddzielnych przełączników. Wyłączone potwierdzenia pozostają w dostępnym polu statusu bez wymuszonej wypowiedzi. Błędy nadal są ogłaszane. Komunikat zmiany prędkości pozostaje bezwarunkowy, tak jak w zwykłym odtwarzaczu.
+`RecordingMonitorDialog` w `wxlite/amc_wx_lite/gui.py` otrzymuje efektywną politykę komunikatów sesji Radio. Spacja na przycisku odsłuchu nadal wstrzymuje lub wznawia; jej potwierdzenie jest wypowiadane tylko wtedy, gdy włączono komunikaty odtwarzania. Tak samo działają potwierdzenia zmiany prędkości przez Shift+przecinek i Shift+kropkę, zgodnie z korektą użytkownika z tej samej daty. Skoki strzałkami i Home/End, skoki cyframi oraz głośność korzystają ze swoich oddzielnych przełączników. Wyłączone potwierdzenia pozostają w dostępnym polu statusu bez wymuszonej wypowiedzi. Błędy nadal są ogłaszane.
 
 Po otwarciu fokus trafia na przycisk pauzy, którego etykieta zmienia się tylko przy rzeczywistej zmianie stanu. Suwak nadal pokazuje i udostępnia aktualną pozycję, ale jego zmiana co sekundę nie odbywa się pod fokusem. Strzałki, cyfry, Ctrl+Shift+E/R/T, F1, Ctrl+F1, Shift+F10 i Ctrl+Shift+K pozostają obsługiwane w tym oknie. Nie ma migracji ustawień ani zmian skrótów, menu i palety; istniejące przełączniki mowy teraz obejmują również odsłuch nagrania. Po zamknięciu fokus wraca na listę nagrań.
 

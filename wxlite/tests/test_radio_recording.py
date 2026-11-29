@@ -1428,23 +1428,30 @@ def test_recording_monitor_respects_radio_message_settings() -> None:
             playback_messages=False,
         ),
     )
-    for action in ("pause", "resume", "volume", "seek", "percent_seek", "live"):
-        gui.RecordingMonitorDialog._announce_action(dialog, action, {})
+    for action in ("pause", "resume", "volume", "seek", "percent_seek", "live", "rate"):
+        gui.RecordingMonitorDialog._announce_action(
+            dialog, action, {"playbackRate": 1.25},
+        )
     assert spoken == []
     assert shown == [
         "Wstrzymano odsłuch", "Wznowiono odsłuch",
         "Głośność odsłuchu 42 procent", "Odsłuch. 2:50",
         "Odsłuch. 2:50", "Na żywo",
+        gui.playback_rate_choice_label(1.25),
     ]
 
     dialog._message_policy = gui.MessagePolicy()
     gui.RecordingMonitorDialog._announce_action(dialog, "pause", {})
-    assert spoken == ["Wstrzymano odsłuch"]
+    gui.RecordingMonitorDialog._announce_action(dialog, "rate", {"playbackRate": 1.25})
+    assert spoken == ["Wstrzymano odsłuch", gui.playback_rate_choice_label(1.25)]
 
     dialog._message_policy = gui.MessagePolicy(arrow_seek_messages=False)
     gui.RecordingMonitorDialog._announce_action(dialog, "seek", {})
     gui.RecordingMonitorDialog._announce_action(dialog, "percent_seek", {})
-    assert spoken == ["Wstrzymano odsłuch", "Odsłuch. 2:50"]
+    assert spoken == [
+        "Wstrzymano odsłuch", gui.playback_rate_choice_label(1.25),
+        "Odsłuch. 2:50",
+    ]
 
 
 def test_recording_monitor_focuses_stable_control_after_start() -> None:
