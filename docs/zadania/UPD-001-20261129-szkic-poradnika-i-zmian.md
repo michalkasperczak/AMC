@@ -13,4 +13,4 @@ Jeśli obecnie zainstalowana starsza wersja nadal zgłasza okno nagrywania po je
 - Poprawiono fałszywą odmowę aktualizacji po wcześniejszym zakończeniu zaplanowanego nagrania.
 - Aktywne nagrania i bliskie terminy harmonogramu nadal są chronione.
 - Bez zmian w skrótach, menu i etykietach NVDA.
-- Testy źródeł: 35 testów Pythona oraz test hosta C# zaliczone. Wyniki buildu, wydania i próby w zainstalowanej aplikacji wymagają uzupełnienia.
+- Testy źródeł: 35 testów Pythona oraz test hosta C# zaliczone. Instalatory Test i Public zostały zbudowane, zweryfikowane, opublikowane i zapisane w `D:\Projekty Codex\AMC - aktualizacja alpha.543`. Próba w zainstalowanej aplikacji pozostaje do wykonania.
