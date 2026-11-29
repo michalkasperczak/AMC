@@ -37,6 +37,7 @@ internal static class Program
             }
             StaleMonitorStopCannotCloseReopenedListener();
             MonitorRequestsAreSerializedAcrossOutputSideEffects();
+            CompletedScheduleDoesNotKeepUpdateProtection();
             Console.WriteLine("LiteHost automatic refresh dispatcher: OK");
             return 0;
         }
@@ -85,6 +86,24 @@ internal static class Program
             throw new InvalidOperationException(
                 "Zamknięcie bieżącego odsłuchu nie zwolniło jego sesji.");
     }
+
+    private static void CompletedScheduleDoesNotKeepUpdateProtection()
+    {
+        using var coordinator = new LiteRadioRecordingCoordinator();
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic;
+        var protectedUntil = typeof(LiteRadioRecordingCoordinator).GetField(
+            "_updateProtectedUntilUtcTicks", flags)!;
+        protectedUntil.SetValue(coordinator, DateTime.UtcNow.AddHours(2).Ticks);
+        using var status = JsonDocument.Parse(JsonSerializer.Serialize(coordinator.ScheduleStatus()));
+        var root = status.RootElement;
+        if (root.GetProperty("activeIds").GetArrayLength() != 0
+            || root.GetProperty("updateProtectedUntilUtcTicks").GetInt64() != 0)
+            throw new InvalidOperationException(
+                "Zakończone nagranie nie może blokować aktualizacji do planowanego końca.");
+    }
+
     private static void MonitorRequestsAreSerializedAcrossOutputSideEffects()
     {
         // Monitor holds this gate over the whole command, including output

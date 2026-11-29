@@ -92,7 +92,12 @@ internal sealed partial class LiteRadioRecordingCoordinator
             return new
             {
                 activeIds = activeIds.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
-                updateProtectedUntilUtcTicks = _updateProtectedUntilUtcTicks,
+                // Ochrona dotyczy tylko nadal czynnego zadania. Po wcześniejszym
+                // zakończeniu nagrania dawny planowany koniec nie może blokować
+                // aktualizacji przez resztę wielogodzinnego okna.
+                updateProtectedUntilUtcTicks = activeIds.Count > 0
+                    ? _updateProtectedUntilUtcTicks
+                    : 0,
                 schedules = _schedules.Values
                     .Select(item => item.Effective)
                     .OrderBy(schedule => schedule.NextStartUtcTicks)
