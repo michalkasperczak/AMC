@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**CAST-006 / 29.11.2026: Sonos Roam 2 „Biuro” był cichy przy PCM i słyszalny po poprawce ALAC.** Dwie próby PCM nie dały dźwięku mimo stanu AIRPLAY; odizolowany ALAC oraz poprawiony kod AMC były słyszalne. 84 celowane testy przeszły; build, wydanie, instalacja i odbiór NVDA są otwarte. [Dowody i dalszy krok](CAST-006-20261129-Sonos-Roam-AirPlay.md).
+
 **AMC Test i Public alpha.541 / 29.11.2026: oba wydania opublikowane i zweryfikowane.** „Nagrane”, „Pobrane pliki” i foldery korzystają z tego samego ustawienia sesji Pliki. Pozycje plików spoza Biblioteki i kolejki są zapisywane po ścieżce. Zainstalowane profile wykrywają aktualizację, a harmonogramy Radia chroniły nagrania przed restartem. [Opis PL/EN i wyniki](PLIKI-20261129-wznowienie-nagranych-i-pobranych.md).
 
 **AMC Test i Public alpha.540 / 29.11.2026: oba wydania opublikowane i zweryfikowane.** Odsłuch ma własne komunikaty NVDA, skoki 0–9 po buforze oraz działające przypisanie Enter i Ctrl+Enter. Launcher przywołuje okno tej samej wersji. Zainstalowane profile widzą aktualizację. Chronione nagrania wstrzymały restart. [Opis PL/EN i weryfikacja](RADIO-MONITOR-20261129-odsluch-czas-skoki-start.md).

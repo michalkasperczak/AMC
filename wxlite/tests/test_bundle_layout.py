@@ -56,6 +56,8 @@ def test_python_package_matches_isolated_runtime_app_path():
         assert (target / "app" / "amc_wx_lite" / "tidal_source.py").is_file()
         assert (target / "app" / "amc_wx_lite" / "sonos_source.py").is_file()
         assert (target / "app" / "amc_wx_lite" / "frontier_smart_source.py").is_file()
+        assert (target / "app" / "amc_wx_lite" / "airplay_alac_compat.py").is_file()
+        assert "app/amc_wx_lite/airplay_alac_compat.py" in copied
         assert (
             target / "app" / "amc_wx_lite" / "locales" / "en_legacy.json"
         ).is_file()
@@ -69,6 +71,16 @@ def test_python_package_matches_isolated_runtime_app_path():
         assert (target / "app" / "amc_wx_lite" / "apple_music_account.py").is_file()
         assert (target / "app" / "amc_wx_lite" / "apple_music_source.py").is_file()
         assert not (target / "AMC-wx-Lite.cmd").exists()
+
+
+def test_airplay_alac_module_is_in_both_release_profiles():
+    with tempfile.TemporaryDirectory() as folder:
+        for profile_name in ("test", "public"):
+            target = Path(folder) / profile_name
+            copied = bundle.copy_python_code(target, bundle.profile_from_id(profile_name))
+            relative = "app/amc_wx_lite/airplay_alac_compat.py"
+            assert (target / relative).is_file()
+            assert relative in copied
 
 
 def test_python_package_replaces_stale_locale_resources():

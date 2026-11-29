@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .airplay_alac_compat import needs_alac, stream_file as stream_airplay_file
+
 
 class AirPlayUnavailable(RuntimeError):
     """A user-facing failure to discover or use an AirPlay audio receiver."""
@@ -89,6 +91,6 @@ async def stream_local_file(device_id: str, path: str | Path,
         raise AirPlayUnavailable("Wybrane urządzenie AirPlay jest niedostępne")
     receiver = await library.connect(config, loop, protocol=protocol)
     try:
-        await receiver.stream.stream_file(str(source))
+        await stream_airplay_file(receiver, str(source), alac=needs_alac(config))
     finally:
         await close_airplay_receiver(receiver)

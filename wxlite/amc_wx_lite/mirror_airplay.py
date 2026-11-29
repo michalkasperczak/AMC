@@ -13,6 +13,7 @@ import threading
 from typing import Any, Callable
 
 from .airplay_adapter import AirPlayDevice, AirPlayUnavailable, close_airplay_receiver, discover_airplay_devices
+from .airplay_alac_compat import needs_alac, stream_file
 from . import i18n
 from .mirror_core import MIRROR_SESSIONS, PLAY_OPERATIONS
 from .network_audio import play_session, source_for_session, retire_displaced_mirrors
@@ -98,7 +99,8 @@ class MirrorAirPlayRouter:
                 stderr=subprocess.DEVNULL,
                 creationflags=flags,
             )
-            stream_task = asyncio.create_task(receiver.stream.stream_file(process.stdout))
+            stream_task = asyncio.create_task(
+                stream_file(receiver, process.stdout, alac=needs_alac(config)))
             while not stream_task.done():
                 await asyncio.sleep(0.1)
                 playback = await receiver.metadata.playing()

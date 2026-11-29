@@ -1,5 +1,7 @@
 # CAST-005 — badanie ciszy AirPlay i niepewnego startu Cast
 
+**Korekta użytkownika 29.11.2026:** cisza Sonosa Roam 2 przy pyatv PCM została odtworzona; użytkownik usłyszał ALAC w izolowanej próbie i z poprawionego kodu AMC. To zastępuje wcześniejszy stan „AirPlay nadal niesłyszalny” dla tego odbiornika. Wynik i ograniczenia: [CAST-006](CAST-006-20261129-Sonos-Roam-AirPlay.md).
+
 **Korekta użytkownika 28.11.2026:** próbę AirPlay na Sonosie „Biuro” odkładamy do popołudnia; teraz kontynuujemy inne zadania. Odczytowe wykrywanie z bieżącego runtime AMC w tej samej sieci Wi-Fi zwróciło zero urządzeń AirPlay i Sonos „Biuro”; nie uruchomiono dźwięku ani nie zmieniono stanu odbiornika. To późniejsze ustalenie zastępuje plan natychmiastowej próby sprzętowej. Nie jest dowodem naprawy ani nowej przyczyny ciszy.
 
 English: The user postponed the Sonos Biuro AirPlay playback test until the afternoon. The receiver was not discovered in the current read-only check; no audio was sent. Other AMC work continues.
