@@ -34,3 +34,8 @@ Kontrola 28.11.2026 o 23:55 czasu polskiego wykazała chronione okno planu rozpo
 Po opublikowaniu instalatorów skorygowano wyłącznie siedem przestarzałych testów: oczekiwanie Shift+F6/F6, atrapy TIDAL bez metod obecnej sesji YouTube i historii pobrań oraz opis ustawień rozszerzony wcześniej o Podcasty i YouTube. Nie zmieniono kodu aplikacji, wersji ani artefaktów alpha.538. Pełne 13 modułów komend, menu, presetów, Podcastów i odsłuchu: **309/309 zaliczonych** po tej korekcie. Wynik ten potwierdza spójność obecnego źródła i testów; dowodem zawartości instalatorów pozostaje wcześniejszy commit `5c91b42a` i GitHub Actions build `46198730011`.
 
 English: Seven stale test expectations or fixtures were corrected after publication, with no product-code changes. All 309 tests in the 13 relevant modules now pass. The installers still originate from the exact earlier source commit.
+## Korekta 29.11.2026 / Correction
+
+Wcześniejszy zapis o oczekującej lokalnej instalacji alpha.538 jest już nieaktualny. Po zakończeniu chronionego okna wydano i zainstalowano bezpośrednio alpha.539 z tymi poprawkami w obu profilach. Zobacz [zapis alpha.539](RELEASE-ALPHA539-20261129-Test-Public.md).
+
+English: The pending local alpha.538 installation was superseded by the direct alpha.539 installation after the protected recording window.
