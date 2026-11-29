@@ -1,5 +1,9 @@
 # Rejestr zadań AMC
 
+**AMC alpha.544 / 29.11.2026 — szkic instrukcji i listy zmian.** Obejmuje cichy odsłuch nagrywanego Radia i działanie presetów 0 oraz 6. [Szkic do korekty](ALPHA544-szkic-instrukcji-i-zmian.md).
+
+**PRESET / 29.11.2026: brak reakcji Ctrl+Shift+0 w Radiu i stary typ presetu 6 Podcastów.** Radiowy preset istnieje; Windows zajmuje sam skrót 0, więc przygotowano lokalną drogę zapasową. Odcinek presetu 6 nadal jest w bibliotece, a jego historyczny typ otrzymał obsługę. [Dowody i odbiór](PRESET-20261129-zero-i-stary-odcinek.md).
+
 **RADIO-MONITOR / 29.11.2026: okno odsłuchu nagrania mówiło mimo wyłączonych komunikatów.** Poprawka źródłowa respektuje ustawienia mowy sesji Radio i przenosi początkowy fokus z aktualizowanego co sekundę suwaka na przycisk pauzy. [Dowody i odbiór](RADIO-MONITOR-20261129-cisza-komunikatow.md).
 
 **UPD-001 / 29.11.2026: aktualizacja błędnie wykrywała okno nagrywania po jego wcześniejszym zakończeniu.** Poprawiono raport hosta i regułę GUI. 35 testów Pythona i test hosta przeszły; Test i Public alpha.543 opublikowano, zainstalowano i uruchomiono ponownie. Odbiór GUI i NVDA jest otwarty. [Dowody](UPD-001-20261129-falszywa-blokada-aktualizacji.md) i [szkic instrukcji](UPD-001-20261129-szkic-poradnika-i-zmian.md).

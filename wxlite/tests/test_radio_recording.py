@@ -1428,13 +1428,14 @@ def test_recording_monitor_respects_radio_message_settings() -> None:
             playback_messages=False,
         ),
     )
-    for action in ("pause", "resume", "volume", "seek", "percent_seek", "live", "rate"):
+    for action in ("start", "pause", "resume", "volume", "seek",
+                   "percent_seek", "live", "rate", "status"):
         gui.RecordingMonitorDialog._announce_action(
             dialog, action, {"playbackRate": 1.25},
         )
     assert spoken == []
     assert shown == [
-        "Wstrzymano odsłuch", "Wznowiono odsłuch",
+        "Odsłuch nagrania", "Wstrzymano odsłuch", "Wznowiono odsłuch",
         "Głośność odsłuchu 42 procent", "Odsłuch. 2:50",
         "Odsłuch. 2:50", "Na żywo",
         gui.playback_rate_choice_label(1.25),
@@ -1452,6 +1453,10 @@ def test_recording_monitor_respects_radio_message_settings() -> None:
         "Wstrzymano odsłuch", gui.playback_rate_choice_label(1.25),
         "Odsłuch. 2:50",
     ]
+
+    dialog._message_policy = gui.MessagePolicy(enabled=False)
+    gui.RecordingMonitorDialog._announce_action(dialog, "rate", {"playbackRate": 1.25})
+    assert len(spoken) == 3
 
 
 def test_recording_monitor_focuses_stable_control_after_start() -> None:
@@ -1473,13 +1478,77 @@ def test_recording_monitor_focuses_stable_control_after_start() -> None:
         timeline=SimpleNamespace(Enable=lambda: None,
                                  SetFocus=lambda: focused.append("timeline")),
         _timer=SimpleNamespace(Start=lambda _interval: None),
-        _show_status=lambda _payload: None,
+        _show_status=lambda _payload, **_kwargs: None,
         _announce_action=lambda _action, _payload: None,
     )
     gui.RecordingMonitorDialog._issue(dialog, "start")
     assert focused == ["pause"]
     gui.RecordingMonitorDialog._issue(dialog, "percent_seek", seconds=50)
     assert calls == ["start", "seek"]
+
+
+def test_recording_monitor_timer_does_not_change_focused_slider(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    class Control:
+        def __init__(self, *, label="", name="", value=0, minimum=0,
+                     maximum=1, selection=0, enabled=True):
+            self.label, self.name, self.value = label, name, value
+            self.minimum, self.maximum = minimum, maximum
+            self.selection, self.enabled = selection, enabled
+            self.calls = []
+
+        def GetLabel(self): return self.label
+        def SetLabel(self, value):
+            self.calls.append("label")
+            self.label = value
+        def GetName(self): return self.name
+        def SetName(self, value):
+            self.calls.append("name")
+            self.name = value
+        def GetValue(self): return self.value
+        def SetValue(self, value):
+            self.calls.append("value")
+            self.value = value
+        def GetMin(self): return self.minimum
+        def GetMax(self): return self.maximum
+        def SetRange(self, minimum, maximum):
+            self.calls.append("range")
+            self.minimum, self.maximum = minimum, maximum
+        def GetSelection(self): return self.selection
+        def SetSelection(self, value):
+            self.calls.append("selection")
+            self.selection = value
+        def IsEnabled(self): return self.enabled
+        def Enable(self, value):
+            self.calls.append("enabled")
+            self.enabled = value
+
+    timeline = Control(value=20, minimum=0, maximum=100, name="Pozycja odsłuchu")
+    status, time_label = Control(label="Poprzedni stan"), Control(label="Stary czas")
+    volume = Control(value=50, name="Głośność odsłuchu 50 procent")
+    rate = Control(selection=gui.PLAYBACK_RATES.index(1.0))
+    pause = Control(label="Wstrzymaj odsłuch")
+    dialog = SimpleNamespace(
+        _clock=gui.RecordingMonitorDialog._clock, _snapshot={}, _syncing=False,
+        volume=50, status=status, time_label=time_label, timeline=timeline,
+        volume_slider=volume, rate_choice=rate, pause_button=pause,
+    )
+    monkeypatch.setattr(
+        gui.wx.Window, "FindFocus", staticmethod(lambda: timeline), raising=False,
+    )
+    payload = {"firstSeconds": 0, "endSeconds": 120,
+               "positionSeconds": 30, "volume": 50, "paused": False}
+
+    gui.RecordingMonitorDialog._show_status(dialog, payload, passive=True)
+    assert dialog._snapshot is payload
+    assert status.GetLabel() == "Odsłuch. 0:30. Do końca bufora 1:30"
+    assert timeline.calls == []
+    assert volume.calls == rate.calls == pause.calls == []
+
+    gui.RecordingMonitorDialog._show_status(dialog, payload, passive=False)
+    assert timeline.calls == ["range", "value", "name"]
+    assert status.calls == ["label", "name"]
 
 
 @pytest.mark.parametrize(
@@ -1680,6 +1749,8 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
                      *, message_policy):
             starts.append(start)
             assert isinstance(message_policy, gui.MessagePolicy)
+            assert not message_policy.announces_playback
+            assert not message_policy.announces_volume
 
         def ShowModal(self):
             return None
@@ -1695,6 +1766,10 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
         client=object(),
         runner=object(),
         options=SimpleNamespace(volume=35, radio_recording_monitor_start="live"),
+        messages=gui.MessagePolicy(
+            seek_messages=False, volume_messages=False,
+            playback_messages=False,
+        ),
         _active_list=lambda: SimpleNamespace(SetFocus=lambda: None),
     )
     for saved in ("live", "beginning"):

@@ -122,9 +122,14 @@ def test_legacy_podcast_playlist_is_not_sent_to_files(monkeypatch):
     assert played == [] and spoken == []
 
 
-def test_episode_preset_plays_one_fresh_item_without_moving_list_cursor(monkeypatch):
+@pytest.mark.parametrize("saved_kind", ["podcast-episode", "episode"])
+def test_episode_preset_plays_one_fresh_item_without_moving_list_cursor(
+    monkeypatch, saved_kind,
+):
     episode = _rows()[3]
-    entry = target_from_row(SessionId.PODCASTS, episode).as_entry(2)
+    original = target_from_row(SessionId.PODCASTS, episode).as_entry(2)
+    entry = PresetEntry(2, original.target_id, saved_kind,
+                        original.title, original.location)
     frame, spoken, opened, played = _frame(entry, monkeypatch, episode=episode)
     other = Row("other", "Bieżące zaznaczenie", "podcast")
     frame.navigator.session.model.replace([other])

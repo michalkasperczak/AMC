@@ -3341,7 +3341,7 @@ class RecordingMonitorDialog(wx.Dialog):
         minutes, seconds = divmod(remainder, 60)
         return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
 
-    def _show_status(self, payload: dict) -> None:
+    def _show_status(self, payload: dict, *, passive: bool = False) -> None:
         self._snapshot = payload
         first = float(payload.get("firstSeconds") or 0)
         end = float(payload.get("endSeconds") or 0)
@@ -3350,30 +3350,46 @@ class RecordingMonitorDialog(wx.Dialog):
         state = "Wstrzymany" if payload.get("paused") else (
             "Na żywo" if remaining < 2 else "Odsłuch")
         message = f"{state}. {self._clock(position)}. Do końca bufora {self._clock(remaining)}"
-        self.status.SetLabel(message)
-        self.status.SetName(message)
-        self.time_label.SetLabel(
-            f"Dostępne od {self._clock(first)} do {self._clock(end)}"
-        )
+        if self.status.GetLabel() != message:
+            self.status.SetLabel(message)
+            self.status.SetName(message)
+        time_text = f"Dostępne od {self._clock(first)} do {self._clock(end)}"
+        if self.time_label.GetLabel() != time_text:
+            self.time_label.SetLabel(time_text)
         self._syncing = True
         try:
             lower, upper = max(0, int(first)), max(1, int(end))
             if upper <= lower:
                 upper = lower + 1
-            self.timeline.SetRange(lower, upper)
-            self.timeline.SetValue(max(lower, min(upper, int(position))))
-            self.timeline.SetName(
-                f"Pozycja odsłuchu {self._clock(position)}. "
-                f"Dostępne od {self._clock(first)} do {self._clock(end)}"
-            )
+            # Updating a focused native slider fires value-change events that
+            # NVDA reads aloud. A passive timer tick must leave it untouched;
+            # the latest position remains available through the time commands.
+            if not (passive and wx.Window.FindFocus() is self.timeline):
+                if self.timeline.GetMin() != lower or self.timeline.GetMax() != upper:
+                    self.timeline.SetRange(lower, upper)
+                slider_position = max(lower, min(upper, int(position)))
+                if self.timeline.GetValue() != slider_position:
+                    self.timeline.SetValue(slider_position)
+                timeline_name = (
+                    f"Pozycja odsłuchu {self._clock(position)}. "
+                    f"Dostępne od {self._clock(first)} do {self._clock(end)}"
+                )
+                if self.timeline.GetName() != timeline_name:
+                    self.timeline.SetName(timeline_name)
             self.volume = max(0, min(100, int(payload.get("volume", self.volume))))
-            self.volume_slider.SetValue(self.volume)
-            self.volume_slider.SetName(f"Głośność odsłuchu {self.volume} procent")
+            if self.volume_slider.GetValue() != self.volume:
+                self.volume_slider.SetValue(self.volume)
+            volume_name = f"Głośność odsłuchu {self.volume} procent"
+            if self.volume_slider.GetName() != volume_name:
+                self.volume_slider.SetName(volume_name)
             rate = float(payload.get("playbackRate") or 1)
             closest = min(range(len(PLAYBACK_RATES)),
                           key=lambda i: abs(PLAYBACK_RATES[i] - rate))
-            self.rate_choice.SetSelection(closest)
-            self.rate_choice.Enable(bool(payload.get("supportsPlaybackRate", True)))
+            if self.rate_choice.GetSelection() != closest:
+                self.rate_choice.SetSelection(closest)
+            rate_enabled = bool(payload.get("supportsPlaybackRate", True))
+            if self.rate_choice.IsEnabled() != rate_enabled:
+                self.rate_choice.Enable(rate_enabled)
         finally:
             self._syncing = False
         pause_label = "Wznów odsłuch" if payload.get("paused") else "Wstrzymaj odsłuch"
@@ -3430,7 +3446,7 @@ class RecordingMonitorDialog(wx.Dialog):
                 return
             self.pause_button.Enable()
             self.timeline.Enable()
-            self._show_status(payload)
+            self._show_status(payload, passive=action == "status")
             if action == "start":
                 self._timer.Start(1000)
                 # The timeline value changes every second. Focusing it makes
@@ -11987,6 +12003,7 @@ class LiteFrame(wx.Frame):
         self._windows_preset_10_hotkey = _WindowsPreset10HotKey(self)
         self._windows_preset_10_hook = _WindowsPreset10Hook(self)
         self._native_preset_10_guard_until = 0.0
+        self._native_preset_10_poll_down = False
         self._deferred_list_announcement_version = 0
 
         self._build_ui()
@@ -11996,6 +12013,13 @@ class LiteFrame(wx.Frame):
             # na kazdym zestawie wx/Windows dociera po pokazaniu okna, a samo
             # RegisterHotKey moze zostac przyjete bez pozniejszego zdarzenia wx.
             self._windows_preset_10_hook.install()
+            # Some Windows installations reserve Ctrl+Shift+0 even while AMC
+            # is in the background. Poll only this physical chord as a local
+            # fallback; the existing guard deduplicates hook/hotkey delivery.
+            self._preset_10_poll_timer = wx.Timer(self)
+            self.Bind(wx.EVT_TIMER, self._poll_preset_10_keys,
+                      self._preset_10_poll_timer)
+            self._preset_10_poll_timer.Start(20)
         self._bind_keys()
         self._start_engine()
 
@@ -22730,6 +22754,25 @@ class LiteFrame(wx.Frame):
         self._native_preset_10_guard_until = current + 0.25
         self._activate_preset(10)
 
+    def _poll_preset_10_keys(self, _event: wx.Event | None = None) -> None:
+        """Catch a physical preset chord that Windows registered elsewhere."""
+
+        if os.name != "nt":
+            return
+        down = (
+            _windows_virtual_key_down(0x30)  # VK_0
+            and _windows_virtual_key_down(0x11)  # VK_CONTROL
+            and _windows_virtual_key_down(0x10)  # VK_SHIFT
+            and not _windows_virtual_key_down(0x12)  # VK_MENU
+        )
+        was_down = self._native_preset_10_poll_down
+        self._native_preset_10_poll_down = down
+        if not down or was_down or not self.IsActive():
+            return
+        if self._keyboard_help_active or wx.Window.FindFocus() is self.filter_box:
+            return
+        self._trigger_preset_10_from_native_boundary()
+
     def _activate_preset(self, slot: int) -> None:
         """Uruchom preset profilu AMC albo jego prywatne nadpisanie wxPython."""
         session = self.navigator.active
@@ -22898,7 +22941,7 @@ class LiteFrame(wx.Frame):
                         playlist_id=playlist_id, playlist_title=entry.title,
                     ))
                     return
-                if kind == "podcast-episode":
+                if kind in ("podcast-episode", "episode"):
                     def load_episode() -> Row | None:
                         return self.podcasts.episode_row(entry.target_id)
 
@@ -43699,6 +43742,9 @@ class LiteFrame(wx.Frame):
             self.client.close()
         self._windows_preset_10_hotkey.unregister()
         self._windows_preset_10_hook.uninstall()
+        poll_timer = getattr(self, "_preset_10_poll_timer", None)
+        if poll_timer is not None:
+            poll_timer.Stop()
         event.Skip()
 
 

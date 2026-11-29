@@ -6,6 +6,10 @@ on:
       - codex/heos-next-test-20261123
     paths:
       - .github/workflows/amc-test-public-alpha544-build.yml
+      - wxlite/amc_wx_lite/gui.py
+      - wxlite/tests/test_radio_recording.py
+      - wxlite/tests/test_gui_logic.py
+      - wxlite/tests/test_podcast_presets.py
   workflow_dispatch:
 
 permissions:

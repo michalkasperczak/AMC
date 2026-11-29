@@ -537,6 +537,61 @@ def test_native_preset_10_routes_are_deduplicated() -> None:
     assert calls == [10, 10]
 
 
+def test_physical_preset_10_poll_recovers_occupied_windows_hotkey(monkeypatch) -> None:
+    from amc_wx_lite import gui
+
+    keys = set()
+    focus = object()
+    spoken = []
+    owner = types.SimpleNamespace(
+        _native_preset_10_poll_down=False,
+        _keyboard_help_active=False,
+        filter_box=object(),
+        IsActive=lambda: True,
+        _trigger_preset_10_from_native_boundary=lambda: spoken.append(10),
+    )
+    monkeypatch.setattr(gui.os, "name", "nt")
+    monkeypatch.setattr(gui, "_windows_virtual_key_down", lambda key: key in keys)
+    monkeypatch.setattr(gui.wx.Window, "FindFocus", staticmethod(lambda: focus),
+                        raising=False)
+
+    keys.update((0x30, 0x11, 0x10))
+    LiteFrame._poll_preset_10_keys(owner)
+    LiteFrame._poll_preset_10_keys(owner)
+    assert spoken == [10]
+
+    keys.remove(0x30)
+    LiteFrame._poll_preset_10_keys(owner)
+    keys.add(0x30)
+    owner._keyboard_help_active = True
+    LiteFrame._poll_preset_10_keys(owner)
+    owner._keyboard_help_active = False
+    LiteFrame._poll_preset_10_keys(owner)
+    assert spoken == [10]
+
+    keys.remove(0x30)
+    LiteFrame._poll_preset_10_keys(owner)
+    keys.add(0x30)
+    focus = owner.filter_box
+    LiteFrame._poll_preset_10_keys(owner)
+    focus = object()
+    LiteFrame._poll_preset_10_keys(owner)
+    assert spoken == [10]
+
+    keys.remove(0x30)
+    LiteFrame._poll_preset_10_keys(owner)
+    keys.add(0x30)
+    LiteFrame._poll_preset_10_keys(owner)
+    assert spoken == [10, 10]
+
+    keys.remove(0x30)
+    LiteFrame._poll_preset_10_keys(owner)
+    keys.add(0x30)
+    owner.IsActive = lambda: False
+    LiteFrame._poll_preset_10_keys(owner)
+    assert spoken == [10, 10]
+
+
 def test_active_window_keeps_both_native_preset_10_routes() -> None:
     calls = []
 
