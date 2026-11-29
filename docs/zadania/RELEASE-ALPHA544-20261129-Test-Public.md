@@ -1,0 +1,25 @@
+# AMC alpha.544 — Test i Public
+
+Data: 29.11.2026. Bieżąca aplikacja wxPython. Źródła zmian: `decf9476e4a7e9e93408493d0103e8c89aa585f5`; workflow publikacji: `b4d63cc041f1992138c050f7723089dbb8cfe03b`.
+
+## Zakres i zapobieganie regresji
+
+Okno odsłuchu trwającego nagrania respektuje ustawienia mowy Radia i nie przepisuje co sekundę wartości suwaka pod fokusem NVDA. Pauza, prędkość, głośność i skoki mają oddzielne bramki. Preset 10 ma lokalną zapasową drogę dla Ctrl+Shift+0 zajętego w Windows; stary zapis typu odcinka Podcastów działa bez migracji. Wydanie obejmuje też wcześniejsze poprawki AirPlay Sonos Roam 2 oraz bramki aktualizacji po nagraniu z alpha.543. Przyczyny i miejsca kodu są opisane w kartach RADIO-MONITOR, PRESET, CAST-006 i UPD-001.
+
+Regresja mowy wynikała z pominięcia ustawień w nowym dialogu oraz bezczynnego odświeżania kontrolki mającej fokus. Testy obejmują teraz wyłączone i włączone komunikaty każdego działania, skupiony suwak, początkowy fokus, skróty i mapowanie poleceń. Testy presetów obejmują historyczny typ odcinka, zajęty skrót, przytrzymanie klawiszy, pole filtra, pomoc klawiatury i nieaktywne okno.
+
+Nie zmieniono skrótów, nazw ani dostępności poleceń w menu, pomocy i palecie; nie jest potrzebna migracja danych. Rzeczywisty odbiór klawiatury i NVDA pozostaje konieczny.
+
+## Wyniki i odrębne etapy
+
+- Źródła: `python -m pytest -q -p no:cacheprovider -o pythonpath=wxlite wxlite/tests/test_gui_logic.py wxlite/tests/test_podcast_presets.py wxlite/tests/test_radio_recording.py wxlite/tests/test_youtube_video_download_contract.py` — 139 zaliczonych, 0 pominiętych. `git diff --cached --check` bez błędów. Szerszy, wcześniejszy zestaw z `test_transport_parity.py` miał dwa starsze niepowodzenia opisane w karcie RADIO-MONITOR; nie ogłaszamy pełnej zielonej regresji.
+- Build: GitHub Actions `46307698056` — obie kompilacje zakończone `success`, dokładnie z commita źródeł. Instalatory pobrano z artefaktów do `D:\Projekty Codex\AMC - aktualizacja alpha.544`.
+- Publikacja: GitHub Actions `46308549077` — oba zadania `success`. Niezależny odczyt wydań potwierdził dokładny commit, cztery zasoby w stanie `uploaded` w każdym profilu, rozmiary i SHA-256. Test jest prerelease, Public jest najnowszym wydaniem stabilnym.
+- Test: `test-2026.11.29.2141`, `AMC-Test-2026-11-29-2141.exe`, 214666673 bajtów, SHA-256 `7cddba4ef9ccf5b3949b7bd984c085189e87aa769abebcc0bb96c07ab858b211`.
+- Public: `public-2026.11.29.2141`, `AMC-Public-2026-11-29-2141.exe`, 134106515 bajtów, SHA-256 `5baa5bc8e3174ece6eb3022ef1367ce14efba25c4d2c80f419965fb38e4f24de`.
+- Instalacja Public: bieżąca lista nagrań była pusta; aplikację zamknięto zwykłą ścieżką, potwierdzono brak procesów tego profilu. Instalator zwrócił kod 0. Manifest w `D:\Projekty Codex\AMC Public` wskazuje profil `public`, alpha.544, commit źródeł i etykietę 29.11.2026, 21:41. Uruchomiono `AMC.exe`; jedno drzewo procesów `AMC.exe` → `runtime\python.exe` → `host\amc_lite_host.exe` i okno `AMC Public — 29.11.2026, 21:41` zostały potwierdzone.
+- Instalacja Test: jeszcze niewykonana. O 22:00 ma rozpocząć się następne zaplanowane nagranie; nie zamykać profilu w oknie ochrony ani przy trwającym zapisie. Odbiór NVDA po instalacji obu profili pozostaje otwarty.
+
+## Odbiór z NVDA
+
+Sprawdzić w Test i Public: otwarcie odsłuchu trwającego nagrania, stabilny fokus na przycisku, ciszę podczas bezczynnego odświeżania, Spację, Shift+przecinek i Shift+kropkę, skoki i głośność przy obecnych ustawieniach mowy; potem jawne pytanie o czas i fokus po zamknięciu. W Radiu nacisnąć fizyczne Ctrl+Shift+0 na laptopie, a w Podcastach Ctrl+Shift+6 z historycznym presetem. Nie wykonywać testu odsłuchu przez uruchomienie sztucznego nagrania w czasie chronionego harmonogramu.

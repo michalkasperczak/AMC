@@ -1,0 +1,9 @@
+# YouTube — zgłoszenie nieobsługiwanego formatu filmu
+
+Data zgłoszenia: 29.11.2026. Bieżące AMC wxPython. Adres użytkownika: `https://www.youtube.com/watch?v=3ItmkwRfK9w`. Stan: diagnoza odczytowa i krótka próba techniczna; nie ma jeszcze potwierdzenia, które polecenie w AMC i który dokładny komunikat były użyte. Nie zmieniano kodu pobierania ani danych użytkownika.
+
+Film jest zapisem transmisji z tego samego dnia. Zainstalowany składnik yt-dlp 2026.11.23 odczytał stan `post_live`, dostępne strumienie audio i wideo oraz wybrał poprawny wariant MP4 w symulacji. Pobrano i sprawdzono jednosekundową lokalną próbkę MP4 z obrazem AV1 i dźwiękiem AAC; `ffprobe` potwierdził długość 1,02 s. Pierwsza ograniczona próba zakończyła się przejściowym błędem FFmpeg; powtórzenie powiodło się. To dowodzi, że adres i format działają obecnie, ale nie potwierdza pełnego pobrania przez AMC.
+
+Dziennik AMC o 20:55 i 20:59 zawiera dwa błędy `HTTP Error 403: Forbidden` z drogi pobierania dźwięku YouTube. Dziennik nie zapisuje identyfikatora filmu, więc nie można dowieść, że chodziło o ten adres. Dokładny tekst „Plik ma nieobsługiwany albo uszkodzony format dźwięku” występuje w kodzie odtwarzania, nie w pobieraniu filmu; błędy pobierania filmu i dźwięku mają odrębne komunikaty. Nie należy na tej podstawie zmieniać selektora formatu ani instalować dodatkowego runtime JavaScript. Brak Deno może mieć znaczenie dla niektórych filmów według dokumentacji yt-dlp, lecz w tej próbie metadane i fragment pobrały się bez niego.
+
+Do zamknięcia diagnozy potrzeba powtórzenia w AMC z dokładnym poleceniem (pobierz film, pobierz dźwięk albo odtwórz) i zapisem komunikatu. Dopiero wtedy porównać czas z dziennikiem i zdecydować, czy poprawka źródłowa jest potrzebna. Krótkie pliki diagnostyczne w katalogu `work\youtube-probe` zachowano do czasu wyjaśnienia; nie zawierają pełnego filmu.

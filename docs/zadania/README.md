@@ -1,5 +1,9 @@
 # Rejestr zadań AMC
 
+**YOUTUBE / 29.11.2026: film po transmisji.** Wskazany adres udostępnia obecnie poprawny MP4; jednosekundowa próba zawiera obraz i dźwięk. Dwa błędy HTTP 403 w dzienniku nie mają identyfikatora filmu. [Dowody i dalsze rozstrzygnięcie](YOUTUBE-20261129-film-po-transmisji.md).
+
+**AMC Test i Public alpha.544 / 29.11.2026: opublikowane.** Odsłuch respektuje ustawienia komunikatów, Ctrl+Shift+0 ma zapasową drogę klawiatury, a historyczny preset odcinka Podcastów działa. 139 celowanych testów, build i publikacja przeszły; Public zainstalowano, Test czeka na bezpieczne okno po nagraniu. [Wyniki wydania](RELEASE-ALPHA544-20261129-Test-Public.md).
+
 **AMC alpha.544 / 29.11.2026 — szkic instrukcji i listy zmian.** Obejmuje cichy odsłuch nagrywanego Radia i działanie presetów 0 oraz 6. [Szkic do korekty](ALPHA544-szkic-instrukcji-i-zmian.md).
 
 **PRESET / 29.11.2026: brak reakcji Ctrl+Shift+0 w Radiu i stary typ presetu 6 Podcastów.** Radiowy preset istnieje; Windows zajmuje sam skrót 0, więc przygotowano lokalną drogę zapasową. Odcinek presetu 6 nadal jest w bibliotece, a jego historyczny typ otrzymał obsługę. [Dowody i odbiór](PRESET-20261129-zero-i-stary-odcinek.md).
