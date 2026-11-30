@@ -151,6 +151,10 @@ internal static class Program
             ReadArgumentPath(args, "--state-json"),
             loginBrokerAvailable: SonosIntegrationDefaults.BrokerAvailable);
         using var youtubeAccount = OpenYouTubeAccount(args);
+        using var youtubeComments = string.Equals(
+            ReadArgumentText(args, "--release-profile"), "test",
+            StringComparison.OrdinalIgnoreCase)
+            ? new LiteYouTubeCommentsCoordinator() : null;
         using var youtubePublicBroadcasts = OpenYouTubePublicBroadcasts(args);
 
         var bookmarkStore = OpenBookmarkStore(args);
@@ -192,6 +196,9 @@ internal static class Program
                              and not LiteYouTubeAccountContract.RadioBroadcastsOperation)))
                 registeredHandlers.Add(entry.Key, entry.Value);
         }
+        if (youtubeComments is not null)
+            foreach (var entry in youtubeComments.Handlers())
+                registeredHandlers.Add(entry.Key, entry.Value);
         if (youtubePublicBroadcasts is not null)
         {
             var publicHandlers = youtubePublicBroadcasts.Handlers();
@@ -301,6 +308,7 @@ internal static class Program
                 LiteYouTubeAccountContract.SyncApplyOperation,
                 LiteYouTubeAccountContract.BroadcastsOperation,
                 LiteYouTubeAccountContract.RadioBroadcastsOperation,
+                LiteYouTubeCommentsContract.Operation,
                 // Uruchomienie TIDALa i wczytanie strony albumu trwa nawet
                 // kilkadziesiat sekund. Radio, nagrywanie i status lokalnego
                 // odtwarzacza musza w tym czasie pozostac responsywne.

@@ -20,6 +20,7 @@ PROFILE_SCHEMA_VERSION = 1
 TEST_PROFILE_ID = "test"
 PUBLIC_PROFILE_ID = "public"
 VIDEO_PREVIEW_CAPABILITY = "local-video-preview"
+YOUTUBE_COMMENTS_CAPABILITY = "youtube.comments"
 # Monitoring is now common recording functionality. Keep the historical Test
 # marker in manifests so existing closed updater contracts remain compatible.
 RECORDING_MONITOR_CAPABILITY = "recording"
@@ -116,6 +117,7 @@ TEST_PROFILE = ReleaseProfile(
         "sonos.local",
         "spotify.playlists",
         "youtube.account.readonly",
+        YOUTUBE_COMMENTS_CAPABILITY,
         VIDEO_PREVIEW_CAPABILITY,
         "recording.monitor",
         "apple-music.experimental",
@@ -147,6 +149,7 @@ PUBLIC_PROFILE = ReleaseProfile(
             "session.apple-music",
             "session.heos",
             "recording.monitor",
+            YOUTUBE_COMMENTS_CAPABILITY,
         }
     ),
 )

@@ -1210,6 +1210,10 @@ class LiteHostClient:
             timeout=30.0,
         )
 
+    def youtube_comments(self, *, address: str) -> Any:
+        """Read bounded public comments without a YouTube account."""
+        return self.call("youtube.comments", {"address": address}, timeout=75.0)
+
     def youtube_description(self, *, address: str, kind: str) -> Any:
         """Read one public YouTube description without starting Google login."""
         return self.call(

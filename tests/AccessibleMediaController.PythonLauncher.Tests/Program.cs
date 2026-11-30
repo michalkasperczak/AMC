@@ -115,6 +115,8 @@ internal static class Program
     {
         Equal(true, ReleaseProfileContract.Test.Capabilities.Contains("tidal.native-playback"));
         Equal(true, ReleaseProfileContract.Public.Capabilities.Contains("tidal.native-playback"));
+        Equal(true, ReleaseProfileContract.Test.Capabilities.Contains("youtube.comments"));
+        Equal(false, ReleaseProfileContract.Public.Capabilities.Contains("youtube.comments"));
     }
 
     private static void TamperedProfileIsRejected()

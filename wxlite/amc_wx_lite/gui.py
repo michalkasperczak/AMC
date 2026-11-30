@@ -103,7 +103,8 @@ from .command_palette import (
 )
 from .host_client import HostError, HostUnavailable, LiteHostClient, default_host_path
 from .release_profile import (
-    VIDEO_PREVIEW_CAPABILITY, RECORDING_MONITOR_CAPABILITY, current_profile,
+    VIDEO_PREVIEW_CAPABILITY, RECORDING_MONITOR_CAPABILITY,
+    YOUTUBE_COMMENTS_CAPABILITY, current_profile,
 )
 from .spotify_soloist import SoloistManager, SoloistSetupError
 from .spotify_soloist_dialog import SpotifySoloistDialog
@@ -405,6 +406,7 @@ from .podcast_source import (
     complete_youtube_description,
     is_supported_video_row,
     external_video_page_url,
+    youtube_comments_page_url,
     subscription_rows,
 )
 from .youtube_variants import DownloadVariant, can_choose_variant, read_variants
@@ -720,6 +722,7 @@ _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
         Action.OPEN_VIDEO_IN_BROWSER,
         Action.SELECT_YOUTUBE_VARIANT,
         Action.SHOW_PODCAST_DESCRIPTION,
+        Action.SHOW_YOUTUBE_COMMENTS,
         Action.GO_TO_RELATED_PODCAST,
         Action.PODCAST_PLAYBACK_OPTIONS,
         Action.CURRENT_RADIO_BROADCAST_INFORMATION,
@@ -12601,6 +12604,10 @@ class LiteFrame(wx.Frame):
         single_youtube_video_item = (
             len(selected_action_rows) == 1 and youtube_video_items
         )
+        youtube_comments_item = bool(
+            podcasts and len(selected_action_rows) == 1
+            and youtube_comments_page_url(selected_action_rows[0])
+        )
         single_youtube_item = can_choose_variant(selected_action_rows)
         recording_status = getattr(self, "_last_recording_status", {}) or {}
         active_recordings = recording_status.get("recordings") or []
@@ -12936,6 +12943,8 @@ class LiteFrame(wx.Frame):
             if entry.needs_podcast_item and (
                 not podcasts or selected_kind not in ("podcast", "episode")
             ):
+                enabled = False
+            if entry.needs_youtube_comments_item and not youtube_comments_item:
                 enabled = False
             if entry.needs_description_item and not (
                 self.navigator.active in (SessionId.PODCASTS, SessionId.SPOTIFY)
@@ -13648,6 +13657,7 @@ class LiteFrame(wx.Frame):
             "Ctrl+V",
             "Ctrl+I",
             "Alt+D",
+            "Alt+C",
             "Alt+1",
             "Alt+2",
             "Alt+3",
@@ -18936,6 +18946,7 @@ class LiteFrame(wx.Frame):
                 # własne polecenie i nie wysłać EVT_KEY_DOWN do AMC.
                 "Ctrl+I",
                 "Alt+D",
+                "Alt+C",
                 "Alt+1",
                 "Alt+2",
                 "Alt+3",
@@ -19900,6 +19911,8 @@ class LiteFrame(wx.Frame):
             self._select_youtube_variant()
         elif action is Action.SHOW_PODCAST_DESCRIPTION:
             self._show_podcast_description()
+        elif action is Action.SHOW_YOUTUBE_COMMENTS:
+            self._show_youtube_comments()
         elif action is Action.CURRENT_RADIO_BROADCAST_INFORMATION:
             self._announce_current_radio_broadcast_information()
         elif action is Action.RECOGNIZE_RADIO_TRACK:
@@ -30854,6 +30867,63 @@ class LiteFrame(wx.Frame):
             )
 
         self.runner.submit("spotify-description", work, done, failed)
+
+    def _show_youtube_comments(self) -> None:
+        """Alt+C: a bounded, read-only view of public YouTube comments."""
+        if (YOUTUBE_COMMENTS_CAPABILITY not in current_profile().capabilities
+                or self.navigator.active is not SessionId.PODCASTS):
+            return
+        rows = LiteFrame._selected_action_rows(self)
+        row = rows[0] if len(rows) == 1 else None
+        address = youtube_comments_page_url(row)
+        if row is None or not address:
+            self.announcer.say("Komentarze są dostępne dla jednego filmu YouTube")
+            return
+        client = self.client
+        if client is None:
+            self.announcer.say("Silnik AMC nie jest gotowy")
+            return
+        requested_id = row.item_id
+        self.announcer.say("Pobieram komentarze YouTube")
+
+        def work():
+            return client.youtube_comments(address=address)
+
+        def done(payload: object) -> None:
+            current = LiteFrame._description_target_row(self, SessionId.PODCASTS)
+            if (self.navigator.active is not SessionId.PODCASTS
+                    or current is None or current.item_id != requested_id):
+                return
+            if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+                self.announcer.say("YouTube zwrócił nieczytelne komentarze")
+                return
+            content = payload["text"][:400000]
+            information = PodcastDescription(
+                window_title="Komentarze YouTube",
+                text=content,
+                initial_focus_name="Komentarze YouTube",
+            )
+
+            def copy_text(text: str) -> bool:
+                copied = self._to_clipboard(text)
+                if copied:
+                    self.announcer.say("Skopiowano komentarze")
+                return copied
+
+            with PodcastDescriptionDialog(
+                self, information, copy_text,
+                close_accessible_name="Zamknij komentarze",
+            ) as dialog:
+                dialog.ShowModal()
+            self._restore_focus_after_dialog()
+
+        def failed(error: Exception) -> None:
+            self.announcer.say(
+                str(error) if isinstance(error, (HostError, HostUnavailable))
+                else "Nie udało się pobrać komentarzy YouTube"
+            )
+
+        self.runner.submit("youtube-comments", work, done, failed)
 
     def _show_podcast_description(self) -> None:
         """Alt+D: description first, then metadata, in a native text field."""
@@ -43312,6 +43382,13 @@ class LiteFrame(wx.Frame):
                 self.navigator.active is SessionId.PODCASTS
                 and self.navigator.session.view is View.LIST
                 and external_video_page_url(self.navigator.session.model.selected_row)
+            )
+        if action is Action.SHOW_YOUTUBE_COMMENTS:
+            rows = LiteFrame._selected_action_rows(self)
+            return bool(
+                YOUTUBE_COMMENTS_CAPABILITY in current_profile().capabilities
+                and self.navigator.active is SessionId.PODCASTS
+                and len(rows) == 1 and youtube_comments_page_url(rows[0])
             )
         if self._in_download_history():
             if action is Action.RENAME_LIBRARY_ITEM:

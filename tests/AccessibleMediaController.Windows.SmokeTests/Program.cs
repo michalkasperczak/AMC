@@ -86,6 +86,17 @@ if (args.Contains("--youtube-chapters-only", StringComparer.Ordinal))
     YouTubeChapterProcessTests.Run();
     return 0;
 }
+var youtubeAudioProbe = args.FirstOrDefault(argument =>
+    argument.StartsWith("--youtube-audio-only-url=", StringComparison.OrdinalIgnoreCase));
+if (youtubeAudioProbe is not null)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+    var resolved = YouTubeSourceResolver.ResolveAudioAsync(
+        youtubeAudioProbe["--youtube-audio-only-url=".Length..], timeout.Token)
+        .GetAwaiter().GetResult();
+    Console.WriteLine($"OK: audio YouTube, czas {resolved.Duration}, format {resolved.Codec}");
+    return 0;
+}
 if (args.Contains("--youtube-source-resolver-only", StringComparer.Ordinal))
 {
     TestYouTubeSourceResolver();

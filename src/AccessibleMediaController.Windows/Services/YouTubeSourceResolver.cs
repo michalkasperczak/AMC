@@ -62,7 +62,8 @@ internal static class YouTubeSourceResolver
         string pageUrl,
         bool requireLive,
         CancellationToken cancellationToken,
-        bool allowChannelLiveFallback = true)
+        bool allowChannelLiveFallback = true,
+        bool allowEmptyOutputRetry = true)
     {
         if (!IsYouTubeUrl(pageUrl))
             throw new InvalidDataException("Adres nie prowadzi do YouTube.");
@@ -171,8 +172,33 @@ internal static class YouTubeSourceResolver
                 }
                 throw new InvalidDataException(YouTubeErrorTranslator.Describe(error));
             }
-            if (output.Length == 0 || output.Length > MaximumJsonCharacters)
-                throw new InvalidDataException("YouTube zwrócił nieprawidłowe dane źródła.");
+            if (output.Length == 0 && allowEmptyOutputRetry)
+            {
+                DiagnosticLog.Warning("youtube",
+                    "yt-dlp zakończył pracę bez danych źródła; ponawiam odczyt jeden raz.");
+                process.Dispose();
+                process = null;
+                await Task.Delay(TimeSpan.FromMilliseconds(350), cancellationToken)
+                    .ConfigureAwait(false);
+                return await ResolveAudioCoreAsync(
+                        pageUrl, requireLive, cancellationToken,
+                        allowChannelLiveFallback, allowEmptyOutputRetry: false)
+                    .ConfigureAwait(false);
+            }
+            if (output.Length == 0)
+            {
+                DiagnosticLog.Warning("youtube",
+                    "yt-dlp ponownie zakończył pracę bez danych źródła.");
+                throw new InvalidDataException(
+                    "YouTube nie przekazał danych źródła. Spróbuj ponownie.");
+            }
+            if (output.Length > MaximumJsonCharacters)
+            {
+                DiagnosticLog.Warning("youtube",
+                    $"yt-dlp zwrócił {output.Length} znaków danych źródła; limit {MaximumJsonCharacters}.");
+                throw new InvalidDataException(
+                    "YouTube zwrócił zbyt duże dane źródła.");
+            }
             return ParseResult(pageUrl.Trim(), output, requireLive);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

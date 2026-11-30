@@ -77,6 +77,16 @@ if (args.Length == 1 && args[0] == "--spotify-migration-review")
     try { SpotifyMigrationReviewTests.Run(); return 0; }
     catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }
+if (args.Length == 1 && args[0] == "--youtube-comments-live")
+{
+    try { YouTubeCommentClientTests.RunLive(); return 0; }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+if (args.Length == 1 && args[0] == "--youtube-comments")
+{
+    try { YouTubeCommentClientTests.Run(); return 0; }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
 if (args.Length == 1 && args[0] == "--youtube-oauth-foundation")
 {
     try { YouTubeOAuthFoundationTests.Run(); return 0; }

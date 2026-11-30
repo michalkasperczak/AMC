@@ -35,6 +35,7 @@ internal static class Program
         ("--spotify-collection-completion", SpotifyCollectionCompletionTests.Run),
         ("--spotify-profile", SpotifyReleaseProfileTests.Run),
         ("--youtube-account", YouTubeAccountContractTests.Run),
+        ("--youtube-comments", YouTubeCommentsContractTests.Run),
         ("--youtube-public-broadcasts", YouTubePublicBroadcastCoordinatorTests.Run),
         ("--account-settings", AccountSettingsStoreTests.Run),
         ("--wiim", WiiMContractTests.Run),

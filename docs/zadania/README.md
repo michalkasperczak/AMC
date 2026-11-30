@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**AMC Test alpha.546 / 1.12.2026: kandydat YouTube.** Anonimowe komentarze `Alt+C` i ponowienie pustej odpowiedzi resolvera filmu przeniesiono na czystą bazę zainstalowanej alpha.545. 125 testów interfejsu, 49 testów aktualizatora i celowane testy C# przeszły. Budowa GitHub, publikacja, instalacja oraz odbiór NVDA są osobnymi etapami. [Stan, dowody i szkic instrukcji](RELEASE-ALPHA546-YOUTUBE-20261201.md).
+
 **ACCESS-MESSAGES / 30.11.2026: ustawienia mowy prędkości i przełączania sesji w źródłach alpha.545.** Dodano globalne i sesyjne wybory, naprawiono bezwarunkową zapowiedź prędkości i uzupełniono menu Radio Archiwisty. 313 celowanych testów przeszło; znane wcześniejsze niepowodzenia i odbiór NVDA zapisano osobno. [Zachowanie, testy i szkic instrukcji](ACCESS-MESSAGES-20261130-audyt-komunikatow.md).
 
 **YOUTUBE / 29.11.2026: film po transmisji.** Wskazany adres udostępnia obecnie poprawny MP4; jednosekundowa próba zawiera obraz i dźwięk. Dwa błędy HTTP 403 w dzienniku nie mają identyfikatora filmu. [Dowody i dalsze rozstrzygnięcie](YOUTUBE-20261129-film-po-transmisji.md).

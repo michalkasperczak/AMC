@@ -34,7 +34,7 @@ from .navigation import SessionId
 from . import session_order as session_order_model
 from .profile_layout import common_data_commands_available
 from .release_profile import (
-    PUBLIC_PROFILE_ID, VIDEO_PREVIEW_CAPABILITY,
+    PUBLIC_PROFILE_ID, VIDEO_PREVIEW_CAPABILITY, YOUTUBE_COMMENTS_CAPABILITY,
     RECORDING_MONITOR_CAPABILITY, current_profile,
 )
 from .shortcuts import (
@@ -166,6 +166,7 @@ class MenuItem:
     needs_podcast_item: bool = False
     #: Wspólny opis Alt+D: lokalny podcast/YouTube albo podcast Spotify.
     needs_description_item: bool = False
+    needs_youtube_comments_item: bool = False
     #: Wymaga elementu, ktory w aktywnej sesji moze nalezec do Ulubionych.
     #: Rozdzielenie tej bramki od samego ``needs_selection`` zapobiega
     #: oferowaniu polecenia m.in. na folderze, albumie TIDAL albo w WiiM.
@@ -330,6 +331,9 @@ def menus_for_session(
                 Action.PLAY_LOCAL_VIDEO, Action.PLAY_LOCAL_AUDIO,
                 Action.OPEN_VIDEO_IN_BROWSER,
             } and VIDEO_PREVIEW_CAPABILITY not in current_profile().capabilities:
+                continue
+            if (entry.action is Action.SHOW_YOUTUBE_COMMENTS
+                    and YOUTUBE_COMMENTS_CAPABILITY not in current_profile().capabilities):
                 continue
             if entry.action in {
                 Action.OPEN_RECORDING_MONITOR,
@@ -795,6 +799,15 @@ def build_menus(
                 needs_podcast_session=True,
                 needs_single_youtube_item=True,
                 needs_selection=True,
+                visible_sessions=PODCASTS_ONLY,
+            ),
+            MenuItem(
+                command_presentation(Action.SHOW_YOUTUBE_COMMENTS).menu_label,
+                Action.SHOW_YOUTUBE_COMMENTS,
+                shortcut="Alt+C",
+                accelerator=False,
+                needs_podcast_session=True,
+                needs_youtube_comments_item=True,
                 visible_sessions=PODCASTS_ONLY,
             ),
             MenuItem(

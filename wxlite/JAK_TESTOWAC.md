@@ -1,5 +1,9 @@
 # AMC Python — uruchamianie i sprawdzanie bieżącego przyrostu
 
+## AMC Test alpha.546 — odbiór komentarzy YouTube
+
+Po bezpiecznej aktualizacji wybierz jeden film w sesji Podcasty i YouTube. Sprawdź `Alt+C` z listy i odtwarzacza, pozycję w menu Plik i kontekstowym, paletę `Ctrl+Shift+K`, `Ctrl+F1` i pełną pomoc. W NVDA sprawdź pierwszy fokus na tekście, czytanie strzałkami, Tab do kopiowania i zamykania, Escape, powrót fokusu oraz ponowne otwarcie. W Spotify i profilu Public polecenie ma być ukryte. Bez konta YouTube odczyt ma działać. Przy wskazanym filmie `1mJ9Sb12fT0` sprawdź odtwarzanie po aktualizacji; źródłowy test rozpoznawania adresu nie zastępuje odsłuchu.
+
 To rozwijany równoległy interfejs pełnego AMC. Nie jest jeszcze zamiennikiem wszystkich funkcji programu. Katalog i nazwa uruchamiacza `wxlite` są historyczne; nie oznaczają decyzji o ograniczeniu docelowego zakresu do dwóch sesji.
 
 ## Zasada nieuciążliwego testowania

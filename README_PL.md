@@ -1,5 +1,9 @@
 # Dostępny kontroler multimedialny — prototyp dla Windows
 
+## AMC Test alpha.546 — komentarze YouTube (kandydat)
+
+W sesji Podcasty i YouTube `Alt+C` pokazuje do 100 publicznych komentarzy jednego filmu bez logowania. Polecenie jest w menu, palecie `Ctrl+Shift+K` i pomocy; `Escape` zamyka okno. Resolver YouTube ponawia raz pustą odpowiedź `yt-dlp`. Zmiany są w kandydacie źródłowym; budowa GitHub, publikacja i instalacja wymagają osobnego potwierdzenia wynikiem. [Zapis i szkic instrukcji](docs/zadania/RELEASE-ALPHA546-YOUTUBE-20261201.md).
+
 ## HEOS w AMC Test — poprawka wydana 24.11.2026
 
 `Ctrl+U` otwiera Ulubione wybranego głośnika HEOS także z odtwarzacza. Na

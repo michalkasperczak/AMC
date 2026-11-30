@@ -89,7 +89,9 @@ W ODTWARZACZU ``Left`` zostaje przewijaniem 10 s, bez zmian.
 
 from __future__ import annotations
 
-from .release_profile import RECORDING_MONITOR_CAPABILITY, current_profile
+from .release_profile import (
+    RECORDING_MONITOR_CAPABILITY, YOUTUBE_COMMENTS_CAPABILITY, current_profile,
+)
 
 from dataclasses import dataclass
 from enum import Enum
@@ -395,6 +397,7 @@ class Action(Enum):
     SELECT_YOUTUBE_VARIANT = "podcasts.youtube.video.selectVariant"
     OPEN_VIDEO_IN_BROWSER = "podcasts.video.openBrowser"
     SHOW_PODCAST_DESCRIPTION = "podcasts.description"
+    SHOW_YOUTUBE_COMMENTS = "youtube.comments"
     CURRENT_RADIO_BROADCAST_INFORMATION = "radio.currentBroadcastInformation"
     RECOGNIZE_RADIO_TRACK = "radio.recognition.now"
     TOGGLE_RADIO_RECOGNITION_MONITORING = "radio.recognition.monitor.toggle"
@@ -523,6 +526,13 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
         "Odtwarzaj zaznaczony lokalny film tylko jako dźwięk",
         "",
         "Odtwarzaj tylko &audio",
+    ),
+    Action.SHOW_YOUTUBE_COMMENTS: CommandPresentation(
+        Action.SHOW_YOUTUBE_COMMENTS,
+        "Komentarze YouTube",
+        "Pokaż do 100 publicznych komentarzy zaznaczonego filmu YouTube bez logowania",
+        "Alt+C",
+        "Komentarze Yo&uTube…",
     ),
     Action.OPEN_VIDEO_IN_BROWSER: CommandPresentation(
         Action.OPEN_VIDEO_IN_BROWSER,
@@ -2056,6 +2066,7 @@ YOUTUBE_CHANNEL_LIST_VIEW: dict[str, Action] = {
 # Kontekst sesji, niezaleznie od listy/odtwarzacza. F5 w skrzynce jest
 # przesloniete powyzej, dokladnie jak w glownym AMC.
 PODCAST_SESSION_VIEW: dict[str, Action] = {
+    "Alt+C": Action.SHOW_YOUTUBE_COMMENTS,
     # Ctrl+U jest widokiem bieżącej sesji także z odtwarzacza. W Podcastach
     # obejmuje ulubione kanały i odcinki, a nie Bibliotekę plików lokalnych.
     "Ctrl+U": Action.VIEW_FAVORITES,
@@ -2643,7 +2654,11 @@ def _resolve_default(
     if podcast_session and not player_view and canonical in PODCAST_LIST_VIEW:
         return PODCAST_LIST_VIEW[canonical]
     if podcast_session and canonical in PODCAST_SESSION_VIEW:
-        return PODCAST_SESSION_VIEW[canonical]
+        action = PODCAST_SESSION_VIEW[canonical]
+        if (action is Action.SHOW_YOUTUBE_COMMENTS
+                and YOUTUBE_COMMENTS_CAPABILITY not in current_profile().capabilities):
+            return None
+        return action
     # Alt+1/2/3 w TIDAL sortuja tylko trzy rownorzedne korzenie kolekcji.
     # W albumie, wykonawcy ani kolejce klawisze nie moga wpasc w lokalne
     # znaczenie „Foldery/Wszystkie pliki”.
@@ -2967,6 +2982,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
             "Wybierz dokładny wariant obrazu i dźwięku jednego filmu YouTube"
         ),
         Action.SHOW_PODCAST_DESCRIPTION: "Pokaż pełny opis podcastu lub odcinka",
+        Action.SHOW_YOUTUBE_COMMENTS: _STATIC_COMMAND_PRESENTATIONS[Action.SHOW_YOUTUBE_COMMENTS].description,
         Action.CURRENT_RADIO_BROADCAST_INFORMATION: (
             "Informacje o bieżącym odtwarzaniu"
         ),
@@ -3415,6 +3431,8 @@ def describe(
             }
             or RECORDING_MONITOR_CAPABILITY in current_profile().capabilities
         )
+        and (action is not Action.SHOW_YOUTUBE_COMMENTS
+             or YOUTUBE_COMMENTS_CAPABILITY in current_profile().capabilities)
     ]
     if (session_label or "").casefold() == "heos" and (
         available_actions is None or Action.QUICK_INFORMATION in available_actions

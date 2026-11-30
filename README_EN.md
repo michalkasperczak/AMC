@@ -1,5 +1,9 @@
 # Accessible Media Controller — Windows prototype
 
+## AMC Test alpha.546 — YouTube comments (candidate)
+
+In Podcasts and YouTube, `Alt+C` opens up to 100 public comments for one video without sign-in. The command appears in the menu, command palette, and keyboard help; `Escape` closes the dialog. The YouTube resolver retries one empty `yt-dlp` response. Source and targeted tests are ready; GitHub build, publication, and installation remain separate checks. [Status and draft guide in Polish](docs/zadania/RELEASE-ALPHA546-YOUTUBE-20261201.md).
+
 ## Cast update and matching features — November 24, 2026
 
 The released alpha.522 combines extended Cast/AirPlay with the complete alpha.520 changes. Recording monitoring and F2 recording rename are shared by Test/Public; Apple Music remains Test-only. GitHub publication was followed by the authorized automatic Test installation and verified launch. [Exact status and results in Polish](docs/zadania/RELEASE-ALPHA522-20261124-Cast-instalacja.md).

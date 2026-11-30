@@ -456,6 +456,15 @@ def is_supported_video_row(row: Row | None) -> bool:
     return False
 
 
+def youtube_comments_page_url(row: Row | None) -> str | None:
+    """Only a selected YouTube episode can request public comments."""
+    address = external_video_page_url(row)
+    if not address:
+        return None
+    host = (urlparse(address).hostname or "").casefold()
+    return address if host in ("youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com") else None
+
+
 def external_video_page_url(row: Row | None) -> str | None:
     """Return only the public HTTPS page of a selected online video."""
     if not is_supported_video_row(row):
