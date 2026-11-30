@@ -11,7 +11,7 @@ Data: 1.12.2026. Użytkownik polecił dostarczyć przygotowane zmiany przez GitH
 ## Podstawa wydania i separacja zmian
 
 - Czysta baza: dokładny commit `f1b664d4912e29069877e6cd1205a3225d51a8a3`, zainstalowany jako AMC Test `0.1.0-alpha.545`, wydanie `test-2026.11.30.1928`.
-- Gałąź kandydata: `codex/amc-youtube-comments-release-20261130`, osobny worktree. Przeniesiono tylko komentarze, poprawkę resolvera, testy, dokumentację i jednorazowy workflow CI. Rozbieżna gałąź robocza na D: zawiera wiele innych prac i pozostaje nietknięta.
+- Gałąź kandydata: `codex/amc-youtube-comments-release-20261201-r2`, osobny worktree. Przeniesiono tylko komentarze, poprawkę resolvera, testy, dokumentację i jednorazowy workflow CI. Rozbieżna gałąź robocza na D: zawiera wiele innych prac i pozostaje nietknięta.
 - Kandydat: `0.1.0-alpha.546`. Commit źródeł i numer wydania użytkowego zostaną dopisane po zamknięciu źródeł i kompilacji.
 
 ## Kontrole przed GitHub
@@ -21,6 +21,10 @@ Data: 1.12.2026. Użytkownik polecił dostarczyć przygotowane zmiany przez GitH
 - Python: 125 celowanych testów poleceń, skrótów, menu, palety i profili przeszło na kandydacie. Dwa początkowe niepowodzenia testu profilu wynikały ze starego oczekiwania, że Public zawiera każdą nową możliwość Test; oczekiwanie poprawiono dla jawnie testowych komentarzy.
 - Launcher i aktualizator: 49 testów zaliczonych, w tym rozszerzenie możliwości profilu Test. Resolver: test reguł przeszedł, a rzeczywisty wskazany film dał czas `01:23:10` i kodek `mp4a.40.2` bez uruchamiania głośników.
 - Wejście do budowy GitHub: instalator Test alpha.545 ma 214641534 bajtów i SHA-256 `31bc04523039c5bcd4c0ba8af48d906df0d5cbdfb6a59a2d58c6c605bd803bd0`, zgodne z zasobem wydania. Dodatek Quick App Switcher w nim ma oczekiwany SHA-256 `16dc660e6b3fece58af8ccb84ccc43824bcb7744e1f18a37ffa629685349a61f`.
+
+## Pierwszy przebieg GitHub i korekta bramki
+
+Pierwsza gałąź `codex/amc-youtube-comments-release-20261130` wywołała GitHub Actions dla commitu `2268118e13eaca546e3cac682cd6ead5e78bb918`, lecz run `46534743378` zatrzymał się przed kompilacją: skrypt ochrony runnera dopuszczał tylko dawną gałąź z 19.11.2026. Nie powstał instalator. W nowej gałęzi r2 zmieniono wyłącznie dokładny dopuszczony ref na nową jednorazową gałąź; wymagania GitHub-hosted Windows i kontroli Defendera zostały zachowane. Test kontraktu ochrony zaktualizowano do tej samej gałęzi i wersji.
 
 ## Bramy i ograniczenia
 
