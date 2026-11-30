@@ -463,12 +463,12 @@ class LiteHostClient:
 
     def _primary_airplay_router(self):
         if getattr(self, "_airplay_primary", None) is None:
-            import shutil
             from . import i18n
             from .airplay_adapter import _library
+            from .airplay_ffmpeg import find_airplay_ffmpeg
             from .airplay_primary import PrimaryAirPlayRouter
             _library(None)
-            ffmpeg = shutil.which("ffmpeg")
+            ffmpeg = find_airplay_ffmpeg()
             if not ffmpeg:
                 raise ValueError(i18n.tr("mirror.airplayNoEncoder"))
             self._airplay_primary = PrimaryAirPlayRouter(
@@ -662,9 +662,9 @@ class LiteHostClient:
         airplay = []
         try:
             from .airplay_adapter import _library
+            from .airplay_ffmpeg import find_airplay_ffmpeg
             _library(None)
-            import shutil
-            ffmpeg = shutil.which("ffmpeg")
+            ffmpeg = find_airplay_ffmpeg()
             if ffmpeg:
                 if getattr(self, "_airplay_mirror", None) is None:
                     from .mirror_airplay import MirrorAirPlayRouter
@@ -747,11 +747,12 @@ class LiteHostClient:
                 from . import i18n
                 raise ValueError(i18n.tr("airplay.primary.alreadyMain"))
             if getattr(self, "_airplay_mirror", None) is None:
-                import shutil
+                from . import i18n
+                from .airplay_ffmpeg import find_airplay_ffmpeg
                 from .mirror_airplay import MirrorAirPlayRouter
-                ffmpeg = shutil.which("ffmpeg")
+                ffmpeg = find_airplay_ffmpeg()
                 if not ffmpeg:
-                    raise ValueError("AirPlay wymaga FFmpeg w systemie")
+                    raise ValueError(i18n.tr("mirror.airplayNoEncoder"))
                 self._airplay_mirror = MirrorAirPlayRouter(
                     self._network_native,
                     ffmpeg, self._on_event)

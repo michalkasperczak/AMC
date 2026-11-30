@@ -81,6 +81,9 @@ def test_airplay_alac_module_is_in_both_release_profiles():
             relative = "app/amc_wx_lite/airplay_alac_compat.py"
             assert (target / relative).is_file()
             assert relative in copied
+            resolver = "app/amc_wx_lite/airplay_ffmpeg.py"
+            assert (target / resolver).is_file()
+            assert resolver in copied
 
 
 def test_python_package_replaces_stale_locale_resources():
