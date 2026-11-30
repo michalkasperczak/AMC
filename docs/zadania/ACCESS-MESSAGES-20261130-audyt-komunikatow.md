@@ -1,4 +1,4 @@
-# ACCESS-MESSAGES — audyt mowy i plan uporządkowania
+# ACCESS-MESSAGES — ustawienia mowy prędkości i sesji
 
 Data: 30.11.2026. Bieżące źródła AMC wxPython: `bb27a76a` (kod wydania `decf9476e4a7e9e93408493d0103e8c89aa585f5`). Lokalna instalacja AMC Test: `0.1.0-alpha.544`, potwierdzona manifestem po nocnej aktualizacji o 02:16. Audyt odczytowy, bez odtwarzania i bez otwierania widocznego interfejsu.
 
@@ -33,4 +33,34 @@ Nazwy opcji mają mówić o wyniku i efektywnym dziedziczeniu. Wartości modelu,
 
 Testy celowane: kombinacje globalnie włączone/wyłączone i nadpisania sesji, ta sama i inna sesja, obsługiwana i nieobsługiwana zmiana prędkości, główne okno i odsłuch nagrania, status bez mowy, odpowiedzi jawne i błędy bez wyciszenia, profile Test/Public. Osobno sprawdzić z prawdziwym NVDA: początkowy fokus, wybór i strzałki w dialogach, Save/Cancel, powrót fokusu, powtórne otwarcie oraz czy natywne zdarzenia fokusu nie dublują komunikatu aplikacji. Test kodu lub dialogu na atrapach nie dowodzi rzeczywistej mowy NVDA.
 
-Status: audyt i projekt, **bez zmian kodu, testów, builda, instalacji nowej wersji ani publikacji**. Migracja zapisanego profilu nie powinna być potrzebna; nowe pola mogą być opcjonalne i dziedziczące. Docelowy przewodnik i changelog pozostają szkicem do korekty użytkownika po implementacji i odbiorze.
+Powyższy akapit był stanem audytu przed poprawką. Zastępuje go wynik prac z 30.11.2026 poniżej.
+
+## Implementacja — 30.11.2026
+
+- Karta **Komunikaty dostępności** w ustawieniach programu ma dwa nowe wybory: „Oznajmiaj zmianę prędkości” (dziedzicz odtwarzanie i pauzę / włączone / wyłączone) oraz „Oznajmiaj przełączenie sesji” (włączone / wyłączone). Odczytane wcześniej `sessionMessages` z profilu wspólnego jest stanem początkowym tego drugiego wyboru. Nowa wartość prywatna AMC nadpisuje go dopiero po zapisie.
+- **Ctrl+Alt+Enter** otwiera ustawienia bieżącej sesji z odpowiednimi wyborami „Jak ustawienie ogólne / Włączone / Wyłączone”. Zmiana prędkości pojawia się wyłącznie w sesjach, które ją wykonują: Pliki lokalne, Podcasty, Radio Archiwista i Radio (odsłuch trwającego nagrania). Potwierdzenie przełączenia jest dostępne dla każdej znanej sesji. Wartość odziedziczona dla prędkości od razu mówi, czy skutecznie jest włączona.
+- Shift+przecinek, Shift+kropka, Ctrl+kropka i regulacja prędkości w odsłuchu Radia przechodzą przez skuteczną politykę mowy. Gdy zapowiedź jest wyłączona, tekst stanu nadal jest dostępny bez wymuszania wypowiedzi. Dotychczasowy brak odrębnego wyboru dziedziczy komunikaty odtwarzania i pauzy, co usuwa zgłoszone bezwarunkowe czytanie prędkości.
+- Zdarzenie przełączenia sesji ma własną kategorię. Ctrl+cyfra oraz ponowne wybranie tej samej sesji mogą pominąć dodatkową zapowiedź aplikacji, bez tłumienia natywnego odczytu fokusu NVDA, odpowiedzi na jawne pytania i błędów. Wyłączenie ogólnej mowy rutynowej nadal pozostaje nadrzędne.
+- Opisy ustawień w Ctrl+F1, pełnej pomocy i Ctrl+Shift+K korzystają ze wspólnego modelu poleceń. Radio Archiwista ma teraz w menu i palecie działającą już wcześniej zmianę prędkości. Skróty się nie zmieniają. Dodano polskie etykiety dostępności i tłumaczenia angielskie nowych wyborów.
+
+### Uzasadnienie i decyzje
+
+Korekta użytkownika z 30.11.2026 zastępuje propozycję ograniczoną do audytu: oba wybory mają być wdrożone teraz. Domyślne dziedziczenie zachowuje dawne zachowanie tam, gdzie użytkownik nie zapisał własnego wyboru; istniejące wyłączenie komunikatów odtwarzania ucisza prędkość. Potwierdzenia sesji korzystają z istniejącego pola wspólnego profilu. Nie dodano ogólnego wyciszenia błędów ani odpowiedzi na jawne polecenia.
+
+### Testy i wynik
+
+Celowany zestaw bez widocznego interfejsu: 313 zaliczonych, 1 pominięty. Dwa niepowodzenia były wcześniejsze i niezwiązane ze zmianą: `test_f6_and_shift_f6_both_cross_between_list_and_player` oraz `test_menu_shortcut_labels_still_tell_the_truth` (Ctrl+Enter w odsłuchu). Osobny zestaw tłumaczeń: 136 zaliczonych, 1 pominięty, 3 stare niepowodzenia dotyczące braków katalogu istniejących napisów i szablonu przyszłego języka; nowy test etykiet przeszedł. Test pliku `test_radioarchiwista_review.py` wymaga prawdziwego `wx`, którego nie ma w globalnym Pythonie użytym do celowanych testów; nie traktować tej blokady środowiska jako wyniku aplikacji. Nowe testy modelu, GUI na atrapach, zapisu i ponownego otwarcia, cichego statusu oraz menu i palety przeszły. Odbiór w prawdziwym wx i NVDA pozostaje osobnym etapem.
+
+### Znane ograniczenia
+
+Natywny odczyt fokusu i wybranej pozycji listy należy sprawdzić z NVDA po bezpiecznej aktualizacji AMC Test. Testy bez widocznego interfejsu nie dowodzą, że czytnik nie odczyta tej samej wartości ze skupionej kontrolki. Nie uruchamiano Radia, odtwarzania ani nagrywania.
+
+### Wersja i commit
+
+Wersja źródeł: `0.1.0-alpha.545`. Commit, wynik budowy GitHub Actions, publikację Test/Public i instalację należy dopisać po osobnej weryfikacji każdego etapu. Sam kod i testy nie są dowodem nowej wersji uruchomionej u użytkownika.
+
+### Materiał do dokumentacji użytkownika
+
+Szkic instrukcji: Otwórz Ustawienia programu i kartę Komunikaty dostępności. „Oznajmiaj zmianę prędkości” domyślnie podąża za komunikatami odtwarzania i pauzy. Możesz włączyć ją lub wyłączyć niezależnie. „Oznajmiaj przełączenie sesji” decyduje o dodatkowym potwierdzeniu po Ctrl+cyfra. W wybranej sesji otwórz Ctrl+Alt+Enter, aby użyć ustawienia ogólnego albo zapisać osobny wybór. Gdy wyłączysz potwierdzenie, NVDA nadal czyta kontrolkę, na którą przeniesiono fokus. Polecenia prędkości nadal działają i pozostawiają wartość w statusie. Radio pokazuje wybór prędkości dla odsłuchu bieżącego nagrania; inne sesje pokazują go tylko przy obsługiwanej zmianie tempa.
+
+Szkic listy zmian: Poprawiono nadmiarową zapowiedź prędkości. Dodano ustawienia jej mowy oraz potwierdzenia przełączania sesji, globalne i sesyjne. Wyrównano menu oraz paletę poleceń Radio Archiwisty z działającym skrótem zmiany prędkości. Tekst wymaga korekty i zatwierdzenia użytkownika przed publikacją jako przewodnik.

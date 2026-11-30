@@ -143,6 +143,7 @@ def test_switching_to_same_session_only_announces_name() -> None:
     nav.session.model.select_id("file:/m/muzyka/a.mp3")
     tasks = nav.switch_session(SessionId.FILES)
     assert len(tasks) == 1 and isinstance(tasks[0], Announce)
+    assert tasks[0].category == "session_change"
     assert nav.session.model.selected_id == "file:/m/muzyka/a.mp3"
 
 

@@ -348,6 +348,9 @@ class Options:
     message_percentage_seek_messages: bool | None = None
     message_volume_messages: bool | None = None
     message_playback_messages: bool | None = None
+    # None dziedziczy odpowiednio komunikaty odtwarzania i stary profil AMC.
+    message_rate_messages: bool | None = None
+    message_session_messages: bool | None = None
     message_bookmark_navigation_messages: bool | None = None
     #: Automatic track titles may speak everywhere, only in the session being
     #: browsed, or never. Deliberate commands and errors are unaffected.
@@ -503,6 +506,8 @@ class Options:
             "message_percentage_seek_messages",
             "message_volume_messages",
             "message_playback_messages",
+            "message_rate_messages",
+            "message_session_messages",
             "message_bookmark_navigation_messages",
         ):
             value = getattr(self, name)

@@ -178,7 +178,31 @@ def test_playback_speech_capabilities_match_actual_supported_sessions():
     ).is_empty
     assert capabilities_for(SessionId.HEOS).message_option_ids == (
         "message_seek_messages", "message_volume_messages", "message_playback_messages",
+        "message_session_messages",
     )
+
+
+def test_speed_and_session_speech_choices_follow_the_right_session() -> None:
+    from amc_wx_lite.session_options import resolve_session_message_policy
+
+    global_policy = MessagePolicy(seek_messages=True, playback_messages=False,
+                                  rate_messages=None, session_messages=True)
+    inherited = resolve_session_message_policy(
+        global_policy, SessionPlaybackOverrides(message_playback_messages=True),
+    )
+    assert inherited.announces_rate is True
+    own = SessionPlaybackOverrides(message_rate_messages=False,
+                                   message_session_messages=False)
+    effective = resolve_session_message_policy(global_policy, own)
+    assert effective.announces_rate is False
+    assert effective.announces_session is False
+    assert global_policy.announces_session is True
+    assert SessionPlaybackOverrides.from_payload(own.to_payload()) == own
+    assert SessionPlaybackOverrides.from_payload({
+        "message_rate_messages": "false", "message_session_messages": 0,
+    }).is_empty
+    assert "message_rate_messages" in capabilities_for(SessionId.RADIO).message_option_ids
+    assert "message_rate_messages" not in capabilities_for(SessionId.HEOS).message_option_ids
 
 
 def test_predkosc_sesji_i_wznowienie_nadpisuja_domyslne():

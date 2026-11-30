@@ -1331,6 +1331,23 @@ _UI_TEXT_EN: dict[str, str] = {
     "Oznajmiaj zmiany głośności": "Announce volume changes",
     "Oznajmiaj odtwarzanie i pau&zę": "Announce play and pau&se",
     "Oznajmiaj odtwarzanie i pauzę": "Announce play and pause",
+    "Oznajmiaj zmianę prędkości": "Announce speed changes",
+    "Oznajmiaj zmianę prędkości w tej sesji": "Announce speed changes in this session",
+    "Oznajmiaj zmianę prędkości w tej sesji:": "Announce speed changes in this session:",
+    "Oznajmiaj przełączenie &sesji": "Announce &session changes",
+    "Oznajmiaj przełączenie sesji": "Announce session changes",
+    "Oznajmiaj przełączenie na tę sesję": "Announce switching to this session",
+    "Oznajmiaj przełączenie na tę sesję:": "Announce switching to this session:",
+    "Jak odtwarzanie i pauza: włączone": "Follow play and pause: on",
+    "Jak odtwarzanie i pauza: wyłączone": "Follow play and pause: off",
+    "Jak komunikaty odtwarzania: włączone": "Follow playback announcements: on",
+    "Jak komunikaty odtwarzania: wyłączone": "Follow playback announcements: off",
+    "Jak ustawienie ogólne: włączone": "Use general setting: on",
+    "Jak ustawienie ogólne: wyłączone": "Use general setting: off",
+    "Włączone": "On",
+    "Wyłączone": "Off",
+    "Domyślnie dziedziczy ustawienie komunikatów odtwarzania i pauzy. Dotyczy skrótów zmiany prędkości i odsłuchu nagrania. Wymaga włączonych komunikatów dostępności i odtwarzacza.": "By default, follows play and pause announcements. Applies to speed shortcuts and recording monitoring. Requires accessibility and player announcements to be enabled.",
+    "Dodatkowe potwierdzenie po Ctrl+cyfra. NVDA nadal czyta kontrolkę, do której przeszedł fokus.": "Additional confirmation after Ctrl+number. NVDA still reads the control that receives focus.",
     "Oznajmiaj nawigację po &zakładkach": "Announce &bookmark navigation",
     "Oznajmiaj nawigację po zakładkach": "Announce bookmark navigation",
     "Przy skoku cyfrą &podawaj:": "For number-key jumps, announce:",
@@ -1903,7 +1920,13 @@ def command_description(action_value: str, polish_text: str) -> str:
     if action_value == "settings.general":
         return (
             "Program Settings; choose automatic podcast and YouTube runs "
-            "or manual refresh only on the Podcasts and YouTube page"
+            "or manual refresh only on the Podcasts and YouTube page; "
+            "choose speed and session announcements on Accessibility and messages"
+        )
+    if action_value == "session.options":
+        return (
+            "Settings for the current session, including supported playback "
+            "and announcement choices for speed and switching to this session"
         )
     # A concise, stable command name is preferable to a Polish fallback or a
     # technical identifier. More detailed English descriptions can be added

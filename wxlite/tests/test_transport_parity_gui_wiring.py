@@ -25,6 +25,8 @@ install_wx_stub()
 
 from amc_wx_lite import gui  # noqa: E402  (zastepnik wx musi byc pierwszy)
 from amc_wx_lite.navigation import SessionId  # noqa: E402
+from amc_wx_lite.navigation import Announce  # noqa: E402
+from amc_wx_lite.session_options import SessionPlaybackOverrides  # noqa: E402
 from amc_wx_lite.shortcuts import Action  # noqa: E402
 from amc_wx_lite.state_store import LiteState  # noqa: E402
 from amc_wx_lite.transport_parity import MessagePolicy, PercentAnnouncement  # noqa: E402
@@ -328,6 +330,37 @@ def test_predkosc_normalna_wraca_na_jeden() -> None:
     assert frame.options.rate == 1.75, "reset biezacego tempa nie zmienia domyslu"
     assert frame._runtime_rate_by_session[SessionId.FILES] == 1.0
     assert spoken == ["Prędkość normalna"]
+
+
+def test_rate_shortcut_obeys_global_and_session_speech_policy() -> None:
+    frame, spoken, _ = make_frame(MessagePolicy(
+        seek_messages=False, playback_messages=False,
+    ))
+    frame._dispatch(Action.RATE_UP)
+    assert spoken == []
+    assert frame._shown_status == ["Prędkość 1,25 razy"]
+
+    frame.messages.seek_messages = True
+    frame.state.session_overrides[SessionId.FILES.value] = SessionPlaybackOverrides(
+        message_rate_messages=True,
+    )
+    frame._dispatch(Action.RATE_UP)
+    assert spoken == ["Prędkość 1,5 razy"]
+
+
+def test_session_change_speech_can_be_disabled_globally_or_per_destination() -> None:
+    frame, spoken, _ = make_frame(MessagePolicy(session_messages=False))
+    frame.navigator.active = SessionId.RADIO
+    frame._sync_views = lambda: None
+    frame._run([Announce("Radio, lista", "session_change")])
+    assert spoken == []
+    assert frame._shown_status == ["Radio, lista"]
+
+    frame.state.session_overrides[SessionId.RADIO.value] = SessionPlaybackOverrides(
+        message_session_messages=True,
+    )
+    frame._run([Announce("Radio, lista", "session_change")])
+    assert spoken == ["Radio, lista"]
 
 
 def test_predkosc_nie_wychodzi_poza_drabine() -> None:

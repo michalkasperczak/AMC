@@ -41,6 +41,10 @@ def test_settings_have_real_native_pages_and_explicit_accessible_names() -> None
     assert 'self.message_volume_messages.SetName("Oznajmiaj zmiany głośności")' in source
     assert 'self.message_playback_messages.SetName(' in source
     assert '"Oznajmiaj odtwarzanie i pauzę"' in source
+    assert 'self.message_rate_messages.SetName("Oznajmiaj zmianę prędkości")' in source
+    assert 'self.message_rate_messages.SetHelpText(' in source
+    assert 'self.message_session_messages.SetName("Oznajmiaj przełączenie sesji")' in source
+    assert 'self.message_session_messages.SetHelpText(' in source
     assert 'self.message_bookmark_navigation_messages.SetName(' in source
     assert '"Oznajmiaj nawigację po zakładkach"' in source
     assert 'self.message_percent_announcement.SetName(' in source
@@ -175,6 +179,8 @@ def test_all_exposed_choices_use_intentional_user_facing_labels() -> None:
     assert '"message_percentage_seek_messages": (' in source
     assert '"message_volume_messages": self.message_volume_messages.GetValue()' in source
     assert '"message_playback_messages": (' in source
+    assert '"message_rate_messages": self._message_rate_values[' in source
+    assert '"message_session_messages": self.message_session_messages.GetValue()' in source
     assert '"message_bookmark_navigation_messages": (' in source
     assert '"message_percent_announcement": self._message_percent_values[' in source
     assert '"message_templates_by_language": {' in source
@@ -322,7 +328,7 @@ def test_message_settings_override_the_inherited_policy_and_toggle_persists() ->
     assert source.count("templates=_message_templates_for_language(") == 2
     assert "self.options.message_seek_messages = self.messages.seek_messages" in source
     assert "if not self._save_state():" in source
-    assert "self.messages.announces_playback" in source
+    assert "LiteFrame._session_messages(self, session).announces_playback" in source
     assert "self.announcer.show(message)" in source
 
 

@@ -3182,6 +3182,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.SESSION_OPTIONS: (
             "Ustawienia sesji: uruchamianie materiału, pozycja, domyślna "
             "prędkość, dźwięk, zapowiedzi nowych utworów, komunikaty odtwarzacza, "
+            "zmiany prędkości i wejścia do sesji, "
             "zachowanie po wyjściu i odczyt listy; "
             "kolejność czytanych pól zmienisz Alt+strzałka w górę lub w dół, "
             "zależnie od możliwości sesji"
@@ -3202,7 +3203,8 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.GENERAL_SETTINGS: (
             "Ustawienia programu; na karcie Podcasty i YouTube ustawisz "
             "automatyczne przebiegi lub tylko ręczne odświeżanie, "
-            "na karcie Komunikaty dostępności odczyt listy strzałkami "
+            "na karcie Komunikaty dostępności potwierdzenia prędkości i sesji, "
+            "odczyt listy strzałkami "
             "i kolejność pól przez Alt+góra/dół, a na karcie Radio i nagrywanie "
             "długość oraz folder bufora Time Shift"
         ),

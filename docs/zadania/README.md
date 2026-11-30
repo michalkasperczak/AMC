@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**ACCESS-MESSAGES / 30.11.2026: ustawienia mowy prędkości i przełączania sesji w źródłach alpha.545.** Dodano globalne i sesyjne wybory, naprawiono bezwarunkową zapowiedź prędkości i uzupełniono menu Radio Archiwisty. 313 celowanych testów przeszło; znane wcześniejsze niepowodzenia i odbiór NVDA zapisano osobno. [Zachowanie, testy i szkic instrukcji](ACCESS-MESSAGES-20261130-audyt-komunikatow.md).
+
 **YOUTUBE / 29.11.2026: film po transmisji.** Wskazany adres udostępnia obecnie poprawny MP4; jednosekundowa próba zawiera obraz i dźwięk. Dwa błędy HTTP 403 w dzienniku nie mają identyfikatora filmu. [Dowody i dalsze rozstrzygnięcie](YOUTUBE-20261129-film-po-transmisji.md).
 
 **AMC Test i Public alpha.544 / 29.11.2026: opublikowane.** Odsłuch respektuje ustawienia komunikatów, Ctrl+Shift+0 ma zapasową drogę klawiatury, a historyczny preset odcinka Podcastów działa. 139 celowanych testów, build i publikacja przeszły; Public zainstalowano, Test czeka na bezpieczne okno po nagraniu. [Wyniki wydania](RELEASE-ALPHA544-20261129-Test-Public.md).

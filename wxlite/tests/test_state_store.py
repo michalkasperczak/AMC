@@ -223,6 +223,8 @@ def test_message_overrides_round_trip_and_keep_user_facing_mode() -> None:
         message_percentage_seek_messages=False,
         message_volume_messages=True,
         message_playback_messages=False,
+        message_rate_messages=True,
+        message_session_messages=False,
         message_bookmark_navigation_messages=False,
         message_percent_announcement="PercentAndTime",
     )))
@@ -235,6 +237,8 @@ def test_message_overrides_round_trip_and_keep_user_facing_mode() -> None:
     assert loaded.message_percentage_seek_messages is False
     assert loaded.message_volume_messages is True
     assert loaded.message_playback_messages is False
+    assert loaded.message_rate_messages is True
+    assert loaded.message_session_messages is False
     assert loaded.message_bookmark_navigation_messages is False
     assert loaded.message_percent_announcement == "PercentAndTime"
 

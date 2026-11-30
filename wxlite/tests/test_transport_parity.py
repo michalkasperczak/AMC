@@ -446,6 +446,7 @@ def test_message_policy_is_read_from_the_shared_amc_profile() -> None:
                             "arrowSeekMessages": False,
                             "percentageSeekMessages": True,
                             "volumeMessages": False,
+                            "sessionMessages": False,
                             "percentageSeekAnnouncement": "PercentAndTime",
                             "templates": {"time.elapsed": "{elapsed} minelo"},
                         },
@@ -462,6 +463,7 @@ def test_message_policy_is_read_from_the_shared_amc_profile() -> None:
         assert policy.detailed_hints is True
         assert policy.announces_percent_seek is True
         assert policy.announces_volume is False
+        assert policy.announces_session is False
         assert policy.percent_announcement is PercentAnnouncement.PERCENT_AND_TIME
         assert policy.custom_seek_seconds == 90
         assert (
@@ -533,6 +535,24 @@ def test_private_message_overrides_win_without_touching_inherited_values() -> No
     assert policy.bookmark_navigation_messages is False
     assert policy.percent_announcement is PercentAnnouncement.PERCENT_AND_TIME
     assert policy.may_persist is True
+
+
+def test_rate_and_session_announcements_have_independent_effective_switches() -> None:
+    policy = MessagePolicy(seek_messages=True, playback_messages=False,
+                           rate_messages=None, session_messages=True)
+    assert policy.announces_rate is False
+    assert policy.announces_session is True
+    apply_message_overrides(policy, rate_messages=True, session_messages=False)
+    assert policy.announces_rate is True
+    assert policy.announces_session is False
+    policy.seek_messages = False
+    assert policy.announces_rate is False
+    apply_message_overrides(policy, rate_messages="false", session_messages=1)  # type: ignore[arg-type]
+    assert policy.rate_messages is True and policy.session_messages is False
+    apply_message_overrides(policy, rate_messages=None)
+    assert policy.rate_messages is None
+    policy.seek_messages = True
+    assert policy.announces_rate is False
 
 
 def test_invalid_private_message_values_do_not_replace_inherited_policy() -> None:

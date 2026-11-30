@@ -319,7 +319,11 @@ def test_kazde_pole_pozwala_wrocic_do_ustawienia_ogolnego():
         if control is None:
             continue
         assert control.choices, f"{name} ma warianty"
-        assert "ogólne" in control.choices[0], (
+        assert (
+            "ogólne" in control.choices[0]
+            or (name == "message_rate_messages"
+                and "komunikaty odtwarzania" in control.choices[0])
+        ), (
             f"{name}: pierwszy wariant wraca do ustawienia ogólnego"
         )
         assert control._amc_values[0] is None
@@ -497,7 +501,7 @@ def test_automatic_track_choice_reads_global_inheritance_and_separate_modes():
 
 def test_playback_message_choices_have_spoken_labels_and_stable_values():
     dialog = _build(SessionId.TIDAL, Options(), session_options.SessionPlaybackOverrides())
-    assert len(dialog.message_controls) == 7
+    assert len(dialog.message_controls) == 8
     for name, control in dialog.message_controls.items():
         assert control.name and "&" not in control.name
         assert control.choices[0].startswith("Jak ustawienie ogólne:")
@@ -516,10 +520,16 @@ def test_playback_message_choice_save_reopen_and_return_to_inheritance():
     dialog = _build(SessionId.FILES, Options(), session_options.SessionPlaybackOverrides())
     playback = dialog.message_controls["message_playback_messages"]
     playback.SetSelection(playback._amc_values.index(False))
+    rate = dialog.message_controls["message_rate_messages"]
+    rate.SetSelection(rate._amc_values.index(False))
+    session = dialog.message_controls["message_session_messages"]
+    session.SetSelection(session._amc_values.index(False))
     percent = dialog.message_controls["message_percent_announcement"]
     percent.SetSelection(percent._amc_values.index(PercentAnnouncement.TIME.value))
     saved = dialog.overrides
     assert saved.message_playback_messages is False
+    assert saved.message_rate_messages is False
+    assert saved.message_session_messages is False
     assert saved.message_percent_announcement == PercentAnnouncement.TIME.value
     reopened = _build(SessionId.FILES, Options(), saved)
     assert reopened.overrides == saved
@@ -527,25 +537,31 @@ def test_playback_message_choice_save_reopen_and_return_to_inheritance():
     assert own.GetSelection() == own._amc_values.index(False)
     own.SetSelection(0)
     assert reopened.overrides.message_playback_messages is None
+    for name in ("message_rate_messages", "message_session_messages"):
+        choice = reopened.message_controls[name]
+        assert choice.GetSelection() == choice._amc_values.index(False)
+        choice.SetSelection(0)
+    assert reopened.overrides.message_rate_messages is None
+    assert reopened.overrides.message_session_messages is None
 
 
 def test_remote_sessions_only_offer_speech_switches_with_executors():
     expected = {
-        SessionId.WIIM: {"message_seek_messages", "message_volume_messages", "message_playback_messages"},
+        SessionId.WIIM: {"message_seek_messages", "message_volume_messages", "message_playback_messages", "message_session_messages"},
         SessionId.SONOS: {
             "message_seek_messages", "message_volume_messages",
-            "message_playback_messages",
+            "message_playback_messages", "message_session_messages",
         },
-        SessionId.HEOS: {"message_seek_messages", "message_volume_messages", "message_playback_messages"},
-        SessionId.FRONTIER_SMART: {"message_seek_messages", "message_volume_messages", "message_playback_messages"},
-        SessionId.APPLE_MUSIC: {"message_seek_messages", "message_playback_messages"},
+        SessionId.HEOS: {"message_seek_messages", "message_volume_messages", "message_playback_messages", "message_session_messages"},
+        SessionId.FRONTIER_SMART: {"message_seek_messages", "message_volume_messages", "message_playback_messages", "message_session_messages"},
+        SessionId.APPLE_MUSIC: {"message_seek_messages", "message_playback_messages", "message_session_messages"},
     }
     for session, names in expected.items():
         dialog = _build(session, Options(), session_options.SessionPlaybackOverrides())
         assert set(dialog.message_controls) == names
         for control in dialog.message_controls.values():
             assert control.choices[0].startswith("Jak ustawienie ogólne:")
-            assert control.name.endswith("w tej sesji")
+            assert control.name.endswith("w tej sesji") or control.name == "Oznajmiaj przełączenie na tę sesję"
 
 
 def test_remote_transport_speech_respects_global_session_and_status_only():

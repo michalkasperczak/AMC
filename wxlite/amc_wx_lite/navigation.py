@@ -887,6 +887,7 @@ class Announce:
     """Krotki komunikat dla czytnika. JEDNA brama komunikatow w calej aplikacji."""
 
     text: str
+    category: str = "default"
 
 
 #: Klucz sesji plikow lokalnych. Ta sama wartosc co
@@ -1194,13 +1195,13 @@ class Navigator:
         if session_id == self.active:
             # Ponowne wejscie w te sama sesje tylko potwierdza nazwe - bez
             # przeladowania listy i bez zmiany zaznaczenia (zwyczaj AMC).
-            return [Announce(self._session_name(session_id))]
+            return [Announce(self._session_name(session_id), "session_change")]
         self.active = session_id
         state = self.sessions[session_id]
         row = state.model.selected_row
         where = "odtwarzacz" if state.view is View.PLAYER else "lista"
         detail = f", {row.title}" if row is not None and state.view is View.LIST else ""
-        return [Announce(f"{self._session_name(session_id)}, {where}{detail}")]
+        return [Announce(f"{self._session_name(session_id)}, {where}{detail}", "session_change")]
 
     def apply_wiim_devices(
         self, rows: list[Row], preferred_id: str | None = None

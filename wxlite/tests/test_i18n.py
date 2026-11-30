@@ -52,6 +52,20 @@ def test_podcast_manual_refresh_setting_has_english_control_labels() -> None:
         i18n.configure("pl")
 
 
+def test_speed_and_session_speech_controls_have_user_facing_english_labels() -> None:
+    try:
+        i18n.configure("en")
+        assert i18n.ui_text("Oznajmiaj zmianę prędkości") == "Announce speed changes"
+        assert i18n.ui_text("Oznajmiaj przełączenie na tę sesję") == (
+            "Announce switching to this session"
+        )
+        assert i18n.ui_text("Jak komunikaty odtwarzania: wyłączone") == (
+            "Follow playback announcements: off"
+        )
+    finally:
+        i18n.configure("pl")
+
+
 def test_system_language_resolution_and_preference_validation() -> None:
     assert i18n.resolve_language("system", system_locale="pl_PL") == "pl"
     assert i18n.resolve_language("system", system_locale="Polish_Poland") == "pl"

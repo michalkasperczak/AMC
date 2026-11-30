@@ -104,12 +104,21 @@ class SessionCapabilities:
     supports_automatic_track_announcements: bool = False
     supports_playback_messages: bool = False
     playback_message_options: tuple[str, ...] = ()
+    supports_rate_messages: bool = False
+    supports_session_messages: bool = True
 
     @property
     def message_option_ids(self) -> tuple[str, ...]:
         if self.supports_playback_messages:
-            return PLAYBACK_MESSAGE_OPTION_IDS
-        return self.playback_message_options
+            options = tuple(name for name in PLAYBACK_MESSAGE_OPTION_IDS
+                            if name not in ("message_rate_messages", "message_session_messages"))
+        else:
+            options = self.playback_message_options
+        if self.supports_rate_messages:
+            options += ("message_rate_messages",)
+        if self.supports_session_messages:
+            options += ("message_session_messages",)
+        return options
 
     @property
     def has_options(self) -> bool:
@@ -139,6 +148,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_preset_entry_behavior=True,
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
+        supports_rate_messages=True,
     ),
     SessionId.RADIO: SessionCapabilities(
         # RadioMediaOutput ma tylko ConfigureTempoAlgorithm -- brak wykonawcy.
@@ -151,6 +161,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_preset_entry_behavior=True,
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
+        supports_rate_messages=True,  # odsłuch bieżącego nagrania
     ),
     SessionId.PODCASTS: SessionCapabilities(
         # Przed ``media.play`` frontend ustawia bazę tej sesji, a host nakłada
@@ -162,6 +173,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_player_entry_behavior=True,
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
+        supports_rate_messages=True,
     ),
     # Web Playback SDK does not expose a durable speed command. Changing
     # an internal media element is transient and must not be advertised.
@@ -199,6 +211,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_preset_entry_behavior=True,
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
+        supports_rate_messages=True,
     ),
     # WiiM odtwarza na urzadzeniu i historycznie nie mial pauzy po wyjsciu.
     SessionId.WIIM: SessionCapabilities(
@@ -234,6 +247,7 @@ def capabilities_for(session: SessionId) -> SessionCapabilities:
             supports_player_exit_pause=False,
             supports_player_entry_behavior=False,
             supports_preset_entry_behavior=False,
+            supports_session_messages=False,
         ),
     )
 
@@ -270,6 +284,8 @@ class SessionPlaybackOverrides:
     message_percentage_seek_messages: bool | None = None
     message_volume_messages: bool | None = None
     message_playback_messages: bool | None = None
+    message_rate_messages: bool | None = None
+    message_session_messages: bool | None = None
     message_bookmark_navigation_messages: bool | None = None
     message_percent_announcement: str | None = None
 
@@ -310,6 +326,8 @@ class SessionPlaybackOverrides:
             "message_percentage_seek_messages",
             "message_volume_messages",
             "message_playback_messages",
+            "message_rate_messages",
+            "message_session_messages",
             "message_bookmark_navigation_messages",
         ):
             value = raw.get(name)
@@ -394,11 +412,13 @@ SESSION_OPTION_IDS: tuple[str, ...] = (
     "message_percentage_seek_messages",
     "message_volume_messages",
     "message_playback_messages",
+    "message_rate_messages",
+    "message_session_messages",
     "message_bookmark_navigation_messages",
     "message_percent_announcement",
 )
 
-PLAYBACK_MESSAGE_OPTION_IDS = SESSION_OPTION_IDS[-7:]
+PLAYBACK_MESSAGE_OPTION_IDS = SESSION_OPTION_IDS[-9:]
 
 
 def resolve_session_message_policy(

@@ -3416,7 +3416,8 @@ class RecordingMonitorDialog(wx.Dialog):
             message = self.status.GetLabel()
         policy = self._message_policy
         allowed = (
-            policy.announces_playback if action in ("start", "pause", "resume", "rate")
+            policy.announces_playback if action in ("start", "pause", "resume")
+            else policy.announces_rate if action == "rate"
             else policy.announces_volume if action == "volume"
             else policy.announces_percent_seek if action == "percent_seek"
             else policy.announces_arrow_seek if action in ("seek", "live")
@@ -7943,17 +7944,38 @@ class SessionOptionsDialog(wx.Dialog):
                 ("message_percentage_seek_messages", "Oznajmiaj skoki klawiszami cyfr"),
                 ("message_volume_messages", "Oznajmiaj zmiany głośności"),
                 ("message_playback_messages", "Oznajmiaj odtwarzanie i pauzę"),
+                ("message_rate_messages", "Oznajmiaj zmianę prędkości"),
+                ("message_session_messages", "Oznajmiaj przełączenie na tę sesję"),
                 ("message_bookmark_navigation_messages", "Oznajmiaj nawigację po zakładkach"),
             )
             for field_name, label in message_fields:
                 if field_name not in self._caps.message_option_ids:
                     continue
-                global_value = getattr(self._message_policy, field_name.removeprefix("message_"))
-                inherited = "Jak ustawienie ogólne: " + (
+                if field_name == "message_rate_messages":
+                    global_value = session_options.resolve_session_message_policy(
+                        self._message_policy,
+                        replace(overrides, message_rate_messages=None),
+                    ).announces_rate
+                elif field_name == "message_session_messages":
+                    global_value = self._message_policy.announces_session
+                else:
+                    global_value = getattr(self._message_policy, field_name.removeprefix("message_"))
+                inherited_source = (
+                    "Jak komunikaty odtwarzania: "
+                    if field_name == "message_rate_messages"
+                    and self._message_policy.rate_messages is None
+                    else "Jak ustawienie ogólne: "
+                )
+                inherited = inherited_source + (
                     "włączone" if global_value else "wyłączone"
                 )
+                control_label = (
+                    "Oznajmiaj przełączenie na tę sesję"
+                    if field_name == "message_session_messages"
+                    else label + " w tej sesji"
+                )
                 self.message_controls[field_name] = self._add_choice(
-                    panel, grid, label + " w tej sesji:", label + " w tej sesji",
+                    panel, grid, control_label + ":", control_label,
                     ((inherited, None), ("Włączone", True), ("Wyłączone", False)),
                     getattr(overrides, field_name),
                 )
@@ -10757,6 +10779,37 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
             message_policy.playback_messages
         )
 
+        rate_inherited = (
+            "włączone" if message_policy.announces_playback else "wyłączone"
+        )
+        self._message_rate_values = (None, True, False)
+        self.message_rate_messages = wx.Choice(
+            messages,
+            choices=(
+                f"Jak odtwarzanie i pauza: {rate_inherited}",
+                "Włączone", "Wyłączone",
+            ),
+        )
+        self.message_rate_messages.SetName("Oznajmiaj zmianę prędkości")
+        self.message_rate_messages.SetHelpText(
+            "Domyślnie dziedziczy ustawienie komunikatów odtwarzania i pauzy. "
+            "Dotyczy skrótów zmiany prędkości i odsłuchu nagrania. "
+            "Wymaga włączonych komunikatów dostępności i odtwarzacza."
+        )
+        self.message_rate_messages.SetSelection(
+            self._message_rate_values.index(message_policy.rate_messages)
+        )
+
+        self.message_session_messages = wx.CheckBox(
+            messages, label="Oznajmiaj przełączenie &sesji",
+        )
+        self.message_session_messages.SetName("Oznajmiaj przełączenie sesji")
+        self.message_session_messages.SetHelpText(
+            "Dodatkowe potwierdzenie po Ctrl+cyfra. NVDA nadal czyta kontrolkę, "
+            "do której przeszedł fokus."
+        )
+        self.message_session_messages.SetValue(message_policy.session_messages)
+
         self.message_bookmark_navigation_messages = wx.CheckBox(
             messages, label="Oznajmiaj nawigację po &zakładkach"
         )
@@ -10783,6 +10836,8 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
         for control in (
             self.message_volume_messages,
             self.message_playback_messages,
+            self.message_rate_messages,
+            self.message_session_messages,
             self.message_bookmark_navigation_messages,
         ):
             messages_layout.Add(control, 0, wx.BOTTOM | wx.EXPAND, 10)
@@ -11504,6 +11559,10 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
             "message_playback_messages": (
                 self.message_playback_messages.GetValue()
             ),
+            "message_rate_messages": self._message_rate_values[
+                max(0, self.message_rate_messages.GetSelection())
+            ],
+            "message_session_messages": self.message_session_messages.GetValue(),
             "message_bookmark_navigation_messages": (
                 self.message_bookmark_navigation_messages.GetValue()
             ),
@@ -11666,6 +11725,8 @@ class LiteFrame(wx.Frame):
             ),
             volume_messages=self.options.message_volume_messages,
             playback_messages=self.options.message_playback_messages,
+            rate_messages=self.options.message_rate_messages,
+            session_messages=self.options.message_session_messages,
             bookmark_navigation_messages=(
                 self.options.message_bookmark_navigation_messages
             ),
@@ -20726,7 +20787,13 @@ class LiteFrame(wx.Frame):
                 # kończymy jej aktualizację, dopiero potem mówimy wynik. Dzięki
                 # temu systemowy stan usuwanego dziecka nie dopisuje na końcu
                 # słowa „nieznane”.
-                if (
+                if intent.category == "session_change":
+                    policy = LiteFrame._session_messages(self)
+                    if policy.announces_session and policy.speaks_routine:
+                        self.announcer.say(intent.text)
+                    else:
+                        self.announcer.show(intent.text)
+                elif (
                     intent.text.strip().casefold() == "zero elementów"
                     and self.navigator.session.view is View.LIST
                     and self.navigator.session.model.selected_row is None
@@ -38025,6 +38092,8 @@ class LiteFrame(wx.Frame):
             ),
             volume_messages=self.options.message_volume_messages,
             playback_messages=self.options.message_playback_messages,
+            rate_messages=self.options.message_rate_messages,
+            session_messages=self.options.message_session_messages,
             bookmark_navigation_messages=(
                 self.options.message_bookmark_navigation_messages
             ),
@@ -39127,7 +39196,12 @@ class LiteFrame(wx.Frame):
         self.rate_choice.SetSelection(PLAYBACK_RATES.index(value))
         # Format jak w oryginale: "1,25x" (MainWindow.xaml.cs:16122), a nie
         # "Tempo 125 procent".
-        self.announcer.say(format_playback_rate(value))
+        text = format_playback_rate(value)
+        policy = LiteFrame._session_messages(self)
+        if policy.announces_rate and policy.speaks_routine:
+            self.announcer.say(text)
+        else:
+            self.announcer.show(text)
         if self._youtube_playback_active():
             self._youtube_surface.set_rate(value)
             return

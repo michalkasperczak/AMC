@@ -505,6 +505,8 @@ class MessagePolicy:
     percentage_seek_messages: bool = True
     volume_messages: bool = True
     playback_messages: bool = True
+    rate_messages: bool | None = None
+    session_messages: bool = True
     bookmark_navigation_messages: bool = True
     detailed_hints: bool = False
     percent_announcement: PercentAnnouncement = PercentAnnouncement.PERCENT
@@ -545,6 +547,19 @@ class MessagePolicy:
     def announces_playback(self) -> bool:
         """``CommandRouter.cs:239`` -- odtwarzanie tez zalezy od rodziny."""
         return self.seek_messages and self.playback_messages
+
+    @property
+    def announces_rate(self) -> bool:
+        """Brak osobnego wyboru dziedziczy komunikaty odtwarzania."""
+        return self.seek_messages and (
+            self.playback_messages if self.rate_messages is None
+            else self.rate_messages
+        )
+
+    @property
+    def announces_session(self) -> bool:
+        """Zmiana sesji jest niezależna od komunikatów odtwarzacza."""
+        return self.session_messages
 
     # ------------------------------------------------------------- tresci
 
@@ -657,6 +672,9 @@ class MessagePolicy:
         )
 
 
+_UNSET_RATE_MESSAGES = object()
+
+
 def apply_message_overrides(
     policy: MessagePolicy,
     *,
@@ -666,6 +684,8 @@ def apply_message_overrides(
     percentage_seek_messages: bool | None = None,
     volume_messages: bool | None = None,
     playback_messages: bool | None = None,
+    rate_messages: bool | None | object = _UNSET_RATE_MESSAGES,
+    session_messages: bool | None = None,
     bookmark_navigation_messages: bool | None = None,
     percent_announcement: str | PercentAnnouncement | None = None,
     templates: Mapping[str, str] | None = None,
@@ -684,11 +704,20 @@ def apply_message_overrides(
         "percentage_seek_messages": percentage_seek_messages,
         "volume_messages": volume_messages,
         "playback_messages": playback_messages,
+        "session_messages": session_messages,
         "bookmark_navigation_messages": bookmark_navigation_messages,
     }
     for name, value in boolean_overrides.items():
         if type(value) is bool:
             setattr(policy, name, value)
+
+    # Brak prywatnego wyboru tempa oznacza żywe dziedziczenie komunikatów
+    # odtwarzania. Po powrocie z Włączone/Wyłączone do Dziedzicz nie wolno
+    # zostawić starej wartości w obiekcie polityki aż do restartu aplikacji.
+    if rate_messages is None:
+        policy.rate_messages = None
+    elif type(rate_messages) is bool:
+        policy.rate_messages = rate_messages
 
     if isinstance(percent_announcement, PercentAnnouncement):
         policy.percent_announcement = percent_announcement
@@ -811,6 +840,7 @@ def load_message_policy(
         percentage_seek_messages=flag("percentageSeekMessages"),
         volume_messages=flag("volumeMessages"),
         playback_messages=flag("playbackMessages"),
+        session_messages=flag("sessionMessages"),
         bookmark_navigation_messages=flag("bookmarkNavigationMessages"),
         percent_announcement=PercentAnnouncement.parse(
             messages.get("percentageSeekAnnouncement")

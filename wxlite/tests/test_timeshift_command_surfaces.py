@@ -16,7 +16,8 @@ def test_timeshift_folder_is_described_in_settings_command_surfaces():
     description = (
         "Ustawienia programu; na karcie Podcasty i YouTube ustawisz "
         "automatyczne przebiegi lub tylko ręczne odświeżanie, "
-        "na karcie Komunikaty dostępności odczyt listy strzałkami "
+        "na karcie Komunikaty dostępności potwierdzenia prędkości i sesji, "
+        "odczyt listy strzałkami "
         "i kolejność pól przez Alt+góra/dół, a na karcie Radio i nagrywanie "
         "długość oraz folder bufora Time Shift"
     )
