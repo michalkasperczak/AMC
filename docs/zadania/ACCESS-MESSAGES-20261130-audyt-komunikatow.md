@@ -57,7 +57,13 @@ Natywny odczyt fokusu i wybranej pozycji listy należy sprawdzić z NVDA po bezp
 
 ### Wersja i commit
 
-Wersja źródeł: `0.1.0-alpha.545`. Commit, wynik budowy GitHub Actions, publikację Test/Public i instalację należy dopisać po osobnej weryfikacji każdego etapu. Sam kod i testy nie są dowodem nowej wersji uruchomionej u użytkownika.
+Wersja źródeł: `0.1.0-alpha.545`. Commit źródeł i testów: `f1b664d4912e29069877e6cd1205a3225d51a8a3`. GitHub Actions `46484315444` zbudował oba profile z tego dokładnego commita; oba zadania mają wynik `success`. Manifesty instalatorów potwierdzają właściwy profil, wersję i źródła oraz `secretScan=passed`.
+
+Test: `test-2026.11.30.1928`, `AMC-Test-2026-11-30-1928.exe`, 214641534 bajty, SHA-256 `31bc04523039c5bcd4c0ba8af48d906df0d5cbdfb6a59a2d58c6c605bd803bd0`.
+
+Public: `public-2026.11.30.1929`, `AMC-Public-2026-11-30-1929.exe`, 134105170 bajtów, SHA-256 `5b587594c3950b63c9bd01c120d6eff6f9fa820d71f5b937818a03889ab55326`.
+
+Oba instalatory pobrano do `D:\Projekty Codex\AMC - aktualizacja alpha.545` i porównano rzeczywisty SHA-256 z manifestem. Skrypt przygotowania publikacji zweryfikował je bez publikowania, a następnie opublikował Test jako prerelease i Public jako zwykłe wydanie. Niezależny odczyt GitHub potwierdził `isDraft=false`, odpowiednie profile, commit docelowy oraz zdalne nazwy, rozmiary, stan `uploaded` i SHA-256 obu instalatorów. Lokalne instalacje nie były aktualizowane ani uruchamiane, nie uruchomiono Radia. Odbiór z NVDA pozostaje otwarty.
 
 ### Materiał do dokumentacji użytkownika
 
