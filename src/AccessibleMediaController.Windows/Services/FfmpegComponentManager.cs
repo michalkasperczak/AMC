@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace AccessibleMediaController.Windows.Services;
 
@@ -28,6 +29,8 @@ internal sealed record FfmpegComponentUpdateResult(
     FfmpegComponentStatus Status,
     string Message);
 
+internal sealed record FfmpegReleaseAsset(string Name, string Sha256, int Major, int Minor);
+
 /// <summary>
 /// Installs the stable win64 LGPL shared FFmpeg build into AMC local data.
 /// The publisher is linked by ffmpeg.org. Every archive is matched against
@@ -35,9 +38,9 @@ internal sealed record FfmpegComponentUpdateResult(
 /// </summary>
 internal static class FfmpegComponentManager
 {
-    internal const string AssetName = "ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip";
-    internal static readonly Uri ArchiveUri = new(
-        $"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/{AssetName}");
+    private static readonly Regex StableAssetPattern = new(
+        @"^ffmpeg-n(?<major>[1-9][0-9]*)\.(?<minor>[0-9]+)-latest-win64-lgpl-shared-(?<tailMajor>[1-9][0-9]*)\.(?<tailMinor>[0-9]+)\.zip$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
     internal static readonly Uri ChecksumsUri = new(
         "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256");
     internal static readonly Uri ProviderUri = new("https://github.com/BtbN/FFmpeg-Builds");
@@ -114,8 +117,10 @@ internal static class FfmpegComponentManager
             CleanupAbandonedStagingDirectories();
             progress?.Report(0.01d);
             var checksumText = await DownloadTextAsync(ChecksumsUri, cancellationToken).ConfigureAwait(false);
-            var expectedHash = ParseChecksum(checksumText, AssetName)
-                ?? throw new InvalidDataException("Plik sum FFmpeg nie zawiera oczekiwanego pakietu Windows LGPL.");
+            var asset = SelectNewestStableAsset(checksumText)
+                ?? throw new InvalidDataException("Plik sum FFmpeg nie zawiera pakietu Windows LGPL shared.");
+            var expectedHash = asset.Sha256;
+            var archiveUri = ArchiveUriFor(asset.Name);
             var existing = LoadState();
             var existingExecutable = FindInstalledExecutable();
             if (existingExecutable is not null
@@ -145,12 +150,12 @@ internal static class FfmpegComponentManager
             }
 
             var stagingRoot = Path.Combine(ComponentRoot, $".staging-{Guid.NewGuid():N}");
-            var archivePath = Path.Combine(stagingRoot, AssetName);
+            var archivePath = Path.Combine(stagingRoot, asset.Name);
             var extractRoot = Path.Combine(stagingRoot, "extracted");
             try
             {
                 Directory.CreateDirectory(stagingRoot);
-                await DownloadArchiveAsync(ArchiveUri, archivePath, progress, cancellationToken)
+                await DownloadArchiveAsync(archiveUri, archivePath, progress, cancellationToken)
                     .ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 var actualHash = await ComputeSha256Async(archivePath, cancellationToken).ConfigureAwait(false);
@@ -180,13 +185,13 @@ internal static class FfmpegComponentManager
                     Path.Combine(releaseDirectory, Path.GetRelativePath(extractRoot, stagedExecutable)));
                 var state = new FfmpegComponentState
                 {
-                    AssetName = AssetName,
+                    AssetName = asset.Name,
                     Version = validation.Version,
                     Sha256 = expectedHash.ToLowerInvariant(),
                     ExecutableRelativePath = relativeExecutable,
                     InstalledAtUtc = DateTimeOffset.UtcNow,
                     CheckedAtUtc = DateTimeOffset.UtcNow,
-                    PackageUri = ArchiveUri.AbsoluteUri,
+                    PackageUri = archiveUri.AbsoluteUri,
                     SourceUri = ProviderUri.AbsoluteUri,
                     License = "LGPL-2.1-or-later"
                 };
@@ -199,7 +204,7 @@ internal static class FfmpegComponentManager
                 progress?.Report(1d);
                 DiagnosticLog.Info(
                     "ffmpeg-component",
-                    $"Zainstalowano {installed.Version}; SHA-256 {expectedHash}; źródło {ArchiveUri}.");
+                    $"Zainstalowano {installed.Version}; SHA-256 {expectedHash}; źródło {archiveUri}.");
                 return new FfmpegComponentUpdateResult(
                     true,
                     true,
@@ -237,20 +242,46 @@ internal static class FfmpegComponentManager
         }
     }
 
-    internal static string? ParseChecksum(string contents, string assetName)
+    internal static FfmpegReleaseAsset? SelectNewestStableAsset(string contents)
     {
+        FfmpegReleaseAsset? selected = null;
         foreach (var line in contents.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length < 2) continue;
-            var name = parts[^1].TrimStart('*');
-            if (!string.Equals(name, assetName, StringComparison.Ordinal)) continue;
+            if (parts.Length != 2) continue;
+            var name = parts[1].TrimStart('*');
             var hash = parts[0];
-            return hash.Length == 64 && hash.All(Uri.IsHexDigit)
-                ? hash.ToLowerInvariant()
-                : null;
+            if (hash.Length != 64 || !hash.All(Uri.IsHexDigit)
+                || !TryParseStableAssetName(name, out var major, out var minor))
+                continue;
+
+            var candidate = new FfmpegReleaseAsset(name, hash.ToLowerInvariant(), major, minor);
+            if (selected is null || major > selected.Major || (major == selected.Major && minor > selected.Minor))
+                selected = candidate;
+            else if (major == selected.Major && minor == selected.Minor
+                && (!string.Equals(name, selected.Name, StringComparison.Ordinal)
+                    || !string.Equals(candidate.Sha256, selected.Sha256, StringComparison.Ordinal)))
+                throw new InvalidDataException("Plik sum FFmpeg zawiera sprzeczne wpisy dla pakietu Windows LGPL.");
         }
-        return null;
+        return selected;
+    }
+
+    internal static Uri ArchiveUriFor(string name)
+    {
+        if (!TryParseStableAssetName(name, out _, out _))
+            throw new InvalidDataException("Nieprawidłowa nazwa pakietu FFmpeg.");
+        return new Uri($"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/{name}");
+    }
+
+    private static bool TryParseStableAssetName(string name, out int major, out int minor)
+    {
+        major = minor = 0;
+        var match = StableAssetPattern.Match(name);
+        return match.Success
+            && int.TryParse(match.Groups["major"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out major)
+            && int.TryParse(match.Groups["minor"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out minor)
+            && string.Equals(match.Groups["major"].Value, match.Groups["tailMajor"].Value, StringComparison.Ordinal)
+            && string.Equals(match.Groups["minor"].Value, match.Groups["tailMinor"].Value, StringComparison.Ordinal);
     }
 
     internal static bool IsSafeArchiveDestination(string extractionRoot, string candidate)

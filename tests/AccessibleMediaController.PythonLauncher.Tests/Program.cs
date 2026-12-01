@@ -35,6 +35,8 @@ internal static class Program
         ("launcher blokuje start podczas aktualizacji właściwego profilu", LauncherBlocksStartDuringProfileUpdate),
         ("kontrola instalatora omija blokadę tylko dla dwóch cichych prób", InstallerChecksAreNarrow),
         ("kompletna instalacja przechodzi pełne sprawdzenie", InstalledBundlePassesFullVerification),
+        ("starszy aktualizator uruchamia pakiet z nową funkcją", InstalledBundleAcceptsFutureCapability),
+        ("kontrola po instalacji odrzuca utratę wymaganej funkcji", InstalledBundleRejectsMissingRequiredCapability),
         ("brak pliku po instalacji jest wykrywany", InstalledBundleDetectsMissingFile),
         ("uszkodzony plik niestartowy po instalacji jest wykrywany", InstalledBundleDetectsCorruptNonStartupFile),
         ("launcher rozpoznaje obecną i starszą nazwę okna", LauncherRecognizesCurrentAndLegacyTitles),
@@ -642,6 +644,27 @@ internal static class Program
             test.Root, ReleaseProfileContract.Test);
         AccessibleMediaController.PythonUpdater.Program.VerifyInstalledBundle(
             publicBundle.Root, ReleaseProfileContract.Public);
+    }
+
+    private static void InstalledBundleAcceptsFutureCapability()
+    {
+        using var fixture = BundleFixture.Create(
+            profile: ReleaseProfileContract.Test,
+            sessionsOverride: ReleaseProfileContract.Test.Sessions.Append("future-session").ToArray(),
+            capabilitiesOverride: ReleaseProfileContract.Test.Capabilities
+                .Append("youtube.future-feature").ToArray());
+        AccessibleMediaController.PythonUpdater.Program.VerifyInstalledBundle(
+            fixture.Root, ReleaseProfileContract.Test);
+    }
+
+    private static void InstalledBundleRejectsMissingRequiredCapability()
+    {
+        using var fixture = BundleFixture.Create(
+            profile: ReleaseProfileContract.Test,
+            capabilitiesOverride: ReleaseProfileContract.Test.Capabilities
+                .Where(value => value != "youtube.comments").ToArray());
+        Throws("lista możliwości", () => AccessibleMediaController.PythonUpdater.Program
+            .VerifyInstalledBundle(fixture.Root, ReleaseProfileContract.Test));
     }
 
     private static void InstalledBundleDetectsMissingFile()

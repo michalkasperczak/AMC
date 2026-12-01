@@ -525,10 +525,22 @@ internal static class Program
         string target, ReleaseProfileDescriptor expectedProfile)
     {
         var manifest = ReadManifest(target);
-        var installedProfile = ResolveReleaseProfile(manifest);
-        if (!string.Equals(installedProfile.InstallId, expectedProfile.InstallId,
-                StringComparison.Ordinal))
-            throw new InvalidDataException("zainstalowano inny profil AMC");
+        ReleaseProfileContract.ValidateForwardCompatibleInstalled(
+            expectedProfile,
+            manifest.ReleaseProfileSchema,
+            manifest.ReleaseProfile,
+            manifest.ProductId,
+            manifest.DisplayName,
+            manifest.InstallId,
+            manifest.UpdateChannel,
+            manifest.UiStateFolder,
+            manifest.RoamingProfileFolder,
+            manifest.LocalProfileFolder,
+            manifest.CacheFolder,
+            manifest.LogFolder,
+            manifest.CredentialNamespace,
+            manifest.Sessions,
+            manifest.Capabilities);
         if (manifest.Files is null || manifest.Files.Count == 0
             || manifest.FileHashes is null
             || manifest.FileHashes.Count != manifest.Files.Count

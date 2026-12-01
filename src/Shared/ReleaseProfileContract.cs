@@ -208,6 +208,61 @@ internal static class ReleaseProfileContract
         RequireKnownSubset(compatibleCapabilities, capabilities, "lista możliwości");
     }
 
+    /// <summary>
+    /// The installed bundle was already checked by the new installer. An older
+    /// updater must still verify its files after installation and restart AMC
+    /// when a later release adds sessions or capabilities. Identity and every
+    /// previously required feature remain exact or present.
+    /// </summary>
+    internal static void ValidateForwardCompatibleInstalled(
+        ReleaseProfileDescriptor expected,
+        int schema,
+        string profileId,
+        string productId,
+        string displayName,
+        string installId,
+        string updateChannel,
+        string uiStateFolder,
+        string roamingProfileFolder,
+        string localProfileFolder,
+        string cacheFolder,
+        string logFolder,
+        string credentialNamespace,
+        IReadOnlyList<string>? sessions,
+        IReadOnlyList<string>? capabilities)
+    {
+        if (schema != SupportedSchema
+            || !string.Equals(expected.ProfileId, profileId, StringComparison.Ordinal)
+            || !string.Equals(expected.ProductId, productId, StringComparison.Ordinal)
+            || !string.Equals(expected.DisplayName, displayName, StringComparison.Ordinal)
+            || !string.Equals(expected.InstallId, installId, StringComparison.Ordinal)
+            || !string.Equals(expected.UpdateChannel, updateChannel, StringComparison.Ordinal)
+            || !string.Equals(expected.UiStateFolder, uiStateFolder, StringComparison.Ordinal)
+            || !string.Equals(expected.RoamingProfileFolder, roamingProfileFolder, StringComparison.Ordinal)
+            || !string.Equals(expected.LocalProfileFolder, localProfileFolder, StringComparison.Ordinal)
+            || !string.Equals(expected.CacheFolder, cacheFolder, StringComparison.Ordinal)
+            || !string.Equals(expected.LogFolder, logFolder, StringComparison.Ordinal)
+            || !string.Equals(expected.CredentialNamespace, credentialNamespace, StringComparison.Ordinal))
+            throw new InvalidDataException("zainstalowany pakiet ma niezgodną tożsamość wydania");
+
+        RequireRequiredSubset(expected.Sessions, sessions, "lista sesji");
+        RequireRequiredSubset(expected.Capabilities, capabilities, "lista możliwości");
+    }
+
+    private static void RequireRequiredSubset(
+        IReadOnlyList<string> expected,
+        IReadOnlyList<string>? actual,
+        string field)
+    {
+        if (actual is null
+            || actual.Count == 0
+            || actual.Distinct(StringComparer.Ordinal).Count() != actual.Count
+            || actual.Any(string.IsNullOrWhiteSpace)
+            || expected.Any(value => !actual.Contains(value, StringComparer.Ordinal)))
+            throw new InvalidDataException(
+                $"zainstalowany profil ma niezgodne pole: {field}");
+    }
+
     private static void Require(string expected, string actual, string field)
     {
         if (!string.Equals(expected, actual, StringComparison.Ordinal))

@@ -51,6 +51,11 @@ if (args.Contains("--default-output-follow-only", StringComparer.Ordinal))
     DefaultOutputFollowTests.Run();
     return 0;
 }
+if (args.Contains("--ffmpeg-component-security-only", StringComparer.Ordinal))
+{
+    TestFfmpegComponentSecurity();
+    return 0;
+}
 if (args.Contains("--mp3-peaks-only", StringComparer.Ordinal))
 {
     Mp3PeakPlaybackTests.Run();
@@ -2780,19 +2785,24 @@ static void TestEmbeddedMediaChapters()
 
 static void TestFfmpegComponentSecurity()
 {
+    var oldName = "ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip";
+    var newName = "ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip";
     var expected = new string('a', 64);
-    var checksums = $"{new string('b', 64)}  other.zip\n{expected} *{FfmpegComponentManager.AssetName}\n";
-    Assert(
-        FfmpegComponentManager.ParseChecksum(checksums, FfmpegComponentManager.AssetName) == expected,
-        "Aktualizator FFmpeg nie wybiera sumy przypisanej do dokładnej nazwy pakietu.");
-    Assert(
-        FfmpegComponentManager.ParseChecksum(
-            $"1234  {FfmpegComponentManager.AssetName}",
-            FfmpegComponentManager.AssetName) is null,
-        "Aktualizator przyjmuje nieprawidłową sumę SHA-256.");
-    Assert(
-        FfmpegComponentManager.ArchiveUri.Scheme == Uri.UriSchemeHttps
-        && FfmpegComponentManager.ArchiveUri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase),
+    var checksums = $"{new string('b', 64)} *{oldName}\n{expected} *{newName}\n"
+        + $"{new string('c', 64)} *ffmpeg-n9.2-latest-win64-gpl-shared-9.2.zip\n"
+        + $"{new string('d', 64)} *ffmpeg-n9.3-latest-winarm64-lgpl-shared-9.3.zip\n";
+    var selected = FfmpegComponentManager.SelectNewestStableAsset(checksums);
+    Assert(selected?.Name == newName && selected.Sha256 == expected,
+        "Aktualizator FFmpeg nie wybiera najnowszego wariantu win64 LGPL shared i jego sumy.");
+    Assert(FfmpegComponentManager.SelectNewestStableAsset($"1234  {newName}") is null,
+        "Aktualizator FFmpeg przyjmuje nieprawidłową sumę SHA-256.");
+    Assert(FfmpegComponentManager.SelectNewestStableAsset(
+        $"{expected} *ffmpeg-n9.1-latest-win64-lgpl-shared-9.2.zip") is null,
+        "Aktualizator FFmpeg przyjmuje niespójną nazwę wersji.");
+    var archiveUri = FfmpegComponentManager.ArchiveUriFor(selected!.Name);
+    Assert(archiveUri.Scheme == Uri.UriSchemeHttps
+        && archiveUri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+        && archiveUri.AbsolutePath.EndsWith(newName, StringComparison.Ordinal),
         "Pakiet FFmpeg nie pochodzi z przypiętego źródła HTTPS GitHub BtbN.");
 
     var root = Path.Combine(Path.GetTempPath(), $"amc-ffmpeg-security-{Guid.NewGuid():N}");

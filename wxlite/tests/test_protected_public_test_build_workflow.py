@@ -6,12 +6,12 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW_PATH = ROOT / ".github" / "workflows" / "amc-youtube-test-release.yml"
+WORKFLOW_PATH = ROOT / ".github" / "workflows" / "amc-update-reliability-release.yml"
 GUARD_PATH = ROOT / "wxlite" / "tools" / "Enable-AMCDiagnosticProtection.ps1"
 PROPS_PATH = ROOT / "Directory.Build.props"
-AUTHORIZED_BRANCH = "codex/amc-youtube-comments-release-20261201-r2"
-AUTHORIZED_VERSION = "0.1.0-alpha.546"
-CURRENT_VERSION = "0.1.0-alpha.546"
+AUTHORIZED_BRANCH = "codex/amc-update-reliability-alpha547-20261201"
+AUTHORIZED_VERSION = "0.1.0-alpha.547"
+CURRENT_VERSION = "0.1.0-alpha.547"
 
 
 def _workflow() -> str:
@@ -23,7 +23,7 @@ def _one_shot_contract(workflow: str, guard: str, props: str) -> dict[str, list[
     """Wyodrębnia ścisłe identyfikatory trzech bramek i obu źródeł wersji."""
     trigger = workflow.split("\npermissions:", 1)[0]
     return {
-        "workflow_trigger": re.findall(r"(?m)^      - (codex/amc-youtube-comments-release-[^\r\n]+)$", trigger),
+        "workflow_trigger": re.findall(r"(?m)^      - (codex/amc-update-reliability-alpha547-[^\r\n]+)$", trigger),
         "workflow_job": re.findall(r"github\.ref == 'refs/heads/([^']+)'", workflow),
         "powershell_guard": re.findall(r"\$env:GITHUB_REF -cne 'refs/heads/([^']+)'", guard),
         "props_version": re.findall(r"<Version>([^<]+)</Version>", props),
@@ -40,7 +40,7 @@ def _assert_authorized_one_shot_contract(workflow: str, guard: str, props: str) 
     assert contract["workflow_version"] == [AUTHORIZED_VERSION]
 
 
-def test_historical_one_shot_workflow_and_current_version_remain_explicit() -> None:
+def test_one_shot_workflow_and_current_version_remain_explicit() -> None:
     guard = GUARD_PATH.read_text(encoding="utf-8-sig")
     props = PROPS_PATH.read_text(encoding="utf-8")
     _assert_authorized_one_shot_contract(_workflow(), guard, props)
@@ -108,7 +108,7 @@ def test_workflow_builds_public_then_test_from_one_source_revision() -> None:
     for required in (
         "sourceSha = (git rev-parse HEAD).Trim()",
         "sourceVersion",
-        "0.1.0-alpha.546",
+        "0.1.0-alpha.547",
         public_bundle,
         test_bundle,
         public_installer,
