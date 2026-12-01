@@ -190,6 +190,10 @@ public sealed class ConfigurationStore
         NormalizeSonos(state);
         NormalizeTidal(state);
         ValidateState(state);
+        // Existing SQLite stores can survive while the settings JSON is missing.
+        // Persist the settings JSON; the loaded SQLite records remain authoritative.
+        if (!File.Exists(statePath))
+            WriteStateAtomically(CreateSettingsOnlyState(state));
         return state;
     }
 

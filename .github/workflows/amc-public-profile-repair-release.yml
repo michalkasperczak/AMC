@@ -1,11 +1,11 @@
-name: AMC — chroniona budowa poprawki aktualizacji Test i Public
+name: AMC — chroniona budowa naprawy profilu Public i Test
 
 on:
   push:
     branches:
-      - codex/amc-update-reliability-alpha547-20261201
+      - codex/amc-public-profile-repair-alpha548-20261201
     paths:
-      - .github/workflows/amc-update-reliability-release.yml
+      - .github/workflows/amc-public-profile-repair-release.yml
       - wxlite/tools/Build-AMCBundle.ps1
       - wxlite/tools/Build-AMCInstaller.ps1
       - wxlite/tools/Enable-AMCDiagnosticProtection.ps1
@@ -25,7 +25,7 @@ jobs:
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-update-reliability-alpha547-20261201'
+      github.ref == 'refs/heads/codex/amc-public-profile-repair-alpha548-20261201'
     runs-on: windows-2025
     timeout-minutes: 150
 
@@ -45,7 +45,7 @@ jobs:
           $jobStarted = [DateTime]::UtcNow
           [xml]$props = Get-Content -LiteralPath '.\Directory.Build.props' -Raw
           $sourceVersion = [string]$props.Project.PropertyGroup.Version
-          if ($sourceVersion -ne '0.1.0-alpha.547') { throw "Nieoczekiwana wersja źródeł: $sourceVersion" }
+          if ($sourceVersion -ne '0.1.0-alpha.548') { throw "Nieoczekiwana wersja źródeł: $sourceVersion" }
           $source = [ordered]@{
             capturedUtc = $jobStarted.ToString('o')
             sourceSha = (git rev-parse HEAD).Trim()
@@ -114,8 +114,8 @@ jobs:
           $stage='closed-inputs'; $reportPath=Join-Path $env:AMC_PROTECTED_EVIDENCE "$stage.json"; $report=[ordered]@{stage=$stage; startedUtc=[DateTime]::UtcNow.ToString('o'); finishedUtc=$null; exitCode=1; priorInstaller=$null; innoextract=$null; runtime=$null; error=$null}
           try {
             $prior=Join-Path $env:RUNNER_TEMP 'amc-prior'; New-Item -ItemType Directory -Path $prior -Force | Out-Null
-            $installer=Join-Path $prior 'AMC-Test-2026-11-30-2335.exe'; Invoke-WebRequest -Uri 'https://github.com/michalkasperczak/AMC/releases/download/test-2026.11.30.2335/AMC-Test-2026-11-30-2335.exe' -OutFile $installer -ErrorAction Stop
-            $installerHash=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant(); if ($installerHash -cne '6e5cb70ec340c2a68eebcb6ca3e7b2ed745670bf056eb055a6823ce7b6969e09' -or (Get-Item -LiteralPath $installer).Length -ne 214672343) { throw 'Nieprawidłowy hash lub rozmiar hash-verified AMC Test input.' }
+            $installer=Join-Path $prior 'AMC-Test-2026-12-01-1323.exe'; Invoke-WebRequest -Uri 'https://github.com/michalkasperczak/AMC/releases/download/test-2026.12.01.1323/AMC-Test-2026-12-01-1323.exe' -OutFile $installer -ErrorAction Stop
+            $installerHash=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant(); if ($installerHash -cne 'a5453309cbc61bd6780fac00cb86cb9fa41ed4780f8d71f899f2f380901f56df' -or (Get-Item -LiteralPath $installer).Length -ne 214692661) { throw 'Nieprawidłowy hash lub rozmiar hash-verified AMC Test input.' }
             Invoke-DefenderGate -Target $installer -Stage 'prior-installer-before-extraction'
             $archive=Join-Path $prior 'innoextract670.zip'; Invoke-WebRequest -Uri 'https://github.com/UserUnknownFactor/innoextract_win/releases/download/670/innoextract670.zip' -OutFile $archive -ErrorAction Stop
             $archiveHash=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant(); if ($archiveHash -cne '79b69b9b1fcd98f42ccd4b245efdf6a03bcfb674ba6af482f5a46891c9ed4d14' -or (Get-Item -LiteralPath $archive).Length -ne 928736) { throw 'Nieprawidłowy hash lub rozmiar innoextract input.' }
@@ -127,7 +127,7 @@ jobs:
             if (-not (Test-Path -LiteralPath (Join-Path $runtime 'python.exe') -PathType Leaf) -or -not (Test-Path -LiteralPath $sitePackages -PathType Container) -or -not (Test-Path -LiteralPath $quickAddon -PathType Leaf)) { throw 'Rozpakowany instalator nie ma kanonicznej struktury runtime/site-packages/dodatku QAS.' }
             if ((Get-FileHash -LiteralPath $quickAddon -Algorithm SHA256).Hash.ToLowerInvariant() -cne '16dc660e6b3fece58af8ccb84ccc43824bcb7744e1f18a37ffa629685349a61f') { throw 'Quick App Switcher nie ma oczekiwanego hasha.' }
             Invoke-DefenderGate -Target $runtime -Stage 'extracted-runtime-before-use'
-            $report.priorInstaller=[ordered]@{release='test-2026.11.30.2335'; name=(Split-Path -Leaf $installer); bytes=(Get-Item $installer).Length; sha256=$installerHash}; $report.innoextract=[ordered]@{release='670'; bytes=(Get-Item $archive).Length; sha256=$archiveHash}; $report.runtime=$runtime; $report.exitCode=0
+            $report.priorInstaller=[ordered]@{release='test-2026.12.01.1323'; name=(Split-Path -Leaf $installer); bytes=(Get-Item $installer).Length; sha256=$installerHash}; $report.innoextract=[ordered]@{release='670'; bytes=(Get-Item $archive).Length; sha256=$archiveHash}; $report.runtime=$runtime; $report.exitCode=0
             "AMC_RUNTIME=$runtime" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8; "AMC_SITE_PACKAGES=$sitePackages" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8; "AMC_QAS_ADDON=$quickAddon" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           } catch { $report.error=$_.Exception.Message; throw } finally { $report.finishedUtc=[DateTime]::UtcNow.ToString('o'); $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding utf8 }
 

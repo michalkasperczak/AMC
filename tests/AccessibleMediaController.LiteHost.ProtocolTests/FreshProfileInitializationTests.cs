@@ -1,5 +1,6 @@
 using AccessibleMediaController.Core.Configuration;
 using AccessibleMediaController.LiteHost;
+using Microsoft.Data.Sqlite;
 
 namespace AccessibleMediaController.LiteHost.ProtocolTests;
 
@@ -39,12 +40,45 @@ internal static class FreshProfileInitializationTests
                 "ponowny start nie przepisuje library.db");
             Assert.True(podcastsBefore.SequenceEqual(File.ReadAllBytes(podcasts)),
                 "ponowny start nie przepisuje podcasts.db");
+
+            AddPreservationMarker(library);
+            AddPreservationMarker(podcasts);
+            File.Delete(state);
+            LiteFreshProfileInitializer.EnsureInitialized(library, podcasts, state);
+            Assert.True(File.Exists(state),
+                "brakujacy state.json jest odtwarzany przy zachowanych bazach");
+            Assert.True(HasPreservationMarker(library),
+                "odtworzenie state.json zachowuje dane library.db");
+            Assert.True(HasPreservationMarker(podcasts),
+                "odtworzenie state.json zachowuje dane podcasts.db");
+            var recovered = new ConfigurationStore(state, library, podcasts).LoadOrCreate();
+            Assert.True(recovered.SchemaVersion == ConfigurationStore.CurrentSchemaVersion,
+                "odtworzony plik ustawien ma aktualny schemat");
         }
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
 
-        Console.WriteLine("OK: swiezy profil hosta jest kompletny i idempotentny");
+        Console.WriteLine("OK: swiezy profil hosta oraz brakujacy state.json z zachowanymi bazami");
+    }
+
+    private static void AddPreservationMarker(string database)
+    {
+        using var connection = new SqliteConnection($"Data Source={database};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE preservation_probe (value TEXT NOT NULL); "
+            + "INSERT INTO preservation_probe (value) VALUES ('kept');";
+        command.ExecuteNonQuery();
+    }
+
+    private static bool HasPreservationMarker(string database)
+    {
+        using var connection = new SqliteConnection($"Data Source={database};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM preservation_probe LIMIT 1";
+        return string.Equals(command.ExecuteScalar() as string, "kept", StringComparison.Ordinal);
     }
 }
