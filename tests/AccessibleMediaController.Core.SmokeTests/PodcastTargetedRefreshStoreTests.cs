@@ -43,6 +43,7 @@ internal static class PodcastTargetedRefreshStoreTests
             var settings = new PodcastSettings
             {
                 CurrentItemId = "target-current",
+                DownloadsFolder = Path.Combine(directory, "global-downloads"),
                 Volume = 61,
                 PlaybackRate = 1.25,
                 Subscriptions =
@@ -55,6 +56,7 @@ internal static class PodcastTargetedRefreshStoreTests
                         FeedUrl = "https://example.invalid/target.xml",
                         SourceKind = PodcastSourceKind.Rss,
                         IsInLibrary = true,
+                        DownloadsFolder = Path.Combine(directory, "target-downloads"),
                         RefreshIntervalMinutes = 60
                     },
                     new PodcastSubscriptionSettings
@@ -83,6 +85,12 @@ internal static class PodcastTargetedRefreshStoreTests
             };
             var database = new PodcastLibraryDatabase(path);
             database.Initialize(settings);
+            var defaultFolderTarget = database.GetDownloadTargets(["off-target-episode"]);
+            Assert(defaultFolderTarget.Count == 1
+                   && defaultFolderTarget[0].ConfiguredDownloadsFolder
+                   == Path.Combine(directory, "global-downloads")
+                   && defaultFolderTarget[0].SourceTitle == "Nie wolno deserializować",
+                "Odcinek bez folderu źródła nie użył globalnego folderu pobrań.");
 
             var positionStore = new PodcastLibraryMutationStore(path);
             var originalResume = positionStore.GetPlaybackOptions(
@@ -121,6 +129,15 @@ internal static class PodcastTargetedRefreshStoreTests
             }
 
             var store = new PodcastLibraryMutationStore(path);
+            var downloads = store.GetDownloadTargets(
+                ["target-retained", "missing-episode", "target-current", "target-retained"]);
+            Assert(downloads.Count == 2
+                   && downloads[0].EpisodeId == "target-retained"
+                   && downloads[1].EpisodeId == "target-current"
+                   && downloads.All(item =>
+                       item.ConfiguredDownloadsFolder == Path.Combine(directory, "target-downloads")
+                       && item.SourceTitle == "Własna nazwa"),
+                "Pobieranie nie zachowało kolejności, deduplikacji lub folderu źródła.");
             var refresh = store.ApplyRefresh(
                 "target",
                 new PodcastFeedDocument(

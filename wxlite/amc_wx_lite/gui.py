@@ -83,6 +83,7 @@ from .audio_output import (
     audio_output_selection_message,
     choices_from_payload,
     effective_output_device_id,
+    manager_output_label,
     read_output_overrides,
     read_profile_outputs,
 )
@@ -448,6 +449,7 @@ from .search_sources import (
 
 from .speaker_content import (
     SPEAKER_SESSIONS,
+    SEARCHABLE_LOADED_SESSIONS,
     speaker_information_failure,
     speaker_information_plan,
     speaker_information_reply,
@@ -7497,6 +7499,7 @@ class SessionSelectionDialog(wx.Dialog):
         order: object = None,
         readiness: dict[SessionId, str] | None = None,
         *,
+        device_labels: dict[SessionId, str] | None = None,
         toggle_session: Callable[[SessionId], tuple[object, str]] | None = None,
         move_session: Callable[[SessionId, int], tuple[object, str]] | None = None,
         settings_session: Callable[[SessionId, wx.Window], None] | None = None,
@@ -7507,6 +7510,7 @@ class SessionSelectionDialog(wx.Dialog):
         self.SetName("Menedżer sesji")
         self._order = session_order.normalize(order)
         self._readiness = dict(readiness or {})
+        self._device_labels = dict(device_labels or {})
         self._toggle_session = toggle_session
         self._move_session = move_session
         self._settings_session = settings_session
@@ -7587,7 +7591,9 @@ class SessionSelectionDialog(wx.Dialog):
             wx.CallAfter(self.session_list.SetFocus)
 
     def _refresh_rows(self, preferred: SessionId | None) -> None:
-        entries = session_order.manager_labels(self._order, self._readiness)
+        entries = session_order.manager_labels(
+            self._order, self._readiness, device_labels=self._device_labels,
+        )
         self.sessions = tuple(session for session, _label in entries)
         self.session_list.Set([label for _session, label in entries])
         if not self.sessions:
@@ -13694,7 +13700,7 @@ class LiteFrame(wx.Frame):
         session_before = self.navigator.active
         current_scope_label = (
             speaker_search_scope_label(session_before)
-            if session_before in SPEAKER_SESSIONS
+            if session_before in SEARCHABLE_LOADED_SESSIONS
             else SESSION_LABELS[session_before]
         )
 
@@ -14225,7 +14231,8 @@ class LiteFrame(wx.Frame):
                 self.navigator.sessions[session_id].library_view,
             )
             for session_id in sessions
-            if session_id in SPEAKER_SESSIONS
+            if session_id in SEARCHABLE_LOADED_SESSIONS
+            and session_id in self.navigator.sessions
         }
         spotify_snapshot: tuple[Row, ...] = ()
         spotify_history_snapshot: list[dict] = []
@@ -14250,7 +14257,9 @@ class LiteFrame(wx.Frame):
             apple_music_source_view = apple_state.library_view
         cached = (
             dialog.catalog
-            if getattr(dialog, "catalog_sessions", None) == sessions
+            if (getattr(dialog, "catalog_sessions", None) == sessions
+                and (SessionId.PODCASTS not in sessions
+                     or getattr(dialog, "catalog_query", None) == query))
             else None
         )
 
@@ -14263,7 +14272,9 @@ class LiteFrame(wx.Frame):
             if cached is not None:
                 collected = cached
             else:
-                base = self.search_sources.collect(sessions)
+                collect_query = getattr(self.search_sources, "collect_query", None)
+                base = (collect_query(sessions, query) if callable(collect_query)
+                        else self.search_sources.collect(sessions))
                 loaded_speaker_entries = tuple(
                     entry
                     for session_id, (rows, source_view) in speaker_snapshots.items()
@@ -14275,7 +14286,8 @@ class LiteFrame(wx.Frame):
                 )
                 known_spotify_entries = (
                     spotify_cached_entries(
-                        spotify_snapshot, spotify_history_snapshot
+                        spotify_snapshot, spotify_history_snapshot,
+                        getattr(getattr(self, "layout", None), "state_json", None),
                     )
                     if SessionId.SPOTIFY in sessions else ()
                 )
@@ -14522,6 +14534,7 @@ class LiteFrame(wx.Frame):
                 # read failure; the next Enter will collect again.
                 dialog.catalog = result[0] if not result[0].warnings else None
                 dialog.catalog_sessions = sessions
+                dialog.catalog_query = query
                 dialog.show_results(result[1], result[2])
 
         def failed(_error: Exception) -> None:
@@ -15556,7 +15569,7 @@ class LiteFrame(wx.Frame):
             active.SetFocus()
             active.sync_cursor()
             return
-        if entry.session_id in SPEAKER_SESSIONS:
+        if entry.session_id in SEARCHABLE_LOADED_SESSIONS:
             state = self.navigator.sessions[entry.session_id]
             if state.library_view is not entry.source_view:
                 self.announcer.say(
@@ -16341,15 +16354,12 @@ class LiteFrame(wx.Frame):
                         target, archive_row, replay_supported=True,
                     )
                 self._playing_session = target
-                self._playing_sessions.discard(SessionId.FILES)
-                self._playing_sessions.discard(SessionId.PODCASTS)
-                self._playing_sessions.discard(SessionId.RADIOARCHIWISTA)
                 self._playing_sessions.add(target)
-                self._podcast_checkpoint_active = target is SessionId.PODCASTS
-                if self._podcast_checkpoint_active:
+                if target is SessionId.PODCASTS:
+                    self._podcast_checkpoint_active = True
                     self._podcast_checkpoint_due = 0.0
-                self._local_checkpoint_active = target is SessionId.FILES
-                if self._local_checkpoint_active:
+                if target is SessionId.FILES:
+                    self._local_checkpoint_active = True
                     self._local_checkpoint_due = 0.0
                 self._pending_playback_session = None
             elif data.get("engine") == "radio":
@@ -16419,7 +16429,8 @@ class LiteFrame(wx.Frame):
                 else:
                     self._last_playback_history_error = None
         elif name == "playback.ended":
-            if self._youtube_active_item_id and data.get("engine") == "files":
+            if (self._youtube_active_item_id and data.get("engine") == "files"
+                    and data.get("sessionId") == "podcasts"):
                 return
             # Przy ZYWEJ kolejce koniec utworu nie jest koncem sluchania: host
             # zaraz przysle ``queue.advanced``. Mowienie "Koniec utworu" przed
@@ -16476,19 +16487,13 @@ class LiteFrame(wx.Frame):
                     return
             if not data.get("queueContinues"):
                 self.announcer.say("Koniec utworu")
-            ended_podcast = SessionId.PODCASTS in playing_sessions
-            if data.get("engine") == "files" and not data.get("queueContinues"):
-                playing_sessions.discard(SessionId.FILES)
-                playing_sessions.discard(SessionId.PODCASTS)
-                playing_sessions.discard(SessionId.RADIOARCHIWISTA)
+            if not data.get("queueContinues") and ended_session is not None:
+                playing_sessions.discard(ended_session)
                 self._playing_sessions = playing_sessions
-            if data.get("engine") == "spotify":
-                playing_sessions.discard(SessionId.SPOTIFY)
-                self._playing_sessions = playing_sessions
-            if ended_podcast:
-                self._podcast_checkpoint_active = False
-            if data.get("engine") == "files" and not data.get("queueContinues"):
-                self._local_checkpoint_active = False
+                if ended_session is SessionId.PODCASTS:
+                    self._podcast_checkpoint_active = False
+                if ended_session is SessionId.FILES:
+                    self._local_checkpoint_active = False
         elif name == "queue.advanced":
             # NATURALNE przejscie policzone przez sesje Core po stronie hosta.
             # GUI tylko odwzorowuje to, co host NAPRAWDE zaczal grac.
@@ -16499,7 +16504,8 @@ class LiteFrame(wx.Frame):
                 intents = [intent for intent in intents if not isinstance(intent, Announce)]
             self._run(intents)
         elif name == "playback.failed":
-            if self._youtube_active_item_id and data.get("engine") == "files":
+            if (self._youtube_active_item_id and data.get("engine") == "files"
+                    and data.get("sessionId") == "podcasts"):
                 return
             if data.get("engine") == "spotify":
                 pending = self._pending_spotify_playback
@@ -16536,6 +16542,11 @@ class LiteFrame(wx.Frame):
             )
             if failed_session is None and data.get("engine") == "radio":
                 failed_session = SessionId.RADIO
+            if failed_session is None and data.get("engine") == "files":
+                try:
+                    failed_session = SessionId(str(data.get("sessionId")))
+                except ValueError:
+                    pass
             if failed_session is None and data.get("engine") == "files":
                 failed_session = next(
                     (
@@ -16654,10 +16665,12 @@ class LiteFrame(wx.Frame):
         if name == "queue.advanced" or (
             name in ("playback.started", "playback.ended")
             and data.get("engine") == "files"
+            and data.get("sessionId") in (None, "files")
         ):
             self._refresh_live_queue()
         if name == "queue.advanced" or (
             name == "playback.ended" and data.get("engine") == "files"
+            and data.get("sessionId") in (None, "files")
         ):
             # Także ostatni utwór zapisuje pustkę, ale nie emituje queue.advanced.
             # Kolejka WLASNIE sie zmienila, czyli host wlasnie probowal ja
@@ -26052,36 +26065,100 @@ class LiteFrame(wx.Frame):
         )
 
     def _show_session_list(self, *, focus_inactive: bool = False) -> None:
-        """Ctrl+Shift+S i dodatek NVDA: jeden Menedżer sesji."""
-        with SessionSelectionDialog(
-            self,
-            self.navigator.active,
-            self.options.session_order,
-            self._session_readiness(),
-            toggle_session=self._toggle_session_enabled,
-            move_session=self._move_managed_session,
-            settings_session=lambda session, parent: self._show_session_options(
-                session_id=session, parent=parent
-            ),
-            announce=self.announcer.say,
-            focus_inactive=focus_inactive,
-        ) as dialog:
-            result = dialog.ShowModal()
-            selected = dialog.selected_session
-            configure = dialog.configure_session
-            if result not in (wx.ID_OK, wx.ID_APPLY):
-                self._restore_focus_after_dialog()
+        """Ctrl+Shift+S: show saved output names with session and shortcut."""
+        if getattr(self, "_session_manager_pending", False):
+            self.announcer.say("Trwa odczyt urządzeń dla Menedżera sesji")
+            return
+        self._session_manager_pending = True
+        client = self.client
+
+        def show_with_outputs(payload: object) -> None:
+            self._session_manager_pending = False
+            if not self._window_alive():
                 return
-        if result == wx.ID_APPLY and configure is not None:
-            self._restore_focus_after_dialog()
-            wx.CallAfter(self._configure_session, configure)
-        elif selected is not None:
-            self._transient_preview_return = None
-            self._switch_session(selected)
-            # Gdy użytkownik zatwierdzi już aktywną sesję, _sync_views nie
-            # zmienia widoku i celowo nie ustawia fokusu ponownie. Po zamknięciu
-            # dialogu lista albo odtwarzacz nadal muszą jednak odzyskać fokus.
-            wx.CallAfter(self._restore_focus_after_dialog)
+            choices = choices_from_payload(payload)
+            devices = {
+                session: manager_output_label(
+                    session,
+                    self.state.audio_output_device_ids_by_session,
+                    self._profile_audio_outputs,
+                    choices,
+                    native_tidal=bool(getattr(self, "_tidal_native_adapter", None)),
+                )
+                for session in session_order.available_sessions()
+            }
+            devices[SessionId.APPLE_MUSIC] = "aplikacja Apple Music"
+
+            def selected_network_name(
+                session: SessionId, selected_id: str | None,
+                selected_fallback: str, empty_fallback: str,
+            ) -> str:
+                if not selected_id:
+                    return empty_fallback
+                state = self.navigator.sessions[session]
+                for row in (*state.model.rows, *state.playback_source_rows):
+                    if (row.service_id == selected_id and row.title.strip()):
+                        return row.title.strip()
+                return selected_fallback
+
+            devices[SessionId.WIIM] = selected_network_name(
+                SessionId.WIIM, self._wiim_active_device_id,
+                "wybrane urządzenie WiiM", "urządzenie WiiM niewybrane",
+            )
+            devices[SessionId.SONOS] = selected_network_name(
+                SessionId.SONOS, self._sonos_active_group_id,
+                "wybrana grupa Sonos", "grupa Sonos niewybrana",
+            )
+            devices[SessionId.FRONTIER_SMART] = selected_network_name(
+                SessionId.FRONTIER_SMART, self._frontier_smart_active_device_id,
+                "wybrane urządzenie Frontier Smart",
+                "urządzenie Frontier Smart niewybrane",
+            )
+            selected_heos = getattr(getattr(self, "_heos_state", None), "selected_target", None)
+            devices[SessionId.HEOS] = (
+                selected_heos.title if selected_heos is not None
+                else "urządzenie HEOS niewybrane"
+            )
+            with SessionSelectionDialog(
+                self,
+                self.navigator.active,
+                self.options.session_order,
+                self._session_readiness(),
+                device_labels=devices,
+                toggle_session=self._toggle_session_enabled,
+                move_session=self._move_managed_session,
+                settings_session=lambda session, parent: self._show_session_options(
+                    session_id=session, parent=parent
+                ),
+                announce=self.announcer.say,
+                focus_inactive=focus_inactive,
+            ) as dialog:
+                result = dialog.ShowModal()
+                selected = dialog.selected_session
+                configure = dialog.configure_session
+                if result not in (wx.ID_OK, wx.ID_APPLY):
+                    self._restore_focus_after_dialog()
+                    return
+            if result == wx.ID_APPLY and configure is not None:
+                self._restore_focus_after_dialog()
+                wx.CallAfter(self._configure_session, configure)
+            elif selected is not None:
+                self._transient_preview_return = None
+                self._switch_session(selected)
+                # Gdy użytkownik zatwierdzi już aktywną sesję, _sync_views nie
+                # zmienia widoku i celowo nie ustawia fokusu ponownie. Po zamknięciu
+                # dialogu lista albo odtwarzacz nadal muszą jednak odzyskać fokus.
+                wx.CallAfter(self._restore_focus_after_dialog)
+
+        if client is None:
+            show_with_outputs({})
+            return
+        self.runner.submit(
+            "session-manager-outputs",
+            lambda: client.audio_outputs(None, SessionId.FILES.value),
+            show_with_outputs,
+            lambda _error: show_with_outputs({}),
+        )
 
     def _show_command_palette(self) -> None:
         # Paleta korzysta z dokładnie tych samych bramek co menu. Dzięki temu
@@ -33610,6 +33687,7 @@ class LiteFrame(wx.Frame):
                 client, self.state, self._remember_local_playback_positions
             )
             client.configure_audio(
+                sessionId=SessionId.FILES.value,
                 **session_options.resolve_audio_payload(
                     self.options,
                     session_options.effective_overrides(
@@ -33629,8 +33707,6 @@ class LiteFrame(wx.Frame):
 
         def done(_payload: dict) -> None:
             self._playing_session = SessionId.FILES
-            self._playing_sessions.discard(SessionId.PODCASTS)
-            self._playing_sessions.discard(SessionId.RADIOARCHIWISTA)
             self._playing_sessions.add(SessionId.FILES)
             self._refresh_status()
 
@@ -33699,6 +33775,7 @@ class LiteFrame(wx.Frame):
             # każdym startem ustawiamy bazę WŁAŚCIWEJ sesji; host nakłada na
             # nią jeszcze nadpisania podcastu i odcinka z podcasts.db.
             client.configure_audio(
+                sessionId=session_id.value,
                 **session_options.resolve_audio_payload(
                     self.options,
                     session_options.effective_overrides(
@@ -33719,9 +33796,6 @@ class LiteFrame(wx.Frame):
 
         def done(_payload: dict) -> None:
             self._playing_session = session_id
-            self._playing_sessions.discard(SessionId.FILES)
-            self._playing_sessions.discard(SessionId.PODCASTS)
-            self._playing_sessions.discard(SessionId.RADIOARCHIWISTA)
             self._playing_sessions.add(session_id)
             self._refresh_status()
 
@@ -39644,7 +39718,7 @@ class LiteFrame(wx.Frame):
         client = self.client
         if (
             client is None
-            or self._youtube_active_item_id is not None
+            or getattr(self, "_youtube_active_item_id", None) is not None
             or not self._podcast_checkpoint_active
             or self._podcast_checkpoint_pending
             or time.monotonic() < self._podcast_checkpoint_due

@@ -9,8 +9,26 @@ namespace AccessibleMediaController.LiteHost.HandlerTests;
 
 internal static class Program
 {
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Contains("--direct-media-isolation", StringComparer.Ordinal))
+        {
+            DirectMediaIsolationTests.Run();
+            return 0;
+        }
+        if (args.Contains("--tidal-playback-isolation", StringComparer.Ordinal))
+        {
+            try
+            {
+                TidalPlaybackIsolationTests.Run();
+                return 0;
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine(exception);
+                return 1;
+            }
+        }
         var root = Path.Combine(Path.GetTempPath(), "amc-lite-handler-" + Guid.NewGuid().ToString("N"));
         try
         {

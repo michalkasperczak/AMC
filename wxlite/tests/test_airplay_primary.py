@@ -207,9 +207,9 @@ def test_new_shared_decoder_owner_restores_local_before_play(route):
     router.select("files", "private-one")
     assert native.status["muted"] is True
     router.retire_displaced("media.play", {"sessionId": "podcasts"})
-    assert router.selected_device_id("files") is None
-    assert stream.selected == {}
-    assert native.status["muted"] is False
+    assert router.selected_device_id("files") == "private-one"
+    assert stream.selected
+    assert native.status["muted"] is True
 
 
 def test_stopped_tidal_restores_local_mute(tmp_path: Path):

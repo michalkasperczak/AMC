@@ -22,6 +22,9 @@ from .search_catalog import SearchEntry
 
 
 SPEAKER_SESSIONS = frozenset({SessionId.WIIM, SessionId.SONOS})
+SEARCHABLE_LOADED_SESSIONS = frozenset({
+    *SPEAKER_SESSIONS, SessionId.FRONTIER_SMART, SessionId.HEOS,
+})
 
 _KIND_LABELS = {
     "device": "urządzenie WiiM",
@@ -53,7 +56,11 @@ def speaker_search_scope_label(session_id: SessionId) -> str:
         return "WiiM — lokalnie w wczytanej liście"
     if session_id is SessionId.SONOS:
         return "Sonos — lokalnie w wczytanej liście"
-    raise ValueError("Zakres głośników wymaga sesji WiiM albo Sonos")
+    if session_id is SessionId.FRONTIER_SMART:
+        return "Frontier Smart — lokalnie w wczytanej liście"
+    if session_id is SessionId.HEOS:
+        return "HEOS — lokalnie w wczytanej liście"
+    raise ValueError("Zakres wymaga wczytanej listy urządzenia")
 
 
 def speaker_search_entries(
@@ -63,8 +70,8 @@ def speaker_search_entries(
 ) -> tuple[SearchEntry, ...]:
     """Zamień migawkę rzeczywiście wczytanej listy na wyniki tylko do odczytu."""
 
-    if session_id not in SPEAKER_SESSIONS:
-        raise ValueError("Wyniki głośników wymagają sesji WiiM albo Sonos")
+    if session_id not in SEARCHABLE_LOADED_SESSIONS:
+        raise ValueError("Wyniki wymagają sesji z wczytaną listą")
     return tuple(
         SearchEntry(
             session_id,

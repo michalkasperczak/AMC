@@ -292,6 +292,23 @@ def _read_optional_problem_report_endpoint(
     return endpoint
 
 
+def copy_distribution_notices(
+    target: Path,
+    source_repo: Path = REPO,
+) -> list[str]:
+    """Keep the package's legal notices in step with the source checkout."""
+
+    names = ("THIRD_PARTY_NOTICES.md", "LICENSE")
+    missing = [name for name in names if not (source_repo / name).is_file()]
+    if missing:
+        raise SystemExit("Pakiet AMC wymaga licencji i informacji o składnikach zewnętrznych: "
+                         + ", ".join(missing))
+    target.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        shutil.copy2(source_repo / name, target / name)
+    return list(names)
+
+
 def copy_python_code(
     target: Path,
     profile: ReleaseProfile | None = None,
@@ -1112,6 +1129,7 @@ def main() -> int:
         manifest.update(profile.manifest_fields())
         files = list(manifest.get("files") or [])
         files += copy_python_code(target, profile)
+        files += copy_distribution_notices(target)
         files += copy_launcher(target, args.launcher)
         files += copy_updater(target, args.updater)
         source_revision, source_dirty = git_source_identity()
@@ -1196,6 +1214,7 @@ def main() -> int:
     manifest: dict = initial_manifest(profile, source_revision, source_dirty)
 
     manifest["files"] += copy_python_code(target, profile)
+    manifest["files"] += copy_distribution_notices(target)
     manifest["files"] += copy_launcher(target, args.launcher)
     manifest["files"] += copy_updater(target, args.updater)
     host_files, host_hashes = copy_host(

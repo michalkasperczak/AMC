@@ -7,7 +7,7 @@ from . import i18n
 
 DIRECT_AUDIO_SESSIONS = ("files", "radio", "podcasts", "radioarchiwista")
 NETWORK_AUDIO_SESSIONS = (*DIRECT_AUDIO_SESSIONS, "tidal")
-SHARED_DECODER_SESSIONS = ("files", "podcasts", "radioarchiwista", "tidal")
+SHARED_DECODER_SESSIONS: tuple[str, ...] = ()
 PLAY_OPERATIONS = {"files.play": "files", "radio.play": "radio",
                    "media.play": "podcasts", "tidal.nativePlay": "tidal"}
 

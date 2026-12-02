@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from amc_wx_lite.list_model import Row
 from amc_wx_lite.navigation import LibraryView, SessionId
 from amc_wx_lite.search_catalog import (
@@ -214,6 +216,26 @@ def test_spotify_cached_search_includes_history_and_deduplicates_loaded_row() ->
     assert len(entries) == 1
     assert entries[0].kind_label == "utwór"
     assert entries[0].remote_kind == "spotifyCatalog"
+
+
+def test_spotify_global_search_includes_saved_profile_items(tmp_path) -> None:
+    state_path = tmp_path / "state.json"
+    state_path.write_text(json.dumps({
+        "spotify": {"cachedCollectionItems": [
+            {"id": "spotify:track:known", "externalId": "known",
+             "title": "Znany utwór", "kind": "Track"},
+            {"id": "private-album-id", "externalId": "private-service-id",
+             "title": "Nowy album", "kind": "Album", "artist": "Autorka"},
+            {"id": "ignored", "title": "Bez adresu", "kind": "Track"},
+        ]}
+    }), encoding="utf-8")
+    loaded = Row("spotify:track:known", "Znany utwór", "track",
+                 service_id="known", service_kind="track")
+    entries = spotify_cached_entries((loaded,), [], state_path)
+    assert [entry.row.title for entry in entries] == ["Znany utwór", "Nowy album"]
+    assert entries[1].kind_label == "album"
+    assert "private-album-id" not in entries[1].accessible_label
+    assert "private-service-id" not in entries[1].accessible_label
 
 
 def test_apple_music_search_uses_only_current_sanitized_page() -> None:

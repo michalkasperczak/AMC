@@ -1426,7 +1426,7 @@ HEOS_SUPPORTED_ACTIONS = frozenset({
     Action.VOLUME_UP_5, Action.VOLUME_DOWN_5, Action.VOLUME_UP_1,
     Action.VOLUME_DOWN_1, Action.VIEW_LIBRARY, Action.VIEW_FAVORITES,
     Action.VIEW_PLAYLISTS, Action.VIEW_SAVED_QUEUE, Action.ADD_TO_QUEUE,
-    Action.FOCUS_FILTER,
+    Action.FOCUS_FILTER, Action.SEARCH_CURRENT, Action.SEARCH_ALL,
     Action.VIEW_PRESETS, Action.ASSIGN_PRESET,
     *(Action[f"PRESET_{slot}"] for slot in range(1, 13)),
     Action.COPY_NAME, Action.HELP,
@@ -1491,6 +1491,7 @@ FRONTIER_SMART_SUPPORTED_ACTIONS = frozenset({
     Action.ITEM_PROPERTIES,
     Action.COPY_NAME,
     Action.FOCUS_FILTER,
+    Action.SEARCH_CURRENT, Action.SEARCH_ALL,
     Action.VIEW_HISTORY,
     Action.VIEW_ACTIVE_RECORDINGS,
     Action.VIEW_RECORDED_RADIO_FILES,
@@ -2837,7 +2838,8 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.SESSION_APPLE_MUSIC: "Apple Music",
         Action.SESSION_HEOS: "HEOS",
         Action.SESSION_LIST: (
-            "Menedżer sesji: Enter przełącza, Spacja włącza lub wyłącza, "
+            "Menedżer sesji pokazuje numer, skrót, stan i urządzenie. "
+            "Enter przełącza, Spacja włącza lub wyłącza, "
             "Alt+strzałka zmienia kolejność"
         ),
         Action.SESSION_ENABLE: "Włącz sesję w Menedżerze sesji",
@@ -3456,6 +3458,7 @@ def describe_action(
         heos_labels = {
             Action.SESSION_CONFIGURE_CURRENT: "Wyszukaj głośniki i grupy HEOS albo podaj lokalny adres IP",
             Action.VIEW_LIBRARY: "Otwórz Bibliotekę źródeł HEOS",
+            Action.SEARCH_CURRENT: "Szukaj w aktualnie wczytanej liście HEOS",
             Action.VIEW_FAVORITES: "Otwórz Ulubione udostępnione przez HEOS",
             Action.VIEW_PLAYLISTS: "Otwórz Playlisty udostępnione przez HEOS",
             Action.VIEW_SAVED_QUEUE: "Pokaż kolejkę wybranego głośnika HEOS",
@@ -3473,6 +3476,9 @@ def describe_action(
             return i18n.ui_text(heos_labels[action])
     if downloaded_files and action in DOWNLOAD_HISTORY_COPY_LABELS:
         return DOWNLOAD_HISTORY_COPY_LABELS[action]
+    if ((session_label or "").casefold() == "frontier smart"
+            and action is Action.SEARCH_CURRENT):
+        return i18n.ui_text("Szukaj w aktualnie wczytanej liście Frontier Smart")
     if (
         (session_label or "").casefold() == "podcasty i youtube"
         and action is Action.COPY_NAME

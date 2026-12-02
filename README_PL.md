@@ -1,5 +1,8 @@
 # Dostępny kontroler multimedialny — prototyp dla Windows
 
+## HEOS w Public — kandydat źródłowy z 2.12.2026
+
+Po potwierdzeniu przez Michała działania HEOS i presetów sesja HEOS została dopuszczona do profilu AMC Public. Apple Music pozostaje wyłącznie w AMC Test. Zmiana ma 106 zaliczonych testów Python i 52 testy launchera; powstała odizolowana paczka Public z pełną kontrolą integralności i cichym startem, lecz nie powstał instalator ani wydanie. Przed promocją Public pozostają odbiór NVDA na kandydacie oraz decyzja o licencji własnego kodu i kontrola licencji składników. [Audyt i szkic instrukcji](docs/zadania/PUBLIC-READY-20261202-audyt.md).
 ## AMC Test alpha.546 — komentarze YouTube (kandydat)
 
 W sesji Podcasty i YouTube `Alt+C` pokazuje do 100 publicznych komentarzy jednego filmu bez logowania. Polecenie jest w menu, palecie `Ctrl+Shift+K` i pomocy; `Escape` zamyka okno. Resolver YouTube ponawia raz pustą odpowiedź `yt-dlp`. Zmiany są w kandydacie źródłowym; budowa GitHub, publikacja i instalacja wymagają osobnego potwierdzenia wynikiem. [Zapis i szkic instrukcji](docs/zadania/RELEASE-ALPHA546-YOUTUBE-20261201.md).

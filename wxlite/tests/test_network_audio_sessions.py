@@ -110,8 +110,8 @@ def test_media_play_owner_is_explicit_and_does_not_default_archive_to_podcasts()
                                    "id": "new", "title": "Nowe nagranie"})
         assert events[-1][1]["sessionId"] == "radioarchiwista"
         assert not any(op == "media.play" for op, _ in calls)
-        assert router.call("media.play", {"sessionId": "podcasts", "source": "https://podcast.example/episode.mp3"}) is not UNHANDLED
-        assert router.routes["radioarchiwista"].stopped
+        assert router.call("media.play", {"sessionId": "podcasts", "source": "https://podcast.example/episode.mp3"}) is UNHANDLED
+        assert not router.routes["radioarchiwista"].stopped
     finally:
         router.close()
 
@@ -266,7 +266,7 @@ def test_archive_mirror_does_not_take_over_podcast_route(tmp_path):
         mirror.after_native("media.play", {"sessionId": "radioarchiwista", "source": "https://archive.example/new.mp3"}, {})
         assert len(connection.commands) > before
         mirror.after_native("media.play", {"sessionId": "podcasts", "source": "https://podcast.example/new.mp3"}, {})
-        assert "radioarchiwista" not in mirror.routes
+        assert "radioarchiwista" in mirror.routes
         assert not any(command[0] == "LOAD" and "podcast.example" in command[1] for command in connection.commands)
     finally: mirror.close()
     ffmpeg = tmp_path / "ffmpeg.exe"
@@ -280,7 +280,7 @@ def test_archive_mirror_does_not_take_over_podcast_route(tmp_path):
         airplay.after_native("media.play", {"sessionId": "radioarchiwista"}, {})
         assert starts == ["radioarchiwista", "radioarchiwista"]
         airplay.after_native("media.play", {"sessionId": "podcasts"}, {})
-        assert "radioarchiwista" not in airplay.routes
+        assert "radioarchiwista" in airplay.routes
         assert starts == ["radioarchiwista", "radioarchiwista"]
     finally: airplay.close()
 
@@ -537,14 +537,15 @@ def test_successful_native_handoff_from_another_cast_session_notifies_mirrors_on
     router, calls, _ = router_fixture("files")
     client = LiteHostClient("unused")
     client._cast = router
+    client._call_native = lambda op, args, timeout=20.0: {"ok": True}
     seen = []
     client._mirror = SimpleNamespace(after_native=lambda op, args, result: seen.append(op), close=lambda: None)
     try:
         router.select("files", "cast")
         result = client.call("media.play", {"sessionId": "radioarchiwista", "source": "https://archive.example/new.mp3"})
         assert seen == ["media.play"]
-        assert sum(op == "media.play" for op, _ in calls) == 1
-        assert router.routes["files"].stopped
+        assert sum(op == "media.play" for op, _ in calls) == 0
+        assert not router.routes["files"].stopped
     finally: client.close()
 
 

@@ -75,6 +75,10 @@ internal sealed class PodcastEpisodeDownloader : IDisposable
             {
                 var buffer = new byte[128 * 1024];
                 long total = 0;
+                // Progress can trigger UI and screen-reader work. Keep it live
+                // without dispatching a notification for every 128 KB chunk.
+                var nextProgressAt = TimeSpan.Zero;
+                var progressClock = System.Diagnostics.Stopwatch.StartNew();
                 while (true)
                 {
                     var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken)
@@ -86,7 +90,11 @@ internal sealed class PodcastEpisodeDownloader : IDisposable
                     if (total > MaximumResponseBytes)
                         throw new InvalidDataException("Odcinek jest zbyt duży, aby bezpiecznie go pobrać.");
                     await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                    progress?.Report(new PodcastDownloadProgress(total, declaredLength));
+                    if (progress is not null && progressClock.Elapsed >= nextProgressAt)
+                    {
+                        progress.Report(new PodcastDownloadProgress(total, declaredLength));
+                        nextProgressAt = progressClock.Elapsed + TimeSpan.FromMilliseconds(500);
+                    }
                 }
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(true);
@@ -99,6 +107,7 @@ internal sealed class PodcastEpisodeDownloader : IDisposable
 
             completedDownload = true;
             RadioRecordingStagingStore.Publish(stagingPath, fullDestinationPath, overwrite);
+            progress?.Report(new PodcastDownloadProgress(bytesWritten, bytesWritten));
             return new PodcastDownloadResult(fullDestinationPath, bytesWritten);
         }
         catch

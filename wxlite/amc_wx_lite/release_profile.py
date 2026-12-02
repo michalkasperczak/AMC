@@ -140,14 +140,13 @@ PUBLIC_PROFILE = ReleaseProfile(
     credential_namespace="AccessibleMediaController.Public",
     session_ids=tuple(
         session for session in TEST_PROFILE.session_ids
-        if session not in {"appleMusic", "heos"}
+        if session != "appleMusic"
     ),
     capabilities=tuple(
         capability for capability in TEST_PROFILE.capabilities
         if capability not in {
             "apple-music.experimental",
             "session.apple-music",
-            "session.heos",
             "recording.monitor",
             YOUTUBE_COMMENTS_CAPABILITY,
         }

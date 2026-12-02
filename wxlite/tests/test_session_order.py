@@ -72,7 +72,7 @@ def test_tenth_session_uses_ctrl_zero_without_dropping_apple_music() -> None:
     assert action_for_slot(10, enabled) is Action.SESSION_APPLE_MUSIC
     assert adjacent(SessionId.RADIOARCHIWISTA, 1, enabled) is SessionId.APPLE_MUSIC
     assert dict(manager_labels(enabled))[SessionId.APPLE_MUSIC].startswith(
-        "Ctrl+0, Apple Music, włączona"
+        "Sesja 10, Ctrl+0, Apple Music, włączona"
     )
 
 
@@ -94,7 +94,7 @@ def test_heos_is_opt_in_without_renumbering_existing_sessions() -> None:
     assert adjacent(SessionId.APPLE_MUSIC, 1, enabled) is SessionId.HEOS
     assert message == "Włączono sesję HEOS, Ctrl+-"
     assert dict(manager_labels(enabled))[SessionId.HEOS].startswith(
-        "Ctrl+-, HEOS, włączona"
+        "Sesja 11, Ctrl+-, HEOS, włączona"
     )
     assert selection_labels(enabled)[-1] == "Ctrl+-, HEOS"
     assert all("None" not in label for label in selection_labels(enabled))
@@ -104,7 +104,7 @@ def test_heos_is_opt_in_without_renumbering_existing_sessions() -> None:
     assert moved[10] is SessionId.APPLE_MUSIC
     assert move_message == "HEOS, Ctrl+0"
     assert dict(manager_labels(moved))[SessionId.APPLE_MUSIC].startswith(
-        "Ctrl+-, Apple Music, włączona"
+        "Sesja 11, Ctrl+-, Apple Music, włączona"
     )
 
 
@@ -165,7 +165,7 @@ def test_manager_labels_are_explicit_accessible_and_inactive_rows_have_no_slot()
             SessionId.SPOTIFY: "Wymaga zalogowania",
         },
     ))
-    assert rows[SessionId.FILES] == "Ctrl+1, Pliki lokalne, włączona, gotowa"
+    assert rows[SessionId.FILES] == "Sesja 1, Ctrl+1, Pliki lokalne, włączona, gotowa"
     assert rows[SessionId.SPOTIFY] == "Spotify, wyłączona, wymaga zalogowania"
     joined = " ".join(rows.values())
     assert "SessionId" not in joined
@@ -264,3 +264,17 @@ def test_session_manager_commands_share_the_view_menu_and_configuration_is_in_fi
     )
     assert configure.shortcut == "Ctrl+F5"
     assert configure.visible_sessions
+
+
+def test_manager_device_label_follows_session_after_reordering() -> None:
+    labels = {SessionId.TIDAL: "Denon USB", SessionId.PODCASTS: "Głośniki komputera"}
+    original = dict(manager_labels(
+        ["podcasts", "tidal"], device_labels=labels,
+    ))
+    reordered = dict(manager_labels(
+        ["tidal", "podcasts"], device_labels=labels,
+    ))
+    assert original[SessionId.TIDAL].startswith("Sesja 2, Ctrl+2, TIDAL")
+    assert reordered[SessionId.TIDAL].startswith("Sesja 1, Ctrl+1, TIDAL")
+    assert original[SessionId.TIDAL].endswith("urządzenie: Denon USB")
+    assert reordered[SessionId.PODCASTS].endswith("urządzenie: Głośniki komputera")

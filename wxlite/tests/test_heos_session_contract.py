@@ -1,6 +1,8 @@
 """HEOS commands agree across keys, menus, palette, help and dispatch."""
 
+import os
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from test_gui_logic import install_wx_stub
 
@@ -15,20 +17,48 @@ from amc_wx_lite.heos_source import HeosItem
 from amc_wx_lite.menu_model import menus_for_session
 from amc_wx_lite.navigation import SessionId
 from amc_wx_lite.release_profile import PUBLIC_PROFILE, TEST_PROFILE
+from amc_wx_lite.session_order import available_sessions
 from amc_wx_lite.shortcuts import Action, Chord, describe, resolve
 
 
-def test_heos_is_test_only_and_session_command_has_a_user_label():
+def test_heos_is_available_in_both_profiles_and_session_command_has_a_user_label():
     assert "heos" in TEST_PROFILE.session_ids
     assert "session.heos" in TEST_PROFILE.capabilities
-    assert "heos" not in PUBLIC_PROFILE.session_ids
-    assert "session.heos" not in PUBLIC_PROFILE.capabilities
+    assert "heos" in PUBLIC_PROFILE.session_ids
+    assert "session.heos" in PUBLIC_PROFILE.capabilities
     order = ["files", "radio", "heos"]
     menu = menus_for_session(SessionId.HEOS, order)
     actions = {item.action for section in menu for item in section.items}
     assert Action.SESSION_HEOS in actions
     palette = {entry.action: entry for entry in entries_for_session(SessionId.HEOS, order)}
     assert palette[Action.SESSION_HEOS].name == "Sesja: HEOS"
+
+
+def test_heos_public_command_surfaces_match_execution():
+    with patch.dict(os.environ, {"AMC_RELEASE_PROFILE": "public"}):
+        assert SessionId.HEOS in available_sessions()
+        order = ["files", "radio", "heos"]
+        menu_actions = {
+            item.action for menu in menus_for_session(SessionId.HEOS, order)
+            for item in menu.items
+        }
+        palette = {
+            entry.action: entry for entry in entries_for_session(SessionId.HEOS, order)
+        }
+        assert Action.SESSION_HEOS in menu_actions
+        assert palette[Action.SESSION_HEOS].name == "Sesja: HEOS"
+        assert Action.VIEW_LIBRARY in menu_actions
+        assert Action.VIEW_LIBRARY in palette
+        assert "Ctrl+L" in {key for key, _ in describe("HEOS", {Action.VIEW_LIBRARY})}
+        assert resolve(Chord("Ctrl+L"), player_view=False, radio_session=False,
+                       heos_session=True) is Action.VIEW_LIBRARY
+        seen = []
+        frame = SimpleNamespace(
+            navigator=SimpleNamespace(active=SessionId.HEOS), client=None,
+            _dispatch_heos=lambda action: seen.append(action),
+        )
+        LiteFrame._dispatch(frame, Action.VIEW_LIBRARY)
+        assert seen == [Action.VIEW_LIBRARY]
 
 
 def test_heos_shortcuts_match_visible_menu_palette_help_and_dispatch():

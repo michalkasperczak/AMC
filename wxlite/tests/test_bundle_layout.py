@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import pytest
 from datetime import datetime, timedelta, timezone
 
 path = Path(__file__).resolve().parents[1] / "tools" / "build_bundle.py"
@@ -81,6 +82,9 @@ def test_airplay_alac_module_is_in_both_release_profiles():
             relative = "app/amc_wx_lite/airplay_alac_compat.py"
             assert (target / relative).is_file()
             assert relative in copied
+            resolver = "app/amc_wx_lite/airplay_ffmpeg.py"
+            assert (target / resolver).is_file()
+            assert resolver in copied
 
 
 def test_python_package_replaces_stale_locale_resources():
@@ -129,6 +133,9 @@ def test_public_python_package_contains_frontier_sonos_and_omits_apple_music():
         profile = bundle.profile_from_id("public")
         assert (package / "frontier_smart_source.py").is_file()
         assert (package / "sonos_source.py").is_file()
+        assert (package / "heos_client.py").is_file()
+        assert (package / "heos_source.py").is_file()
+        assert (package / "heos_service.py").is_file()
         for name, capability in bundle.PROFILE_GATED_SERVICE_MODULES.items():
             if capability in profile.capabilities:
                 assert (package / name).is_file()
@@ -358,9 +365,10 @@ def test_bundle_manifest_profile_is_explicit_and_public_is_restricted():
     assert manifest["version"] == bundle.project_version()
     assert manifest["installId"] == "AMC.Public.win-x64"
     assert manifest["updateChannel"] == "stable"
+    assert "heos" in manifest["sessions"]
     assert manifest["sessions"] == [
         session for session in bundle.profile_from_id("test").session_ids
-        if session not in {"appleMusic", "heos"}
+        if session != "appleMusic"
     ]
     assert "spotify" in " ".join(manifest["capabilities"]).casefold()
     assert manifest["credentialNamespace"] != (
@@ -629,6 +637,24 @@ def test_promotion_verifies_full_candidate_and_installed_package():
     assert "Test-BundleIntegrity -Root $InstallRoot" in promotion
     assert "$expectedRuntime" in promotion
     assert "runningExecutable" in promotion
+
+
+def test_distribution_notices_follow_source_in_both_bundle_modes():
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        source, target = root / "source", root / "bundle"
+        source.mkdir()
+        target.mkdir()
+        (source / "THIRD_PARTY_NOTICES.md").write_text("Third-party terms")
+        (source / "LICENSE").write_text("Proposed own-code license")
+        copied = bundle.copy_distribution_notices(target, source)
+        assert copied == ["THIRD_PARTY_NOTICES.md", "LICENSE"]
+        assert (target / "LICENSE").read_text() == "Proposed own-code license"
+
+        (source / "LICENSE").unlink()
+        with pytest.raises(SystemExit, match="LICENSE"):
+            bundle.copy_distribution_notices(target, source)
+        assert (target / "LICENSE").read_text() == "Proposed own-code license"
 
 
 def test_production_launcher_is_copied_as_canonical_entry_point():

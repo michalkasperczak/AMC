@@ -809,7 +809,7 @@ def test_frontier_smart_ctrl_f5_uses_management_flow_without_second_auto_open(
             session_order=[session.value for session in SessionId]
         ),
         announcer=SimpleNamespace(say=lambda _message: None),
-        _switch_session=lambda session, *, configure_frontier_if_empty=True: (
+        _switch_session=lambda session, *, configure_frontier_if_empty=True, initialize_if_empty=True: (
             switched.append((session, configure_frontier_if_empty))
         ),
         _show_frontier_smart_devices=lambda: opened.append(True),

@@ -15,6 +15,7 @@ internal static class Program
         ("poprawny pakiet", ValidBundleIsAccepted),
         ("poprawny publiczny pakiet", ValidPublicBundleIsAccepted),
         ("natywny TIDAL jest w Test i Public", NativeTidalCapabilityIsInBothProfiles),
+        ("HEOS jest w Test i Public; Apple Music tylko w Test", HeosAndAppleMusicCapabilitiesRespectProfiles),
         ("manifest nie może przedefiniować profilu", TamperedProfileIsRejected),
         ("uszkodzony plik", CorruptStartupFileIsRejected),
         ("pełna integralność obejmuje pliki niestartowe", FullVerificationCoversNonStartupFiles),
@@ -121,6 +122,16 @@ internal static class Program
         Equal(false, ReleaseProfileContract.Public.Capabilities.Contains("youtube.comments"));
     }
 
+    private static void HeosAndAppleMusicCapabilitiesRespectProfiles()
+    {
+        Equal(true, ReleaseProfileContract.Test.Sessions.Contains("heos"));
+        Equal(true, ReleaseProfileContract.Public.Sessions.Contains("heos"));
+        Equal(true, ReleaseProfileContract.Test.Capabilities.Contains("session.heos"));
+        Equal(true, ReleaseProfileContract.Public.Capabilities.Contains("session.heos"));
+        Equal(true, ReleaseProfileContract.Test.Sessions.Contains("appleMusic"));
+        Equal(false, ReleaseProfileContract.Public.Sessions.Contains("appleMusic"));
+        Equal(false, ReleaseProfileContract.Public.Capabilities.Contains("session.apple-music"));
+    }
     private static void TamperedProfileIsRejected()
     {
         using var fixture = BundleFixture.Create(

@@ -144,6 +144,14 @@ def test_loaded_speaker_rows_are_searchable_with_user_facing_types() -> None:
             "playlista sonos",
             "playlista Sonos",
         ),
+        (
+            SessionId.HEOS, LibraryView.HEOS_CATALOG,
+            "heosItem", "pozycja", "pozycja",
+        ),
+        (
+            SessionId.FRONTIER_SMART, None,
+            "frontierSmartDevice", "urządzenie", "urządzenie",
+        ),
     ]
     for session, view, kind, query, expected_kind in cases:
         row = Row(
@@ -167,6 +175,8 @@ def test_ctrl_f_searches_the_loaded_list_without_provider_or_profile_writes() ->
     cases = [
         (SessionId.WIIM, LibraryView.WIIM_NETWORK_STREAMS, "wiimNetworkStream"),
         (SessionId.SONOS, LibraryView.SONOS_PLAYLISTS, "sonosPlaylist"),
+        (SessionId.HEOS, LibraryView.HEOS_CATALOG, "heosItem"),
+        (SessionId.FRONTIER_SMART, None, "frontierSmartDevice"),
     ]
 
     class Runner:
@@ -226,6 +236,18 @@ def test_global_search_includes_loaded_rows_from_both_speaker_integrations() -> 
             ]),
             library_view=LibraryView.SONOS_OWN_STREAMS,
         ),
+        SessionId.FRONTIER_SMART: SimpleNamespace(
+            model=SimpleNamespace(rows=[
+                Row("frontier-result", "Wspólna stacja Frontier", "frontierSmartDevice")
+            ]),
+            library_view=None,
+        ),
+        SessionId.HEOS: SimpleNamespace(
+            model=SimpleNamespace(rows=[
+                Row("heos-result", "Wspólna stacja HEOS", "heosItem")
+            ]),
+            library_view=LibraryView.HEOS_CATALOG,
+        ),
     }
 
     class Runner:
@@ -259,10 +281,14 @@ def test_global_search_includes_loaded_rows_from_both_speaker_integrations() -> 
     assert [entry.session_id for entry in shown[0][0]] == [
         SessionId.WIIM,
         SessionId.SONOS,
+        SessionId.FRONTIER_SMART,
+        SessionId.HEOS,
     ]
     assert {entry.row.item_id for entry in shown[0][0]} == {
         "wiim-result",
         "sonos-result",
+        "frontier-result",
+        "heos-result",
     }
 
 
@@ -270,6 +296,8 @@ def test_enter_on_speaker_search_result_returns_to_the_real_row() -> None:
     cases = [
         (SessionId.WIIM, LibraryView.WIIM_NETWORK_STREAMS, "wiimNetworkStream"),
         (SessionId.SONOS, LibraryView.SONOS_PLAYLISTS, "sonosPlaylist"),
+        (SessionId.HEOS, LibraryView.HEOS_CATALOG, "heosItem"),
+        (SessionId.FRONTIER_SMART, None, "frontierSmartDevice"),
     ]
     for session, view, kind in cases:
         model = ListModel()
@@ -306,4 +334,10 @@ def test_speaker_search_scope_is_explicitly_local() -> None:
     )
     assert speaker_search_scope_label(SessionId.SONOS) == (
         "Sonos — lokalnie w wczytanej liście"
+    )
+    assert speaker_search_scope_label(SessionId.HEOS) == (
+        "HEOS — lokalnie w wczytanej liście"
+    )
+    assert speaker_search_scope_label(SessionId.FRONTIER_SMART) == (
+        "Frontier Smart — lokalnie w wczytanej liście"
     )

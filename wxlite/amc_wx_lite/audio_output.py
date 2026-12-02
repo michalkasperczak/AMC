@@ -143,6 +143,37 @@ def choices_from_payload(payload: object) -> tuple[AudioOutputChoice, ...]:
     return tuple(result)
 
 
+def manager_output_label(
+    session: SessionId,
+    private_overrides: object,
+    profile_outputs: object,
+    choices: tuple[AudioOutputChoice, ...],
+    *,
+    native_tidal: bool = False,
+) -> str:
+    """User-facing device name for Session Manager; endpoint IDs stay private."""
+
+    if session is SessionId.TIDAL and not native_tidal:
+        return "aplikacja TIDAL"
+    if session not in (*_SUPPORTED_OUTPUT_SESSIONS, SessionId.TIDAL):
+        return ""
+    selected = effective_output_device_id(
+        session, private_overrides, profile_outputs, native_tidal=native_tidal,
+    )
+    if selected is None:
+        default = next((
+            choice.label for choice in choices
+            if choice.device_id is not None
+            and choice.available
+            and choice.label.endswith(" — obecnie domyślne w Windows")
+        ), None)
+        return default or "domyślne urządzenie Windows"
+    choice = next((choice for choice in choices if choice.device_id == selected), None)
+    if choice is None:
+        return "wybrane urządzenie niedostępne"
+    return choice.label if choice.available else f"{choice.label}, niedostępne"
+
+
 def adjacent_available_choice(
     choices: tuple[AudioOutputChoice, ...] | list[AudioOutputChoice],
     selected_device_id: str | None,

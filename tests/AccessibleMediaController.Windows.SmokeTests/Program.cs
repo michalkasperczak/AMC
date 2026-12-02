@@ -141,6 +141,11 @@ if (args.Contains("--radio-audio-metadata-only", StringComparer.Ordinal))
     TestRadioAudioMetadataValidation();
     return 0;
 }
+if (args.Contains("--podcast-downloader-only", StringComparer.Ordinal))
+{
+    TestPodcastEpisodeDownloader();
+    return 0;
+}
 if (args.Contains("--radio-browser-browse-only", StringComparer.Ordinal))
 {
     TestRadioBrowserBrowseMapping();
@@ -7630,6 +7635,30 @@ static void TestPodcastEpisodeDownloader()
                 "Pobieranie odcinka nie obsłużyło kontrolowanego przekierowania.");
         }
 
+        var largePayload = new byte[4 * 1024 * 1024];
+        var updates = new List<PodcastDownloadProgress>();
+        var largeHandler = new PodcastHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(largePayload)
+        });
+        using (var downloader = new PodcastEpisodeDownloader(largeHandler))
+        {
+            var largePath = Path.Combine(directory, "duzy-odcinek.mp3");
+            var progressClock = Stopwatch.StartNew();
+            downloader.DownloadAsync(
+                    new Uri("https://example.test/large.mp3"),
+                    largePath,
+                    new PodcastProgressCollector(updates),
+                    CancellationToken.None)
+                .GetAwaiter().GetResult();
+            Assert(updates.Count >= 1
+                && updates.Count <= Math.Ceiling(progressClock.Elapsed.TotalSeconds * 2) + 2,
+                "Pobieranie wysłało nadmiarowe powiadomienia o postępie.");
+            Assert(updates[^1].BytesReceived == largePayload.Length
+                && updates[^1].TotalBytes == largePayload.Length,
+                "Ostatnie powiadomienie nie potwierdziło pełnego pobrania.");
+        }
+
         var truncatedHandler = new PodcastHttpHandler(_ =>
         {
             var content = new ByteArrayContent(payload);
@@ -9394,4 +9423,9 @@ sealed class TestWavePlayer : IWavePlayer
     public void Dispose()
     {
     }
+}
+sealed class PodcastProgressCollector(List<PodcastDownloadProgress> updates)
+    : IProgress<PodcastDownloadProgress>
+{
+    public void Report(PodcastDownloadProgress value) => updates.Add(value);
 }

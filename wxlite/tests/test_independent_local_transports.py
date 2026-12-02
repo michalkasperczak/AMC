@@ -56,19 +56,16 @@ def test_each_transport_operation_resolves_explicit_session() -> None:
         assert "ResolveTransportTarget(args)" in body, signature
 
 
-def test_shared_decoder_remembers_the_actual_session_before_switching() -> None:
-    assert 'var sessionId = LiteArgs.ReadText(args, "sessionId")?.Trim() ?? "podcasts";' in HOST
-    assert '_filesSessionId = sessionId;' in HOST
-    assert '_filesSessionId = "files";' in HOST
-    assert 'string.Equals(_filesSessionId, sessionId, StringComparison.Ordinal)' in HOST
-    assert 'RememberFilesSession();' in _between(
+def test_direct_sessions_have_independent_outputs_and_transport_routes() -> None:
+    assert 'private readonly LiteDirectMediaPlayback _podcastPlayback;' in HOST
+    assert 'private readonly LiteDirectMediaPlayback _archivePlayback;' in HOST
+    play_media = _between(
         'private object PlayMedia(JsonElement args, LiteEventSink events)',
-        'private object PlayStation(JsonElement args, LiteEventSink events)',
+        'private object PlayTidalNative(JsonElement args, LiteEventSink events)',
     )
-    pause = _between(
-        'private object PauseResumeResolved(LiteTransportTarget target)',
-        'private string BuildCurrentRadioBroadcastText(MediaItem item)',
-    )
-    assert '_filesSessions.TryGetValue(target.SessionId, out remembered)' in pause
-    assert 'ConfigureOutputForSession(target.SessionId);' in pause
-    assert '_files.Play(remembered.Item, remembered.Position,' in pause
+    assert 'playback.Play(item, position, volume, rate, audio)' in play_media
+    assert '_files.Play(' not in play_media
+    for operation in ('PauseResume', 'StopTransport', 'Seek', 'SetVolume', 'ToggleMute', 'SetRate', 'Status'):
+        body = _between(f'private object {operation}(JsonElement args)', 'private object ')
+        assert '_podcastPlayback.' in body or operation == 'StopTransport'
+        assert '_archivePlayback.' in body or operation == 'StopTransport'

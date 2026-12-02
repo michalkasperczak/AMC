@@ -1,5 +1,11 @@
 # Składniki zewnętrzne / Third-party components
 
+Autorski kod i dokumentacja AMC są udostępniane na licencji MIT w pliku `LICENSE`.
+Licencja ta nie zastępuje odrębnych warunków bibliotek, binariów, kodu
+zewnętrznego w `third_party/` i `native/AmcTempoEngines/vendor/`, pakietów
+runtime ani narzędzi pobieranych z ich własnych źródeł. Poniżej podano
+informacje o tych składnikach i miejsca zawierające ich pełne warunki.
+
 AMC korzysta z następujących składników audio:
 
 - **NAudio 2.3.0** — Copyright (c) Mark Heath i współtwórcy, licencja MIT. Pełny tekst: `licenses/NAudio-MIT.txt`.

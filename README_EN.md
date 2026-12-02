@@ -1,5 +1,8 @@
 # Accessible Media Controller — Windows prototype
 
+## HEOS in Public — source candidate, December 2, 2026
+
+After the user confirmed HEOS and its presets, the HEOS session was enabled in the AMC Public source profile. Apple Music remains in AMC Test only. The profile and launcher checks pass (106 Python tests and 52 launcher tests); an isolated Public bundle passed full integrity and silent startup checks; no new installer or release has been produced. NVDA acceptance of this candidate and the project license decision remain open. [Audit and draft guide in Polish](docs/zadania/PUBLIC-READY-20261202-audyt.md).
 ## AMC Test alpha.546 — YouTube comments (candidate)
 
 In Podcasts and YouTube, `Alt+C` opens up to 100 public comments for one video without sign-in. The command appears in the menu, command palette, and keyboard help; `Escape` closes the dialog. The YouTube resolver retries one empty `yt-dlp` response. Source and targeted tests are ready; GitHub build, publication, and installation remain separate checks. [Status and draft guide in Polish](docs/zadania/RELEASE-ALPHA546-YOUTUBE-20261201.md).

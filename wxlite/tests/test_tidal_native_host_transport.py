@@ -162,6 +162,13 @@ def test_real_host_tidal_transport_with_silent_loopback_flac(
             assert status["durationSeconds"] >= 70
             assert f"źródło {source_label}" in status["currentPlaybackText"]
             assert expected_pcm in status["currentPlaybackText"]
+            bitrate = client.call(
+                "tidal.nativeBitrate", {"id": "42", "bitrateKbps": 900},
+            )
+            assert bitrate["applied"] is True
+            assert client.call("transport.status", {"sessionId": "tidal"})[
+                "bitrateKbps"
+            ] == 900
 
             first_seek = client.call(
                 "transport.seek", {"sessionId": "tidal", "positionSeconds": 30},
@@ -190,18 +197,26 @@ def test_real_host_tidal_transport_with_silent_loopback_flac(
             status = client.call("transport.status", {"sessionId": "tidal"})
             assert status["paused"] is True
 
-            # TIDAL is paused, then another local item replaces the shared
-            # decoder. Space in TIDAL must restore the saved stream/position.
+            # A podcast and native TIDAL have independent decoders.
+            # Resuming TIDAL must leave the podcast playing.
             other = tmp_path / "other-silent.flac"
             other.write_bytes(_silent_flac(44100))
-            client.play_file(str(other), volume=0, rate=1.0)
+            client.play_media(str(other), item_id="episode:synthetic",
+                              title="Cichy podcast", volume=0, rate=1.0)
             remembered = client.call("transport.status", {"sessionId": "tidal"})
+            local = client.call("transport.status", {"sessionId": "podcasts"})
+            deadline = time.monotonic() + 15
+            while not local["playing"] and time.monotonic() < deadline:
+                time.sleep(0.1)
+                local = client.call("transport.status", {"sessionId": "podcasts"})
             assert remembered["paused"] is True
             assert abs(remembered["positionSeconds"] - paused_position) < 1.0
+            assert local["playing"] is True
 
             resumed = client.call("transport.pauseResume", {"sessionId": "tidal"})
             assert resumed["paused"] is False
             _wait_for_position(client, 29.5)
+            assert client.call("transport.status", {"sessionId": "podcasts"})["playing"] is True
 
             sought = client.call(
                 "transport.seek", {"sessionId": "tidal", "positionSeconds": 61},
@@ -232,6 +247,20 @@ def test_real_host_tidal_transport_with_silent_loopback_flac(
             assert stopped["sessionId"] == "tidal" and stopped["playing"] is False
             status = client.call("transport.status", {"sessionId": "tidal"})
             assert status["playing"] is False
+            assert client.call("transport.status", {"sessionId": "podcasts"})["playing"] is True
+
+            # The reverse order matters too: start a new TIDAL track while
+            # the podcast is already playing on its own output.
+            restarted = client.call(
+                "tidal.nativePlay",
+                {"id": "43", "title": "Drugi cichy utwór",
+                 "proxyUrl": proxy.local_url, "durationSeconds": 72,
+                 "sourceQualityLabel": source_label},
+                timeout=30,
+            )
+            assert restarted["ok"] and restarted["id"] == "tidal:43"
+            _wait_for_position(client, 0.2)
+            assert client.call("transport.status", {"sessionId": "podcasts"})["playing"] is True
 
             exposed = repr(started) + repr(status) + repr(events) + repr(stderr)
             assert proxy.local_url not in exposed

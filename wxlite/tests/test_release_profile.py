@@ -75,7 +75,7 @@ def test_public_manifest_exposes_only_approved_sessions_and_test_has_all() -> No
     assert set(TEST_PROFILE.session_ids) == {session.value for session in SessionId}
     assert PUBLIC_PROFILE.session_ids == tuple(
         session for session in TEST_PROFILE.session_ids
-        if session not in {"appleMusic", "heos"}
+        if session != "appleMusic"
     )
     public_text = " ".join(PUBLIC_PROFILE.capabilities).casefold()
     assert "spotify" in public_text
@@ -87,7 +87,7 @@ def test_public_manifest_exposes_only_approved_sessions_and_test_has_all() -> No
     assert "frontier-smart" in public_text
     assert "radioarchiwista" in public_text
     assert "apple-music" not in public_text
-    assert "session.heos" not in PUBLIC_PROFILE.capabilities
+    assert "session.heos" in PUBLIC_PROFILE.capabilities
     assert "session.heos" in TEST_PROFILE.capabilities
     assert "local-video-preview" in PUBLIC_PROFILE.capabilities
     assert "apple-music.experimental" in TEST_PROFILE.capabilities
@@ -96,7 +96,6 @@ def test_public_manifest_exposes_only_approved_sessions_and_test_has_all() -> No
         if capability not in {
             "apple-music.experimental",
             "session.apple-music",
-            "session.heos",
             "recording.monitor",
             "youtube.comments",
         }
@@ -175,8 +174,8 @@ def test_python_capabilities_match_closed_launcher_contract() -> None:
         "internal static readonly ReleaseProfileDescriptor Public", 1
     )[1].split("internal static ReleaseProfileDescriptor Validate", 1)[0]
     assert "PublicCapabilities," in public_contract
-    assert '"apple-music.experimental" or "session.apple-music" or "session.heos" or "recording.monitor"' in source
-    assert 'session is not ("appleMusic" or "heos")' in source
+    assert '"apple-music.experimental" or "session.apple-music" or "recording.monitor"' in source
+    assert 'session is not "appleMusic"' in source
     assert re.search(r'Test\.Capabilities\s*\.Where', source)
     assert 'Test.Sessions.Where' in source
     quoted = re.compile(r'"([^"]+)"')
@@ -187,7 +186,6 @@ def test_python_capabilities_match_closed_launcher_contract() -> None:
         if capability not in {
             "apple-music.experimental",
             "session.apple-music",
-            "session.heos",
             "recording.monitor",
             "youtube.comments",
         }
@@ -365,6 +363,7 @@ def test_public_capability_model_filters_execution_manager_menu_and_palette() ->
             SessionId.SPOTIFY,
             SessionId.FRONTIER_SMART,
             SessionId.RADIOARCHIWISTA,
+            SessionId.HEOS,
         )
         assert normalize(raw) == available_sessions()
         rows = dict(manager_labels(raw))
@@ -388,6 +387,7 @@ def test_public_capability_model_filters_execution_manager_menu_and_palette() ->
             Action.SESSION_SPOTIFY,
             Action.SESSION_FRONTIER_SMART,
             Action.SESSION_RADIOARCHIWISTA,
+            Action.SESSION_HEOS,
         }
         palette_actions = {
             entry.action for entry in entries_for_session(SessionId.FILES, raw)
@@ -397,3 +397,5 @@ def test_public_capability_model_filters_execution_manager_menu_and_palette() ->
         assert Action.SESSION_TIDAL in palette_actions
         assert Action.SESSION_SONOS in palette_actions
         assert Action.SESSION_FRONTIER_SMART in palette_actions
+        assert Action.SESSION_HEOS in palette_actions
+        assert Action.SESSION_APPLE_MUSIC not in palette_actions

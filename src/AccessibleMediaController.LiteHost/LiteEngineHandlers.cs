@@ -40,6 +40,9 @@ internal sealed class LiteEngineHandlers : IDisposable
     private static readonly TimeSpan AudioClipPlaybackReleaseTimeout = TimeSpan.FromSeconds(15);
     private bool _audioClipRemovalInProgress;
     private readonly WindowsMediaOutput _files = new();
+    private readonly LiteTidalPlayback _tidalPlayback = new();
+    private readonly LiteDirectMediaPlayback _podcastPlayback;
+    private readonly LiteDirectMediaPlayback _archivePlayback;
     private readonly RadioMediaOutput _radio;
     private readonly LiteRadioRecordingCoordinator _recordings;
     private readonly LiteRadioRecognitionCoordinator _recognition;
@@ -85,7 +88,6 @@ internal sealed class LiteEngineHandlers : IDisposable
     private readonly LiteFrontierSmartCoordinator? _frontierSmart;
     private readonly LiteSonosCoordinator? _sonos;
     private string? _lastPodcastProgressError;
-    private bool _currentPodcastCompleted;
 
     /// <summary>
     /// Ostatni silnik wskazany przez polecenie bez sessionId. To wyłącznie
@@ -130,6 +132,7 @@ internal sealed class LiteEngineHandlers : IDisposable
     // chwilowo zastapione indywidualnym ustawieniem podcastu lub odcinka,
     // dlatego nie wolno uzywac go do powrotu z takiego nadpisania.
     private double _requestedRate = 1d;
+    private double _podcastRequestedRate = 1d;
     private bool _filesPaused;
     private bool _radioPaused;
     private bool _filesMuted;
@@ -182,6 +185,11 @@ internal sealed class LiteEngineHandlers : IDisposable
     {
         _radio = new RadioMediaOutput(
             timeshiftMinutes, timeshiftFolder: timeshiftBufferFolder);
+        _podcastPlayback = new LiteDirectMediaPlayback("podcasts",
+            (item, duration) => TrySavePodcastProgress(
+                item.Id, TimeSpan.Zero, duration, completed: true),
+            item => TryRecordPlaybackHistory("podcasts", item.Id));
+        _archivePlayback = new LiteDirectMediaPlayback("radioarchiwista");
         _queueStore = queueStore;
         _bookmarkStore = bookmarkStore;
         _recordings = new LiteRadioRecordingCoordinator(
@@ -218,6 +226,9 @@ internal sealed class LiteEngineHandlers : IDisposable
                 (url, duration, cancellationToken) =>
                     YouTubeSourceResolver.ReadChaptersAsync(url, duration, cancellationToken));
         _queue = new LiteQueueCoordinator(_files, queueStore, queueStartupError);
+        _tidalPlayback.SetPublisher(Publish);
+        _podcastPlayback.SetPublisher(Publish);
+        _archivePlayback.SetPublisher(Publish);
         _recognition = new LiteRadioRecognitionCoordinator(
             _radio,
             () =>
@@ -306,7 +317,6 @@ internal sealed class LiteEngineHandlers : IDisposable
                 TimeSpan duration;
                 lock (_gate)
                 {
-                    _currentPodcastCompleted = true;
                     duration = string.Equals(_filesDurationId, e.Item.Id, StringComparison.Ordinal)
                         ? _filesDuration
                         : e.Item.Duration;
@@ -891,8 +901,7 @@ internal sealed class LiteEngineHandlers : IDisposable
         if (_enableTidalNativePlayback)
         {
             handlers.Add(LiteTidalNativePlayRequest.Operation,
-                (request, events) => RunLocalPlaybackStart(
-                    () => PlayTidalNative(request.Args, events)));
+                (request, events) => PlayTidalNative(request.Args, events));
             handlers.Add(LiteTidalNativePlayRequest.BitrateOperation,
                 (request, _) => UpdateTidalNativeBitrate(request.Args));
         }
@@ -1185,18 +1194,13 @@ internal sealed class LiteEngineHandlers : IDisposable
                     : null));
 
         var appliesOnNextPlayback = true;
-        lock (_gate)
+        var current = _podcastPlayback.Snapshot();
+        if (current.Item?.Id == itemId)
         {
-            if (_filesItem?.Kind == MediaItemKind.Episode
-                && string.Equals(_filesItem.Id, itemId, StringComparison.Ordinal))
-            {
-                var effectiveAudio = ResolvePodcastAudio(snapshot);
-                EnsureTempoAlgorithmAvailable(effectiveAudio.TempoAlgorithm);
-                _files.ConfigureAudioProcessing(effectiveAudio);
-                var rate = snapshot.ResolvedPlaybackRateOverride ?? _requestedRate;
-                _filesRate = rate;
-                _files.SetPlaybackRate(rate);
-            }
+            var effectiveAudio = ResolvePodcastAudio(snapshot);
+            EnsureTempoAlgorithmAvailable(effectiveAudio.TempoAlgorithm);
+            _podcastPlayback.ApplyOptions(itemId, effectiveAudio,
+                snapshot.ResolvedPlaybackRateOverride ?? _podcastRequestedRate);
         }
         return new
         {
@@ -1436,7 +1440,8 @@ internal sealed class LiteEngineHandlers : IDisposable
             // Najpierw zachowaj punkt wznowienia i zwolnij dekoder. Po
             // skasowaniu rekordu spóźniony checkpoint nie może go odtworzyć
             // ani zgłosić mylącego błędu w tle.
-            StopFilesPlayback();
+            TrySaveCurrentPodcastProgress();
+            _podcastPlayback.Stop();
         }
         return RequireProfileMutations().Remove(
             sessionId,
@@ -1525,10 +1530,7 @@ internal sealed class LiteEngineHandlers : IDisposable
     {
         lock (_gate)
         {
-            return _filesSessionId == "podcasts"
-                && _filesItem?.Kind == MediaItemKind.Episode
-                && string.Equals(_filesItem.Id, itemId, StringComparison.Ordinal)
-                && (_files.LoadedItemId is not null || _files.IsPreparing);
+            return _podcastPlayback.IsActiveItem(itemId);
         }
     }
 
@@ -1622,27 +1624,32 @@ internal sealed class LiteEngineHandlers : IDisposable
     {
         var requestedPath = LiteArgs.RequirePath(args, "sourcePath");
         string currentId;
+        LiteDirectMediaPlayback? directPlayback = null;
         lock (_audioClipEditGate)
         {
             EnsureAudioClipRemovalIsNotInProgressLocked();
-            lock (_gate)
+            if (_podcastPlayback.IsActiveSource(requestedPath))
+                directPlayback = _podcastPlayback;
+            else
             {
-                if (_filesItem is null
-                    || string.IsNullOrWhiteSpace(_filesItem.Source)
-                    || !SameLocalPath(_filesItem.Source, requestedPath))
+                lock (_gate)
                 {
-                    throw new LiteRequestException(
-                        "Bieżący plik zmienił się przed rozpoczęciem edycji. Oryginalny plik nie został zmieniony.");
+                    if (_filesItem is null
+                        || string.IsNullOrWhiteSpace(_filesItem.Source)
+                        || !SameLocalPath(_filesItem.Source, requestedPath))
+                        throw new LiteRequestException(
+                            "Bieżący plik zmienił się przed rozpoczęciem edycji. Oryginalny plik nie został zmieniony.");
                 }
-                currentId = _filesItem.Id;
             }
+            currentId = directPlayback?.Snapshot().Item?.Id ?? _filesItem!.Id;
 
             // Od tego miejsca zadne polecenie lokalnego odtwarzania nie moze
             // ponownie otworzyc pliku, zanim edytor skonczy lub zglosi blad.
             _audioClipRemovalInProgress = true;
             try
             {
-                StopFilesPlayback();
+                if (directPlayback is null) StopFilesPlayback();
+                else { TrySaveCurrentPodcastProgress(); directPlayback.Stop(); }
             }
             catch
             {
@@ -1663,15 +1670,18 @@ internal sealed class LiteEngineHandlers : IDisposable
             // pliku sa zwalniane w tle. Przed uruchomieniem FFmpeg czekamy na
             // faktyczne domkniecie wlasnego toru AMC; edytor nadal wykonuje
             // niezalezna probe wylacznego dostepu dla obcych procesow.
-            _files.WaitForPendingPipelineDisposalAsync(AudioClipPlaybackReleaseTimeout)
-                .GetAwaiter()
-                .GetResult();
+            if (directPlayback is null)
+                _files.WaitForPendingPipelineDisposalAsync(AudioClipPlaybackReleaseTimeout)
+                    .GetAwaiter().GetResult();
+            else directPlayback.WaitForRelease(AudioClipPlaybackReleaseTimeout);
             var result = LiteAudioClipOperations.Remove(args, events);
             // The edit may have committed already. Check the final path before
             // changing cached metadata; an unavailable path must never turn
             // into a misleading claim that no edit was performed.
             var editedLength = ReadEditedAudioLength(result.SourcePath);
 
+            directPlayback?.UpdateEditedItem(currentId, result.SourcePath,
+                editedLength, TimeSpan.FromSeconds(result.DurationSeconds), result.SampleRateHz);
             lock (_gate)
             {
                 if (_filesItem is not null
@@ -1727,14 +1737,15 @@ internal sealed class LiteEngineHandlers : IDisposable
     private object AppendAudioClip(JsonElement args, LiteEventSink events)
     {
         var requestedSource = LiteArgs.RequirePath(args, "sourcePath");
-        lock (_gate)
+        if (!_podcastPlayback.IsActiveSource(requestedSource))
         {
-            if (_filesItem is null
-                || string.IsNullOrWhiteSpace(_filesItem.Source)
-                || !SameLocalPath(_filesItem.Source, requestedSource))
+            lock (_gate)
             {
-                throw new LiteRequestException(
-                    "Bieżący plik zmienił się przed rozpoczęciem dopisywania. Pliki nie zostały zmienione.");
+                if (_filesItem is null
+                    || string.IsNullOrWhiteSpace(_filesItem.Source)
+                    || !SameLocalPath(_filesItem.Source, requestedSource))
+                    throw new LiteRequestException(
+                        "Bieżący plik zmienił się przed rozpoczęciem dopisywania. Pliki nie zostały zmienione.");
             }
         }
 
@@ -2020,6 +2031,34 @@ internal sealed class LiteEngineHandlers : IDisposable
         if (target.SessionId is not ("files" or "podcasts" or "radioarchiwista" or "tidal"))
             throw new LiteRequestException(
                 "Zakładki i rozdziały nie są dostępne w tej sesji.");
+        if (target.SessionId is "podcasts" or "radioarchiwista")
+        {
+            var snapshot = target.SessionId == "podcasts"
+                ? _podcastPlayback.Timeline() : _archivePlayback.Timeline();
+            if (snapshot.Duration <= TimeSpan.Zero)
+                throw new LiteRequestException("Czas trwania materiału jest nieznany.");
+            return new TimelineContext(target.SessionId, snapshot.Item.Id,
+                snapshot.Item, snapshot.Position, snapshot.Duration,
+                target.SessionId, target.SessionId == "podcasts"
+                    ? "Podcasty i YouTube" : "Radio Archiwista");
+        }
+        if (target.SessionId == "tidal")
+        {
+            var snapshot = _tidalPlayback.Timeline();
+            if (snapshot.Duration <= TimeSpan.Zero)
+                throw new LiteRequestException("Czas trwania materiału jest nieznany.");
+            return new TimelineContext(
+                "tidal", snapshot.Item.Id,
+                new MediaItem
+                {
+                    Id = snapshot.Item.Id,
+                    Title = snapshot.Item.Title,
+                    Kind = snapshot.Item.Kind,
+                    Source = snapshot.Item.Source,
+                    Duration = snapshot.Duration
+                },
+                snapshot.Position, snapshot.Duration, "tidal", "TIDAL");
+        }
         lock (_gate)
         {
             RequireTargetOwnsFilesItemLocked(target);
@@ -2063,6 +2102,19 @@ internal sealed class LiteEngineHandlers : IDisposable
                 throw new LiteRequestException(
                     "W trakcie nawigacji zmienił się odtwarzany materiał. Powtórz skrót.");
             RequireSpotifyPlayback().SeekTo(position);
+            return;
+        }
+        if (context.Engine == "tidal")
+        {
+            _tidalPlayback.SeekTo(context.PlaybackItemId, position);
+            return;
+        }
+        if (context.Engine is "podcasts" or "radioarchiwista")
+        {
+            var playback = context.Engine == "podcasts"
+                ? _podcastPlayback : _archivePlayback;
+            playback.SeekTo(context.PlaybackItemId, position);
+            if (context.Engine == "podcasts") TrySaveCurrentPodcastProgress();
             return;
         }
         lock (_gate)
@@ -2597,7 +2649,6 @@ internal sealed class LiteEngineHandlers : IDisposable
         _events = events;
         var path = LiteArgs.RequirePath(args, "path");
         if (!File.Exists(path)) throw new LiteRequestException($"Nie znaleziono pliku: {path}");
-        TrySaveCurrentPodcastProgress();
         TrySaveCurrentLocalResume();
         RememberFilesSession();
 
@@ -2674,17 +2725,17 @@ internal sealed class LiteEngineHandlers : IDisposable
             if (!File.Exists(source))
                 throw new LiteRequestException("Nie znaleziono pliku materiału.");
         }
-        TrySaveCurrentPodcastProgress();
-        TrySaveCurrentLocalResume();
-        RememberFilesSession();
+        if (sessionId == "podcasts") TrySaveCurrentPodcastProgress();
 
         var hasExplicitPosition = args.TryGetProperty("positionSeconds", out _);
         var position = hasExplicitPosition
             ? TimeSpan.FromSeconds(LiteArgs.ReadDouble(
                 args, "positionSeconds", 0d, 0d, 604_800d))
             : TimeSpan.Zero;
-        var volume = LiteArgs.ReadInt(args, "volume", _filesVolume, 0, 100);
-        var requestedRate = LiteArgs.ReadDouble(args, "rate", _filesRate, 0.5d, 2.0d);
+        var playback = sessionId == "podcasts" ? _podcastPlayback : _archivePlayback;
+        var volume = LiteArgs.ReadInt(args, "volume", playback.CurrentVolume, 0, 100);
+        var requestedRate = LiteArgs.ReadDouble(args, "rate",
+            sessionId == "podcasts" ? _podcastRequestedRate : 1d, 0.5d, 2.0d);
         var item = new MediaItem
         {
             Id = LiteArgs.RequireText(args, "id"),
@@ -2731,39 +2782,12 @@ internal sealed class LiteEngineHandlers : IDisposable
             : ResolvePodcastAudio(playbackOptions);
         EnsureTempoAlgorithmAvailable(audio.TempoAlgorithm);
 
-        lock (_gate)
-        {
-            _activeEngine = "files";
-            _filesItem = item;
-            _filesSessionId = sessionId;
-            _tidalTransient = null;
-            _bookmarkNavigationCursor = null;
-            _currentPodcastCompleted = false;
-            ForgetStaleFilesDurationLocked(item.Id);
-            _filesVolume = volume;
-            _filesRate = rate;
-            _requestedRate = requestedRate;
-            _filesPaused = false;
-        }
-        _queue.DetachFromDirectPlay();
+        if (sessionId == "podcasts") _podcastRequestedRate = requestedRate;
         ConfigureOutputForSession(sessionId);
-        _files.ConfigureAudioProcessing(audio);
-        _files.Play(item, position, _filesMuted ? 0 : volume, rate);
+        var result = playback.Play(item, position, volume, rate, audio);
         if (isRemote && item.Duration > TimeSpan.Zero)
-        {
-            var probe = false;
-            lock (_gate)
-            {
-                if (ReferenceEquals(_filesItem, item)
-                    && !ReferenceEquals(_remoteBitrateProbeItem, item))
-                {
-                    _remoteBitrateProbeItem = item;
-                    probe = true;
-                }
-            }
-            if (probe) _ = EnrichRemoteMediaBitrateAsync(item, item.Duration);
-        }
-        return new { ok = true, engine = "files", id = item.Id, title = item.Title };
+            _ = EnrichRemoteMediaBitrateAsync(item, item.Duration);
+        return result;
     }
 
     private object PlayTidalNative(JsonElement args, LiteEventSink events)
@@ -2772,74 +2796,8 @@ internal sealed class LiteEngineHandlers : IDisposable
             throw new LiteRequestException(LiteTidalNativePlayRequest.DisabledMessage);
         var request = LiteTidalNativePlayRequest.Parse(args);
         _events = events;
-        TrySaveCurrentPodcastProgress();
-        TrySaveCurrentLocalResume();
-        RememberFilesSession();
-
-        var item = new MediaItem
-        {
-            Id = request.MediaItemId,
-            Title = request.Title,
-            Kind = MediaItemKind.Track,
-            Source = request.StableSource,
-            Duration = request.Duration,
-            BitrateKbps = request.BitrateKbps,
-            SampleRateHz = request.SampleRateHz,
-            IsBitrateEstimated = request.BitrateKbps.HasValue
-        };
-        int volume;
-        bool muted;
-        lock (_gate)
-        {
-            _activeEngine = "files";
-            _filesItem = item;
-            _filesSessionId = "tidal";
-            _tidalTransient = new(request.ProxyUri, request.Duration, request.SourceQualityLabel);
-            _rememberedTidalTransient = null;
-            _filesSessions.Remove("tidal");
-            _bookmarkNavigationCursor = null;
-            ForgetStaleFilesDurationLocked(item.Id);
-            _filesRate = 1d;
-            _requestedRate = 1d;
-            _filesPaused = false;
-            _filesPlaying = false;
-            volume = _filesVolume;
-            muted = _filesMuted;
-        }
-
-        _queue.DetachFromDirectPlay();
         ConfigureOutputForSession("tidal");
-        try
-        {
-            _files.PlayTransientFlac(
-                item, request.ProxyUri, request.Duration, request.Position,
-                muted ? 0 : volume, 1d);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            lock (_gate)
-            {
-                if (_filesItem?.Id == item.Id && _filesSessionId == "tidal")
-                {
-                    _filesItem = null;
-                    _filesSessionId = null;
-                    _tidalTransient = null;
-                    _filesPlaying = false;
-                    _filesPaused = false;
-                }
-            }
-            // Exception text can include a loopback bearer capability.
-            throw new LiteRequestException("Nie udało się uruchomić utworu TIDAL.");
-        }
-        return new
-        {
-            ok = true,
-            engine = "files",
-            sessionId = "tidal",
-            id = item.Id,
-            title = item.Title,
-            preparing = true
-        };
+        return _tidalPlayback.Play(request);
     }
 
     private object UpdateTidalNativeBitrate(JsonElement args)
@@ -2851,14 +2809,7 @@ internal sealed class LiteEngineHandlers : IDisposable
             || !raw.TryGetInt32(out var bitrate)
             || bitrate is < 16 or > 30_000)
             throw new LiteRequestException("Przepływność TIDAL jest nieprawidłowa.");
-        lock (_gate)
-        {
-            if (_filesSessionId != "tidal" || _filesItem?.Id != "tidal:" + id)
-                return new { ok = true, applied = false };
-            _filesItem.BitrateKbps = bitrate;
-            _filesItem.IsBitrateEstimated = true;
-        }
-        return new { ok = true, applied = true };
+        return new { ok = true, applied = _tidalPlayback.ApplyBitrate(id, bitrate) };
     }
 
     private object PlayStation(JsonElement args, LiteEventSink events)
@@ -2961,6 +2912,14 @@ internal sealed class LiteEngineHandlers : IDisposable
             lock (_gate) _activeEngine = target.Engine;
             return RequireSpotifyPlayback().PauseResume();
         }
+        if (target.SessionId == "tidal") return _tidalPlayback.PauseResume();
+        if (target.SessionId == "podcasts")
+        {
+            var result = _podcastPlayback.PauseResume();
+            TrySaveCurrentPodcastProgress();
+            return result;
+        }
+        if (target.SessionId == "radioarchiwista") return _archivePlayback.PauseResume();
         return target.Engine == "files"
             ? RunLocalPlaybackStart(() => PauseResumeResolved(target))
             : PauseResumeResolved(target);
@@ -3137,17 +3096,8 @@ internal sealed class LiteEngineHandlers : IDisposable
         var bitrate = await LiteRemoteMediaBitrate.TryReadAsync(
             item.Source, duration, TimeSpan.FromSeconds(6)).ConfigureAwait(false);
         if (bitrate is null) return;
-        lock (_gate)
-        {
-            // Spóźniony pomiar poprzedniego odcinka nie opisuje nowego.
-            if (!ReferenceEquals(_filesItem, item)
-                || _filesSessionId is not ("podcasts" or "radioarchiwista")) return;
-            if (item.BitrateKbps is null)
-            {
-                item.BitrateKbps = bitrate;
-                item.IsBitrateEstimated = true;
-            }
-        }
+        if (_podcastPlayback.ApplyBitrate(item, bitrate.Value)) return;
+        _archivePlayback.ApplyBitrate(item, bitrate.Value);
     }
 
     private string BuildCurrentRadioBroadcastText(MediaItem item)
@@ -3224,6 +3174,10 @@ internal sealed class LiteEngineHandlers : IDisposable
         if (string.IsNullOrWhiteSpace(requested))
         {
             StopFilesPlayback();
+            _tidalPlayback.Stop();
+            TrySaveCurrentPodcastProgress();
+            _podcastPlayback.Stop();
+            _archivePlayback.Stop();
             StopRadioPlayback();
             _spotifyPlayback?.Stop();
             return new { ok = true, queue = false, playing = false };
@@ -3235,6 +3189,13 @@ internal sealed class LiteEngineHandlers : IDisposable
             lock (_gate) _activeEngine = target.Engine;
             return RequireSpotifyPlayback().Stop();
         }
+        if (target.SessionId == "tidal") return _tidalPlayback.Stop();
+        if (target.SessionId == "podcasts")
+        {
+            TrySaveCurrentPodcastProgress();
+            return _podcastPlayback.Stop();
+        }
+        if (target.SessionId == "radioarchiwista") return _archivePlayback.Stop();
         if (target.Engine == "files")
         {
             lock (_gate)
@@ -3266,7 +3227,6 @@ internal sealed class LiteEngineHandlers : IDisposable
 
     private object StopFilesPlayback()
     {
-        TrySaveCurrentPodcastProgress();
         // Gdy transport prowadzi KOLEJKA, zatrzymanie idzie przez jej sesje.
         // Samo _files.Stop() zostawialo sesje w stanie "gra" (IsPlaying), wiec
         // kolejne pauza/wznowienie i queue.status klamaly o dzwieku.
@@ -3357,6 +3317,14 @@ internal sealed class LiteEngineHandlers : IDisposable
             lock (_gate) _activeEngine = targetSession.Engine;
             return RequireSpotifyPlayback().Seek(args);
         }
+        if (targetSession.SessionId == "tidal") return _tidalPlayback.Seek(args);
+        if (targetSession.SessionId == "podcasts")
+        {
+            var result = _podcastPlayback.Seek(args);
+            TrySaveCurrentPodcastProgress();
+            return result;
+        }
+        if (targetSession.SessionId == "radioarchiwista") return _archivePlayback.Seek(args);
         var delta = LiteArgs.ReadDouble(args, "deltaSeconds", double.NaN, -86_400d, 86_400d);
         var absolute = LiteArgs.ReadDouble(args, "positionSeconds", double.NaN, 0d, 86_400d);
         var engine = targetSession.Engine;
@@ -3483,6 +3451,9 @@ internal sealed class LiteEngineHandlers : IDisposable
     private object SetVolume(JsonElement args)
     {
         var target = ResolveTransportTarget(args);
+        if (target.SessionId == "tidal") return _tidalPlayback.SetVolume(args);
+        if (target.SessionId == "podcasts") return _podcastPlayback.SetVolume(args);
+        if (target.SessionId == "radioarchiwista") return _archivePlayback.SetVolume(args);
         if (target.Engine == "spotify")
         {
             lock (_gate) _activeEngine = target.Engine;
@@ -3530,6 +3501,9 @@ internal sealed class LiteEngineHandlers : IDisposable
     private object ToggleMute(JsonElement args)
     {
         var target = ResolveTransportTarget(args);
+        if (target.SessionId == "tidal") return _tidalPlayback.ToggleMute();
+        if (target.SessionId == "podcasts") return _podcastPlayback.ToggleMute();
+        if (target.SessionId == "radioarchiwista") return _archivePlayback.ToggleMute();
         if (target.Engine == "spotify")
         {
             lock (_gate) _activeEngine = target.Engine;
@@ -3582,6 +3556,13 @@ internal sealed class LiteEngineHandlers : IDisposable
     private object SetRate(JsonElement args)
     {
         var target = ResolveTransportTarget(args);
+        if (target.SessionId == "tidal") return _tidalPlayback.SetRate(args);
+        if (target.SessionId == "podcasts")
+        {
+            _podcastRequestedRate = LiteArgs.ReadDouble(args, "rate", _podcastRequestedRate, 0.5d, 2.0d);
+            return _podcastPlayback.SetRate(args);
+        }
+        if (target.SessionId == "radioarchiwista") return _archivePlayback.SetRate(args);
         if (target.Engine == "spotify")
         {
             return RequireSpotifyPlayback().SetRate(args);
@@ -3631,23 +3612,12 @@ internal sealed class LiteEngineHandlers : IDisposable
         if (_podcastProgressStore is null)
             throw new LiteRequestException(
                 "Zapisywanie postępu nie ma dostępu do biblioteki Podcastów i YouTube.");
-
-        string episodeId;
-        TimeSpan duration;
-        bool completed;
-        lock (_gate)
-        {
-            if (_filesSessionId != "podcasts"
-                || _filesItem?.Kind != MediaItemKind.Episode)
-                throw new LiteRequestException("Nie jest teraz odtwarzany odcinek podcastu.");
-            episodeId = _filesItem.Id;
-            duration = string.Equals(_filesDurationId, episodeId, StringComparison.Ordinal)
-                ? _filesDuration
-                : _filesItem.Duration;
-            completed = _currentPodcastCompleted;
-        }
-        var position = completed ? TimeSpan.Zero : _files.Position;
-        return _podcastProgressStore.Save(episodeId, position, duration, completed);
+        var snapshot = _podcastPlayback.Snapshot();
+        if (snapshot.Item is null)
+            throw new LiteRequestException("Nie jest teraz odtwarzany odcinek podcastu.");
+        return _podcastProgressStore.Save(snapshot.Item.Id,
+            snapshot.Completed ? TimeSpan.Zero : snapshot.Position,
+            snapshot.Duration, snapshot.Completed);
     }
 
     private object RefreshPodcasts(JsonElement args)
@@ -3723,24 +3693,11 @@ internal sealed class LiteEngineHandlers : IDisposable
     private void TrySaveCurrentPodcastProgress()
     {
         if (_podcastProgressStore is null) return;
-        string? episodeId;
-        TimeSpan duration;
-        bool completed;
-        lock (_gate)
-        {
-            if (_filesSessionId != "podcasts"
-                || _filesItem?.Kind != MediaItemKind.Episode) return;
-            episodeId = _filesItem.Id;
-            duration = string.Equals(_filesDurationId, episodeId, StringComparison.Ordinal)
-                ? _filesDuration
-                : _filesItem.Duration;
-            completed = _currentPodcastCompleted;
-        }
-        TrySavePodcastProgress(
-            episodeId,
-            completed ? TimeSpan.Zero : _files.Position,
-            duration,
-            completed);
+        var snapshot = _podcastPlayback.Snapshot();
+        if (snapshot.Item is null) return;
+        TrySavePodcastProgress(snapshot.Item.Id,
+            snapshot.Completed ? TimeSpan.Zero : snapshot.Position,
+            snapshot.Duration, snapshot.Completed);
     }
 
     private object ConfigureLocalResume(JsonElement args)
@@ -3835,6 +3792,9 @@ internal sealed class LiteEngineHandlers : IDisposable
     private object Status(JsonElement args)
     {
         var target = ResolveTransportTarget(args);
+        if (target.SessionId == "tidal") return _tidalPlayback.Status();
+        if (target.SessionId == "podcasts") return _podcastPlayback.Status();
+        if (target.SessionId == "radioarchiwista") return _archivePlayback.Status();
         if (target.Engine == "spotify")
         {
             lock (_gate) _activeEngine = target.Engine;
@@ -4141,8 +4101,10 @@ internal sealed class LiteEngineHandlers : IDisposable
             _configuredAudioSettings = CloneAudioSettings(settings);
             _pauseRadioAfterOutputFallback = pauseAfterOutputFallback;
         }
-        _files.ConfigureAudioProcessing(settings);
-        _radio.ConfigureTempoAlgorithm(settings.TempoAlgorithm);
+        var targetSessionId = LiteArgs.ReadText(args, "sessionId");
+        if (targetSessionId is null or "files") _files.ConfigureAudioProcessing(settings);
+        if (targetSessionId is null or "tidal") _tidalPlayback.ConfigureAudioProcessing(settings);
+        if (targetSessionId is null or "radio") _radio.ConfigureTempoAlgorithm(settings.TempoAlgorithm);
         _radio.ConfigureOutputFallbackBehavior(pauseAfterOutputFallback);
         return new
         {
@@ -4199,6 +4161,18 @@ internal sealed class LiteEngineHandlers : IDisposable
         {
             _radio.ConfigureOutputDevice(deviceId);
         }
+        else if (string.Equals(sessionId, "tidal", StringComparison.Ordinal))
+        {
+            _tidalPlayback.ConfigureOutputDevice(deviceId);
+        }
+        else if (string.Equals(sessionId, "podcasts", StringComparison.Ordinal))
+        {
+            _podcastPlayback.ConfigureOutputDevice(deviceId);
+        }
+        else if (string.Equals(sessionId, "radioarchiwista", StringComparison.Ordinal))
+        {
+            _archivePlayback.ConfigureOutputDevice(deviceId);
+        }
         else
         {
             _files.ConfigureOutputDevice(deviceId);
@@ -4214,7 +4188,7 @@ internal sealed class LiteEngineHandlers : IDisposable
             throw new LiteRequestException(LiteTidalNativePlayRequest.DisabledMessage);
         if (sessionId is not ("files" or "radio" or "podcasts" or "radioarchiwista" or "tidal"))
             throw new LiteRequestException("Ta sesja nie obsługuje wyboru urządzenia audio.");
-        return sessionId is "files" or "podcasts" or "radioarchiwista" or "tidal"
+        return sessionId is "files" or "podcasts" or "radioarchiwista"
             ? RunLocalPlaybackStart(() => SelectOutputResolved(args, sessionId))
             : SelectOutputResolved(args, sessionId);
     }
@@ -4223,6 +4197,17 @@ internal sealed class LiteEngineHandlers : IDisposable
     {
         var deviceId = LiteArgs.ReadText(args, "deviceId")?.Trim();
         var restart = LiteArgs.ReadBool(args, "restart", true);
+        if (sessionId == "tidal")
+        {
+            lock (_gate) _outputDeviceIdsBySession[sessionId] = deviceId;
+            return _tidalPlayback.SelectOutput(deviceId, restart);
+        }
+        if (sessionId is "podcasts" or "radioarchiwista")
+        {
+            lock (_gate) _outputDeviceIdsBySession[sessionId] = deviceId;
+            return (sessionId == "podcasts" ? _podcastPlayback : _archivePlayback)
+                .SelectOutput(deviceId, restart);
+        }
 
         bool active;
         bool paused;
@@ -4324,6 +4309,10 @@ internal sealed class LiteEngineHandlers : IDisposable
                 _outputDeviceIdsBySession.TryGetValue(filesSessionId, out filesDeviceId);
         }
 
+        _tidalPlayback.FollowDefaultOutput(newDefaultId);
+        _podcastPlayback.FollowDefaultOutput(newDefaultId);
+        _archivePlayback.FollowDefaultOutput(newDefaultId);
+
         var radioEndpoint = _radio.DefaultOutputEndpointInUse;
         if (DefaultAudioOutputWatcher.ShouldFollow(
                 radioDeviceId,
@@ -4415,6 +4404,9 @@ internal sealed class LiteEngineHandlers : IDisposable
         _spotifyPlayback?.Dispose();
         _defaultOutputWatcher?.Dispose();
         _files.Dispose();
+        _tidalPlayback.Dispose();
+        _podcastPlayback.Dispose();
+        _archivePlayback.Dispose();
         _radio.Dispose();
         // Blokada wlasnosci MUSI pasc razem z hostem. Bez tego kolejny host na
         // tej samej kopii profilu dostawalby odmowe po juz zamknietym procesie,

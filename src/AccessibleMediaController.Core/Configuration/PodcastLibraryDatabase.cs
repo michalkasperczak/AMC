@@ -1299,15 +1299,37 @@ internal sealed class PodcastLibraryDatabase(string databasePath)
 
         lock (_gate)
         {
-            var settings = new PodcastSettings();
-            LoadInto(settings);
-            var episodes = settings.Episodes.ToDictionary(item => item.Id, StringComparer.Ordinal);
-            var subscriptions = settings.Subscriptions.ToDictionary(item => item.Id, StringComparer.Ordinal);
+            using var connection = OpenConnection();
+            EnsureSchema(connection);
+            using var globalFolder = connection.CreateCommand();
+            globalFolder.CommandText =
+                "SELECT downloads_folder FROM podcast_state WHERE singleton = 1;";
+            var downloadsFolder = globalFolder.ExecuteScalar() as string;
+
+            // Reuse an indexed lookup for requested IDs instead of materializing
+            // the entire archive before downloading one item.
+            using var lookup = connection.CreateCommand();
+            lookup.CommandText = """
+                SELECT episode.payload_json, subscription.payload_json
+                FROM podcast_episodes AS episode
+                LEFT JOIN podcast_subscriptions AS subscription
+                    ON subscription.id = episode.subscription_id
+                WHERE episode.id = $id;
+                """;
+            var idParameter = lookup.Parameters.Add("$id", SqliteType.Text);
             var result = new List<PodcastDownloadTarget>(requestedIds.Length);
             foreach (var episodeId in requestedIds)
             {
-                if (!episodes.TryGetValue(episodeId, out var episode)) continue;
-                subscriptions.TryGetValue(episode.SubscriptionId, out var subscription);
+                idParameter.Value = episodeId;
+                using var reader = lookup.ExecuteReader();
+                if (!reader.Read()) continue;
+                var episode = JsonSerializer.Deserialize<PodcastEpisodeSettings>(
+                    reader.GetString(0), PayloadJsonOptions);
+                if (episode is null) continue;
+                var subscription = reader.IsDBNull(1)
+                    ? null
+                    : JsonSerializer.Deserialize<PodcastSubscriptionSettings>(
+                        reader.GetString(1), PayloadJsonOptions);
                 result.Add(new PodcastDownloadTarget(
                     episode.Id,
                     episode.Title,
@@ -1315,7 +1337,7 @@ internal sealed class PodcastLibraryDatabase(string databasePath)
                     episode.MediaType,
                     episode.DownloadPath,
                     PodcastPlaybackSettingsResolver.ConfiguredDownloadFolder(
-                        settings.DownloadsFolder,
+                        downloadsFolder,
                         subscription),
                     subscription?.Title));
             }

@@ -22,8 +22,8 @@ internal static class LiteTransportRouting
                 "files" => new("files", "files"),
                 "podcasts" => new("podcasts", "files"),
                 "spotify" => new("spotify", "spotify"),
-                // The experimental TIDAL track shares the local output but
-                // keeps separate ownership and never enters local resume.
+                // Protocol engine remains "files" for client compatibility;
+                // native TIDAL transport uses its own WindowsMediaOutput.
                 "tidal" => new("tidal", "files"),
                 // Radio Archiwista odtwarza przez media.play na lokalnym torze
                 // plikowym; bez tego wpisu host odrzucał przewijanie, pauzę

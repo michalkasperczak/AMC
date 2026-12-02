@@ -321,10 +321,15 @@ def manager_labels(
     readiness: dict[SessionId, str] | None = None,
     *,
     available: Iterable[SessionId] | None = None,
+    device_labels: dict[SessionId, str] | None = None,
 ) -> tuple[tuple[SessionId, str], ...]:
-    """Celowe etykiety Menedżera: aktywne najpierw, potem dostępne do dodania."""
+    """Celowe etykiety Menedżera: numer, skrót, stan i urządzenie."""
 
     ready = readiness or {}
+    devices = device_labels or {}
+    def device_suffix(session: SessionId) -> str:
+        label = devices.get(session, "").strip()
+        return _message(f", urządzenie: {label}", f", output: {label}") if label else ""
     allowed = tuple(dict.fromkeys(available_sessions() if available is None else available))
     active = tuple(session for session in normalize(raw) if session in allowed)
     inactive = tuple(session for session in allowed if session not in active)
@@ -335,13 +340,13 @@ def manager_labels(
         result.append((
             session,
             _message(
-                f"{shortcut}, {SESSION_NAMES[session]}, włączona, {status.casefold()}"
+                f"Sesja {slot}, {shortcut}, {SESSION_NAMES[session]}, włączona, {status.casefold()}"
                 if shortcut else
-                f"{SESSION_NAMES[session]}, włączona, bez skrótu bezpośredniego, {status.casefold()}",
-                f"{shortcut}, {session_name(session)}, enabled, {status.casefold()}"
+                f"Sesja {slot}, {SESSION_NAMES[session]}, włączona, bez skrótu bezpośredniego, {status.casefold()}",
+                f"Session {slot}, {shortcut}, {session_name(session)}, enabled, {status.casefold()}"
                 if shortcut else
-                f"{session_name(session)}, enabled, no direct shortcut, {status.casefold()}",
-            ),
+                f"Session {slot}, {session_name(session)}, enabled, no direct shortcut, {status.casefold()}",
+            ) + device_suffix(session),
         ))
     for session in inactive:
         status = ready.get(session, _message("Wymaga konfiguracji", "Needs configuration"))
@@ -350,7 +355,7 @@ def manager_labels(
             _message(
                 f"{SESSION_NAMES[session]}, wyłączona, {status.casefold()}",
                 f"{session_name(session)}, disabled, {status.casefold()}",
-            ),
+            ) + device_suffix(session),
         ))
     return tuple(result)
 

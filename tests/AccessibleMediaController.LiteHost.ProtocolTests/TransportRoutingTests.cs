@@ -28,7 +28,7 @@ internal static class TransportRoutingTests
         Assert.True(spotify == new LiteTransportTarget("spotify", "spotify"),
             "Spotify ma własny tor Librespot i nie może trafić do plików.");
         Assert.True(tidal == new LiteTransportTarget("tidal", "files"),
-            "TIDAL zachowuje własną sesję na współdzielonym torze plikowym.");
+            "TIDAL zachowuje zgodny identyfikator protokołu, ale osobny dekoder.");
         var radioarchiwista = LiteTransportRouting.Resolve("radioarchiwista", "radio", false);
         Assert.True(radioarchiwista == new LiteTransportTarget("radioarchiwista", "files"),
             "Radio Archiwista używa lokalnego toru plikowego i zachowuje nazwę sesji.");

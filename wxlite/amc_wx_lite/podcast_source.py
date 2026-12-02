@@ -1097,6 +1097,99 @@ class PodcastSource:
         ]
         return [*sources, *episodes]
 
+    def search_rows_matching(self, query: str) -> list[Row]:
+        """Stream a small search projection; hydrate only matching episodes.
+
+        Matching uses the same intentional title, author, detail, kind and
+        session text as SearchEntry. The profile remains read-only. Source rows
+        are collected separately by SearchSources and filtered there.
+        """
+        from .search_catalog import normalize_search_text, query_words
+
+        words = query_words(query)
+        if not words:
+            return []
+        ranked_ids: list[list[str]] = [[], [], [], []]
+        term = normalize_search_text(query.strip())
+        source_kinds: dict[str, int] = {}
+        try:
+            with closing(self._open()) as connection:
+                records = connection.execute("""
+                    SELECT e.id, e.subscription_id, e.title,
+                           e.published_utc_ticks, e.is_new, e.is_started,
+                           e.is_played, s.title AS parent_title,
+                           CASE WHEN json_valid(e.payload_json) THEN
+                               CASE WHEN json_type(e.payload_json, '$.Author') IS NOT NULL
+                                    THEN json_extract(e.payload_json, '$.Author')
+                                    ELSE json_extract(e.payload_json, '$.author')
+                               END
+                           END AS author,
+                           CASE WHEN json_valid(e.payload_json) THEN
+                               CASE WHEN json_type(e.payload_json, '$.DurationTicks') IS NOT NULL
+                                    THEN json_extract(e.payload_json, '$.DurationTicks')
+                                    ELSE json_extract(e.payload_json, '$.durationTicks')
+                               END
+                           END AS duration_ticks,
+                           CASE WHEN json_valid(s.payload_json) THEN
+                               CASE WHEN json_type(s.payload_json, '$.SourceKind') IS NOT NULL
+                                    THEN json_extract(s.payload_json, '$.SourceKind')
+                                    ELSE json_extract(s.payload_json, '$.sourceKind')
+                               END
+                           END AS source_kind
+                    FROM podcast_episodes AS e
+                    JOIN podcast_subscriptions AS s ON s.id = e.subscription_id
+                    WHERE s.is_in_library = 1
+                    ORDER BY e.ordinal
+                """)
+                for record in records:
+                    subscription_id = str(record["subscription_id"])
+                    if subscription_id not in source_kinds:
+                        source_kinds[subscription_id] = _source_kind(
+                            {"SourceKind": record["source_kind"]}
+                        )
+                    source_kind = source_kinds[subscription_id]
+                    title = _clean_text(record["title"], "Odcinek bez nazwy")
+                    parent_title = _clean_text(record["parent_title"], "Podcast bez nazwy")
+                    author = _author_label(record["author"] if isinstance(record["author"], str) else None) or parent_title
+                    detail = [
+                        _date_label(_as_int(record["published_utc_ticks"])),
+                        _duration_label(_as_int(record["duration_ticks"])),
+                        _progress_label(
+                            is_new=_as_bool(record["is_new"]),
+                            is_started=_as_bool(record["is_started"]),
+                            is_played=_as_bool(record["is_played"]),
+                        ),
+                    ]
+                    if parent_title.casefold() != title.casefold():
+                        detail.insert(0, parent_title)
+                    if source_kind in (2, 3, 5):
+                        detail.append(
+                            "film z Facebooka" if source_kind == 5
+                            else "materiał YouTube"
+                        )
+                    searchable = normalize_search_text(" ".join((
+                        title, author, "odcinek", *detail,
+                        "Podcasty i YouTube",
+                    )))
+                    if all(word in searchable for word in words):
+                        normalized_title = normalize_search_text(title)
+                        rank = (0 if normalized_title == term else
+                                1 if normalized_title.startswith(term) else
+                                2 if term in normalized_title else 3)
+                        ranked_ids[rank].append(str(record["id"]))
+        except sqlite3.Error as error:
+            raise PodcastProfileError(
+                f"Nie można przeszukać odcinków podcastów: {error}"
+            ) from error
+        # A broad service word can match every episode. Keep the dialog bounded
+        # while retaining the same title ranking and source order within a rank.
+        item_ids = [item_id for group in ranked_ids for item_id in group][:2_000]
+        by_id = self._episode_records_by_ids(item_ids)
+        return [
+            _episode_row(by_id[item_id], aggregate=True)
+            for item_id in item_ids if item_id in by_id
+        ]
+
     def inbox_sort_mode(self) -> str:
         """Saved ordering of ``Nowe odcinki``; missing data means newest."""
         try:
