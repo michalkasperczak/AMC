@@ -1,9 +1,9 @@
-name: AMC — osobne chronione budowy Test i Public alpha.550 r3
+name: AMC — osobne chronione budowy Test i Public alpha.550 r4
 
 on:
   push:
     branches:
-      - codex/amc-listen-release-alpha550-r3-20261204
+      - codex/amc-listen-release-alpha550-r4-20261204
     paths:
       - .github/workflows/amc-alpha550-build.yml
       - wxlite/tools/Build-AMCBundle.ps1
@@ -30,7 +30,7 @@ jobs:
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-listen-release-alpha550-r3-20261204'
+      github.ref == 'refs/heads/codex/amc-listen-release-alpha550-r4-20261204'
     runs-on: windows-2025
     timeout-minutes: 150
     env:
@@ -186,11 +186,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'; $diagWarnings=@()
-          function Invoke-DefenderGate { param([string]$Target,[string]$Stage)
+          function Invoke-DefenderGate { param([string]$Target,[string]$Stage,[switch]$SkipScan)
             $diagWarnings=@(); $status=Get-MpComputerStatus -ErrorAction Stop -WarningAction Continue -WarningVariable +diagWarnings; $pref=Get-MpPreference -ErrorAction Stop -WarningAction Continue -WarningVariable +diagWarnings
             if (-not $status.AntivirusEnabled -or -not $status.RealTimeProtectionEnabled -or -not $status.BehaviorMonitorEnabled -or -not $status.IoavProtectionEnabled -or -not $status.OnAccessProtectionEnabled -or $status.AMRunningMode -ne 'Normal' -or $pref.DisableRealtimeMonitoring -or $pref.DisableBehaviorMonitoring -or $pref.DisableIOAVProtection -or $pref.DisableArchiveScanning -or $pref.DisableScriptScanning -or @($pref.ExclusionPath | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0 -or @($pref.ExclusionProcess | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0 -or @($pref.ExclusionExtension | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0) { throw "Defender preflight failed: $Stage" }
             if (@(Get-MpThreat -ErrorAction Stop -WarningAction Continue -WarningVariable +diagWarnings).Count -gt 0 -or @(Get-MpThreatDetection -ErrorAction Stop -WarningAction Continue -WarningVariable +diagWarnings).Count -gt 0) { throw "Defender threat state failed: $Stage" }
-            Start-MpScan -ScanType CustomScan -ScanPath $Target -ErrorAction Stop -WarningAction Continue -WarningVariable +diagWarnings
+            if (-not $SkipScan) { Start-MpScan -ScanType CustomScan -ScanPath $Target -ErrorAction Stop -WarningAction Continue -WarningVariable +diagWarnings }
             try { $events=@(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1116,1117; StartTime=[DateTime]::Parse($env:AMC_PROTECTED_JOB_STARTED).ToUniversalTime()} -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -eq 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand') {$events=@()} else {throw} }
             if ($events.Count -gt 0 -or $diagWarnings.Count -gt 0) { throw "Defender scan/events/warnings failed: $Stage" }
           }
@@ -199,7 +199,8 @@ jobs:
           if ('${{ matrix.profile }}' -eq 'public') {
           $publicBundle=Join-Path $env:RUNNER_TEMP 'amc-public-bundle'; $publicBundleReport=New-ProfileReport -Profile 'public' -Stage 'bundle'
           try {
-            Invoke-DefenderGate -Target $env:GITHUB_WORKSPACE -Stage 'public-source-before-bundle'; $hook={ param([string]$Path,[string]$Stage) Invoke-DefenderGate -Target $Path -Stage "public-$Stage" }
+            # The unchanged source was scanned in preflight and again before the NVDA build. Check protection and events here without a third full workspace scan.
+            Invoke-DefenderGate -Target $env:GITHUB_WORKSPACE -Stage 'public-source-before-bundle' -SkipScan; $hook={ param([string]$Path,[string]$Stage) Invoke-DefenderGate -Target $Path -Stage "public-$Stage" }
             & .\wxlite\tools\Build-AMCBundle.ps1 -Profile public -PythonRuntime $env:AMC_RUNTIME -TidalSitePackages $env:AMC_SITE_PACKAGES -SonosSitePackages $env:AMC_SITE_PACKAGES -OutputDirectory $publicBundle -BeforeCandidateExecution $hook
             if ($LASTEXITCODE -ne 0) { throw "Build-AMCBundle Public zakończył się kodem $LASTEXITCODE" }; Invoke-DefenderGate -Target $publicBundle -Stage 'public-bundle-post-build'; $publicBundleReport.bundle=$publicBundle; $publicBundleReport.exitCode=0
             $manifest = Get-Content -LiteralPath (Join-Path $publicBundle 'bundle-manifest.json') -Raw | ConvertFrom-Json
@@ -216,7 +217,8 @@ jobs:
           if ('${{ matrix.profile }}' -eq 'test') {
           $testBundle=Join-Path $env:RUNNER_TEMP 'amc-test-bundle'; $testBundleReport=New-ProfileReport -Profile 'test' -Stage 'bundle'
           try {
-            Invoke-DefenderGate -Target $env:GITHUB_WORKSPACE -Stage 'test-source-before-bundle'; $hook={ param([string]$Path,[string]$Stage) Invoke-DefenderGate -Target $Path -Stage "test-$Stage" }
+            # The unchanged source was scanned in preflight and again before the NVDA build. Check protection and events here without a third full workspace scan.
+            Invoke-DefenderGate -Target $env:GITHUB_WORKSPACE -Stage 'test-source-before-bundle' -SkipScan; $hook={ param([string]$Path,[string]$Stage) Invoke-DefenderGate -Target $Path -Stage "test-$Stage" }
             & .\wxlite\tools\Build-AMCBundle.ps1 -Profile test -PythonRuntime $env:AMC_RUNTIME -TidalSitePackages $env:AMC_SITE_PACKAGES -SonosSitePackages $env:AMC_SITE_PACKAGES -AppleMusicSitePackages $env:AMC_SITE_PACKAGES -OutputDirectory $testBundle -BeforeCandidateExecution $hook
             if ($LASTEXITCODE -ne 0) { throw "Build-AMCBundle Test zakończył się kodem $LASTEXITCODE" }; Invoke-DefenderGate -Target $testBundle -Stage 'test-bundle-post-build'; $testBundleReport.bundle=$testBundle; $testBundleReport.exitCode=0
             $manifest = Get-Content -LiteralPath (Join-Path $testBundle 'bundle-manifest.json') -Raw | ConvertFrom-Json

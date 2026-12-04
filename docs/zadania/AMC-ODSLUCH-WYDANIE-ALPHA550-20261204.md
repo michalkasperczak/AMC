@@ -40,3 +40,7 @@ Lista zmian: oddzielono szybki Odsłuch od muzyki w Plikach lokalnych; dodano gl
 ## Korekta przebiegu GitHub — 4.12.2026
 
 Drugi przebieg `47380550791` na gałęzi `r2` zakończył się błędem bez instalatorów ani raportu końcowego. GitHub zgłosił utratę komunikacji z hostowanym runnerem w zbiorczym kroku pakowania Public i Test; nie ma logu tego kroku, więc dokładnej przyczyny nie potwierdzono. Źródła funkcji nie zmieniają się. W jednorazowym przebiegu `r3` każdy profil buduje się na osobnej maszynie z tą samą kontrolą Defendera, źródła pochodzą z jednego commitu, a artefakty mają osobne nazwy. Wyłączono ponowne użycie serwera kompilacji .NET, by zmniejszyć obciążenie. To jest plan poprawki procesu, nie potwierdzenie gotowego wydania.
+
+## Korekta po r3 — 4.12.2026
+
+Przebieg `47391974795` dla `ed7c2b2` zakończył się utratą łączności obu osobnych runnerów: Public po 56 minutach 12 sekundach, Test po 57 minutach 1 sekundzie. Oba przeszły ochronę, wejścia i dodatek NVDA; po wejściu w krok pakowania nie ma logu, instalatorów ani raportu końcowego. Podział profili sam nie usunął problemu. Powtarzany po raz trzeci pełny skan niezmienionego katalogu źródeł jest pierwszą operacją tego kroku i prawdopodobnym punktem zatrzymania, lecz bez logu nie jest to dowód przyczyny. W `r4` usunięto tylko ten powtórny skan: krok nadal sprawdza bieżący stan Defendera, zagrożenia i zdarzenia, a skan wejściowy oraz skany przed uruchomieniem kandydatów pozostają. Pozostałe warunki wydania i weryfikacji są bez zmian.
