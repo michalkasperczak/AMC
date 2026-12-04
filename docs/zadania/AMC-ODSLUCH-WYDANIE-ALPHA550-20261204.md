@@ -1,6 +1,6 @@
 # AMC — Odsłuch i kolejka, przygotowanie wydania alpha.550
 
-Stan na 4.12.2026: zmiana źródłowa przygotowana w osobnym worktree `D:\Projekty Codex\AMC build worktrees\amc-listen-release-20261204`, od commitu wydania alpha.549 `55642c0a580228165c29a5ffea1ef815f223aefb`. Nie przeniesiono innych niezapisanych zmian z bieżącego katalogu roboczego AMC. Publikacja i instalacja wymagają osobnego potwierdzenia wynikami zdalnymi i lokalnymi; sam ten rekord ich nie dowodzi.
+Stan na 4.12.2026: zmiana źródłowa przygotowana w osobnym worktree `D:\Projekty Codex\AMC build worktrees\amc-listen-release-20261204`, od commitu wydania alpha.549 `55642c0a580228165c29a5ffea1ef815f223aefb`. Commit z kodem i testami: `2c5278ed`. Nie przeniesiono innych niezapisanych zmian z bieżącego katalogu roboczego AMC. Publikacja i instalacja wymagają osobnego potwierdzenia wynikami zdalnymi i lokalnymi; sam ten rekord ich nie dowodzi.
 
 ## Zachowanie widoczne dla użytkownika
 
