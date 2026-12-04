@@ -2,7 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$EvidenceDirectory)
 $ErrorActionPreference = 'Stop'
 # This narrowly authorized operation must never run on Hermes or a user PC.
-if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cnotin @('refs/heads/codex/amc-public-profile-repair-alpha548-20261201', 'refs/heads/codex/amc-release-alpha549-20261203', 'refs/heads/codex/amc-listen-release-alpha550-r2-20261204')) {
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cnotin @('refs/heads/codex/amc-public-profile-repair-alpha548-20261201', 'refs/heads/codex/amc-release-alpha549-20261203', 'refs/heads/codex/amc-listen-release-alpha550-r2-20261204', 'refs/heads/codex/amc-listen-release-alpha550-r3-20261204')) {
     throw 'Protection setup is restricted to the authorized GitHub-hosted Windows job.'
 }
 $diagWarnings=@()

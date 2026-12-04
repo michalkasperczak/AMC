@@ -36,3 +36,7 @@ W Ustawieniach ogólnych wybierz „Usuwaj z kolejki po odsłuchaniu”, jeśli 
 Pojedynczy plik otwarty na szybko oraz podgląd gotowego nagrania trafiają do sesji „Odsłuch”. `Ctrl+Q` wraca do jej tymczasowej listy. Podgląd nagrania trwającego używa osobnego okna monitora i nie zatrzymuje zapisu.
 
 Lista zmian: oddzielono szybki Odsłuch od muzyki w Plikach lokalnych; dodano globalną oraz sesyjną politykę kolejki po naturalnym końcu; zachowano pominięte ręcznie pozycje i pliki źródłowe.
+
+## Korekta przebiegu GitHub — 4.12.2026
+
+Drugi przebieg `47380550791` na gałęzi `r2` zakończył się błędem bez instalatorów ani raportu końcowego. GitHub zgłosił utratę komunikacji z hostowanym runnerem w zbiorczym kroku pakowania Public i Test; nie ma logu tego kroku, więc dokładnej przyczyny nie potwierdzono. Źródła funkcji nie zmieniają się. W jednorazowym przebiegu `r3` każdy profil buduje się na osobnej maszynie z tą samą kontrolą Defendera, źródła pochodzą z jednego commitu, a artefakty mają osobne nazwy. Wyłączono ponowne użycie serwera kompilacji .NET, by zmniejszyć obciążenie. To jest plan poprawki procesu, nie potwierdzenie gotowego wydania.

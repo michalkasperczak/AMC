@@ -1,9 +1,9 @@
-name: AMC — chroniona budowa Test i Public alpha.550 r2
+name: AMC — osobne chronione budowy Test i Public alpha.550 r3
 
 on:
   push:
     branches:
-      - codex/amc-listen-release-alpha550-r2-20261204
+      - codex/amc-listen-release-alpha550-r3-20261204
     paths:
       - .github/workflows/amc-alpha550-build.yml
       - wxlite/tools/Build-AMCBundle.ps1
@@ -20,14 +20,22 @@ permissions:
   contents: read
 
 jobs:
-  protected-public-test-build:
+  protected-profile-build:
+    name: protected-${{ matrix.profile }}-build
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [public, test]
     # Dopuszczalne jest wyłącznie pierwsze utworzenie tej jednej gałęzi.
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-listen-release-alpha550-r2-20261204'
+      github.ref == 'refs/heads/codex/amc-listen-release-alpha550-r3-20261204'
     runs-on: windows-2025
     timeout-minutes: 150
+    env:
+      DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: '1'
+      MSBUILDDISABLENODEREUSE: '1'
 
     steps:
       - name: Pobierz dokładne źródła bez poświadczeń
@@ -174,7 +182,7 @@ jobs:
             $report.addon=[ordered]@{name=(Split-Path -Leaf $finalAddon); bytes=(Get-Item $finalAddon).Length; sha256=(Get-FileHash -LiteralPath $finalAddon -Algorithm SHA256).Hash.ToLowerInvariant()}; $report.exitCode=0; "AMC_NVDA_ADDON=$finalAddon" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           } catch { $report.error=$_.Exception.Message; throw } finally { $report.finishedUtc=[DateTime]::UtcNow.ToString('o'); $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding utf8 }
 
-      - name: Zbuduj Public, potem Test, z jednego SHA po każdej bramce AV
+      - name: Zbuduj profil ${{ matrix.profile }} po każdej bramce AV
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'; $diagWarnings=@()
@@ -188,6 +196,7 @@ jobs:
           }
           function New-ProfileReport { param([string]$Profile,[string]$Stage) [ordered]@{profile=$Profile; stage=$Stage; sourceSha=(git rev-parse HEAD).Trim(); sourceVersion=$env:AMC_SOURCE_VERSION; startedUtc=[DateTime]::UtcNow.ToString('o'); finishedUtc=$null; exitCode=1; bundle=$null; output=$null; error=$null} }
           function Save-ProfileReport { param($Report,[string]$Name) $Report.finishedUtc=[DateTime]::UtcNow.ToString('o'); $Report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $env:AMC_PROTECTED_EVIDENCE $Name) -Encoding utf8 }
+          if ('${{ matrix.profile }}' -eq 'public') {
           $publicBundle=Join-Path $env:RUNNER_TEMP 'amc-public-bundle'; $publicBundleReport=New-ProfileReport -Profile 'public' -Stage 'bundle'
           try {
             Invoke-DefenderGate -Target $env:GITHUB_WORKSPACE -Stage 'public-source-before-bundle'; $hook={ param([string]$Path,[string]$Stage) Invoke-DefenderGate -Target $Path -Stage "public-$Stage" }
@@ -203,6 +212,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Build-AMCInstaller Public zakończył się kodem $LASTEXITCODE" }; Invoke-DefenderGate -Target $publicOutput -Stage 'public-installer-post-build'; $publicInstallerReport.output=$publicOutput; $publicInstallerReport.exitCode=0
             Copy-Item -LiteralPath (Join-Path $publicOutput 'installer-compile-evidence.json') -Destination (Join-Path $env:AMC_PROTECTED_EVIDENCE 'public-installer-compile-evidence.json')
           } catch { $publicInstallerReport.error=$_.Exception.Message; throw } finally { Save-ProfileReport -Report $publicInstallerReport -Name 'public-installer.json' }
+          }
+          if ('${{ matrix.profile }}' -eq 'test') {
           $testBundle=Join-Path $env:RUNNER_TEMP 'amc-test-bundle'; $testBundleReport=New-ProfileReport -Profile 'test' -Stage 'bundle'
           try {
             Invoke-DefenderGate -Target $env:GITHUB_WORKSPACE -Stage 'test-source-before-bundle'; $hook={ param([string]$Path,[string]$Stage) Invoke-DefenderGate -Target $Path -Stage "test-$Stage" }
@@ -218,8 +229,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Build-AMCInstaller Test zakończył się kodem $LASTEXITCODE" }; Invoke-DefenderGate -Target $testOutput -Stage 'test-installer-post-build'; $testInstallerReport.output=$testOutput; $testInstallerReport.exitCode=0
             Copy-Item -LiteralPath (Join-Path $testOutput 'installer-compile-evidence.json') -Destination (Join-Path $env:AMC_PROTECTED_EVIDENCE 'test-installer-compile-evidence.json')
           } catch { $testInstallerReport.error=$_.Exception.Message; throw } finally { Save-ProfileReport -Report $testInstallerReport -Name 'test-installer.json' }
-          "AMC_PUBLIC_INSTALLER_OUTPUT=$publicOutput" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "AMC_TEST_INSTALLER_OUTPUT=$testOutput" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
 
       - name: Odczytaj końcowe zdarzenia ochrony
         if: always()
@@ -243,16 +253,14 @@ jobs:
             }
           }
 
-      - name: Zachowaj oba instalatory tylko po czystym pełnym przebiegu
+      - name: Zachowaj instalator profilu po czystym pełnym przebiegu
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: amc-protected-public-test-installers-${{ github.sha }}
+          name: amc-protected-${{ matrix.profile }}-installer-${{ github.sha }}
           path: |
-            ${{ runner.temp }}/amc-public-installer/*.exe
-            ${{ runner.temp }}/amc-public-installer/*.integrity.json
-            ${{ runner.temp }}/amc-test-installer/*.exe
-            ${{ runner.temp }}/amc-test-installer/*.integrity.json
+            ${{ runner.temp }}/amc-${{ matrix.profile }}-installer/*.exe
+            ${{ runner.temp }}/amc-${{ matrix.profile }}-installer/*.integrity.json
           if-no-files-found: error
           retention-days: 30
 
@@ -260,7 +268,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: amc-protected-public-test-evidence-${{ github.sha }}
+          name: amc-protected-${{ matrix.profile }}-evidence-${{ github.sha }}
           path: ${{ runner.temp }}/amc-protected-public-test-evidence/
           if-no-files-found: error
           retention-days: 30
