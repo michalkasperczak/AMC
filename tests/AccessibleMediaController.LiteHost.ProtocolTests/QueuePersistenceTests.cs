@@ -408,8 +408,8 @@ internal static class QueuePersistenceTests
     }
 
     /// <summary>
-    /// Zuzycie przez Nastepny (nie tylko przez naturalny koniec) tez schodzi do
-    /// profilu: po restarcie zdjeta pozycja nie wraca.
+    /// Ręczny przeskok nie jest odsłuchaniem do końca. Pominięta pozycja
+    /// pozostaje w profilu także po restarcie.
     /// </summary>
     private static void ZuzyciePrzezNastepnyZapisujeUbytek()
     {
@@ -424,10 +424,10 @@ internal static class QueuePersistenceTests
 
         using var second = LiteQueueStore.Open(profile, writable: false);
         var stored = second.Read(LiteQueueStore.LocalSessionId);
-        Assert.True(stored.Rows.Count < 3,
-            $"zuzyta pozycja zniknela z profilu; nadal jest {stored.Rows.Count} z 3");
-        Assert.True(stored.Rows.All(row => row.Id != "file:B"),
-            "zuzyte B nie wraca po restarcie");
+        Assert.True(stored.Rows.Count == 3,
+            $"ręczny przeskok zachował kolejkę; jest {stored.Rows.Count} z 3");
+        Assert.True(stored.Rows.Any(row => row.Id == "file:B"),
+            "pominięte B pozostaje w kolejce po restarcie");
     }
 
     /// <summary>

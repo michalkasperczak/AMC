@@ -1,0 +1,34 @@
+# AMC — Odsłuch i kolejka, przygotowanie wydania alpha.550
+
+Stan na 4.12.2026: zmiana źródłowa przygotowana w osobnym worktree `D:\Projekty Codex\AMC build worktrees\amc-listen-release-20261204`, od commitu wydania alpha.549 `55642c0a580228165c29a5ffea1ef815f223aefb`. Nie przeniesiono innych niezapisanych zmian z bieżącego katalogu roboczego AMC. Publikacja i instalacja wymagają osobnego potwierdzenia wynikami zdalnymi i lokalnymi; sam ten rekord ich nie dowodzi.
+
+## Zachowanie widoczne dla użytkownika
+
+- W Ustawieniach ogólnych jest checkbox „Usuwaj z kolejki po odsłuchaniu”, domyślnie zaznaczony. `Ctrl+Alt+Enter` w sesjach z kolejką pozwala wybrać „Tak, usuń”, „Nie, zachowaj” lub odziedziczyć ustawienie ogólne.
+- Usunięcie następuje po naturalnym zakończeniu utworu. Ręczne przejście dalej zachowuje pominiętą pozycję. Przy zachowaniu odsłuchany utwór nie zapętla się w tym samym przejściu kolejki. Plik na dysku pozostaje bez zmian.
+- Sesja „Odsłuch” ma osobną, tymczasową listę. `Ctrl+O` i pliki otwarte z Windows trafiają do niej bez wczytywania całego folderu; muzyka w „Plikach lokalnych” zachowuje swój widok i wybór.
+- Gotowe nagranie uruchomione z historii nagrań trafia do Odsłuchu. Trwające nagranie otwiera okno bezpiecznego monitora rosnącego pliku; zamknięcie odsłuchu nie zatrzymuje nagrywania.
+- `Ctrl+Q` w Odsłuchu pokazuje jego listę. Sesję można wybierać z menu Widok, Menedżera sesji `Ctrl+Shift+S`, palety `Ctrl+Shift+K` i przełączania sesji. Na istniejącym profilu trafia na koniec aktywnych sesji, więc dotychczasowe skróty pozycji nie zmieniają znaczenia.
+
+## Wykonanie i migracja
+
+Kontrakt sesji i komend obsługują wspólnie menu, paleta, pomoc oraz dispatcher. Lista Odsłuchu nie oferuje działań na bibliotece muzycznej, przenoszenia ani usuwania plików z dysku. Etykieta listy oraz etykiety ustawień są użytkowe dla NVDA. Zapis `state.json` otrzymuje `listen_session_version=1` i pole `remove_from_queue_after_playback`; starsze profile zachowują kolejność istniejących sesji. Pełna kopia przyjmuje nowy marker i pole. Poprawiono także walidację starszego pola `playback_before_update` w kopii — pochodziło już z bazy alpha.549.
+
+Lokalną kolejkę obsługuje host C#. Kolejki Podcastów, Spotify, TIDALa i Radia Archiwisty zachowują własne źródła danych i dostają politykę zakończenia swojej sesji. Polecenie usunięcia odcinka Podcastu jest idempotentne i działa transakcyjnie w SQLite.
+
+## Potwierdzona weryfikacja źródeł
+
+- 410 testów Pythona zaliczono, 1 pominięto w 18 plikach dotyczących nawigacji, ustawień, kopii, menu, skrótów, nagrań, profili i migracji. Dodany test potwierdza zgodność menu i palety Odsłuchu oraz ukrycie działań na plikach źródłowych.
+- 41 zestawów testów protokołu C# zaliczono; dodano scenariusze zachowania kolejki po naturalnym końcu i po ręcznym przeskoku.
+- Testy HandlerTests hosta C# zaliczono, w tym idempotentne zdjęcie zakończonego odcinka Podcastu z flag i trzech tabel kolejności.
+- `dotnet build src/AccessibleMediaController.LiteHost/AccessibleMediaController.LiteHost.csproj -c Release -v quiet`: 0 ostrzeżeń i 0 błędów.
+- Szeroki zestaw `AccessibleMediaController.Core.SmokeTests` przeszedł po uaktualnieniu starej asercji skryptu instalatora: baza alpha.549 publikuje cztery samowystarczalne procesy .NET w profilu Test, a test nadal wymagał dokładnie trzech.
+- `python -m compileall -q wxlite/amc_wx_lite`: zaliczono. Odbiór klawiaturą i NVDA w gotowym instalatorze pozostaje do sprawdzenia po bezpiecznej instalacji.
+
+## Szkic instrukcji i listy zmian do korekty użytkownika
+
+W Ustawieniach ogólnych wybierz „Usuwaj z kolejki po odsłuchaniu”, jeśli pozycja ma znikać dopiero po dograniu do końca. W konkretnej sesji naciśnij `Ctrl+Alt+Enter` i wybierz własne ustawienie albo dziedziczenie. Ręczne przejście dalej nie usuwa pominiętego utworu.
+
+Pojedynczy plik otwarty na szybko oraz podgląd gotowego nagrania trafiają do sesji „Odsłuch”. `Ctrl+Q` wraca do jej tymczasowej listy. Podgląd nagrania trwającego używa osobnego okna monitora i nie zatrzymuje zapisu.
+
+Lista zmian: oddzielono szybki Odsłuch od muzyki w Plikach lokalnych; dodano globalną oraz sesyjną politykę kolejki po naturalnym końcu; zachowano pominięte ręcznie pozycje i pliki źródłowe.

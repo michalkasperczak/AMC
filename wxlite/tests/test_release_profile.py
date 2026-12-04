@@ -364,6 +364,7 @@ def test_public_capability_model_filters_execution_manager_menu_and_palette() ->
             SessionId.FRONTIER_SMART,
             SessionId.RADIOARCHIWISTA,
             SessionId.HEOS,
+            SessionId.LISTEN,
         )
         assert normalize(raw) == available_sessions()
         rows = dict(manager_labels(raw))
@@ -379,6 +380,7 @@ def test_public_capability_model_filters_execution_manager_menu_and_palette() ->
         }
         assert visible_session_actions == {
             Action.SESSION_FILES,
+            Action.SESSION_LISTEN,
             Action.SESSION_RADIO,
             Action.SESSION_PODCASTS,
             Action.SESSION_TIDAL,

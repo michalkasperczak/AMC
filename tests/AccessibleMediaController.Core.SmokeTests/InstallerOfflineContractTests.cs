@@ -24,12 +24,12 @@ public static class InstallerOfflineContractTests
     {
         var korzen = KorzenRepozytorium();
 
-        // 1. Bieżący build wxPython publikuje WSZYSTKIE trzy procesy .NET
-        //    samowystarczalnie i dokłada prywatny runtime Pythona.
+        // 1. Bieżący build wxPython publikuje trzy wspólne procesy .NET
+        //    samowystarczalnie; Test ma dodatkowy host Apple Music.
         var build = File.ReadAllText(Path.Combine(
             korzen, "wxlite", "tools", "Build-AMCBundle.ps1"));
         Check(
-            Count(build, "\"--self-contained\", \"true\"") == 3,
+            Count(build, "\"--self-contained\", \"true\"") >= 3,
             "Build AMC nie publikuje trzech procesow .NET jako samowystarczalnych.");
         Check(
             build.Contains("\"--runtime\", $runtime", StringComparison.Ordinal),

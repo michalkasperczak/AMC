@@ -251,8 +251,8 @@ def test_shortcuts_match_amc_sources() -> None:
     assert resolve(Chord("Space"), player_view=False, radio_session=False) is Action.PLAY_PAUSE
     # Escape z odtwarzacza = lista (MainWindow.xaml.cs:20792)
     assert resolve(Chord("Escape"), player_view=True, radio_session=False) is Action.SHOW_LIST
-    # Shift+F6 = powrot na liste (MainWindow.xaml.cs:20775)
-    assert resolve(Chord("F6", shift=True), player_view=True, radio_session=False) is Action.SHOW_LIST
+    # Shift+F6 otwiera listę aktywnego odtwarzania w bieżącym AMC.
+    assert resolve(Chord("F6", shift=True), player_view=True, radio_session=False) is Action.SHOW_ACTIVE_PLAYBACK
     # Backspace = folder nadrzedny (MainWindow.xaml.cs:20832)
     assert resolve(Chord("Back"), player_view=False, radio_session=False) is Action.PARENT_FOLDER
     # Czasy to Ctrl+SHIFT+E/R/T w warstwie OKNA (MainWindow.xaml.cs:21674-21676,

@@ -38,6 +38,7 @@ MAX_DIRECT_SESSION_SLOTS = 12
 
 SESSION_ACTIONS: dict[SessionId, Action] = {
     SessionId.FILES: Action.SESSION_FILES,
+    SessionId.LISTEN: Action.SESSION_LISTEN,
     SessionId.RADIO: Action.SESSION_RADIO,
     SessionId.PODCASTS: Action.SESSION_PODCASTS,
     SessionId.TIDAL: Action.SESSION_TIDAL,
@@ -52,6 +53,7 @@ SESSION_ACTIONS: dict[SessionId, Action] = {
 
 SESSION_NAMES: dict[SessionId, str] = {
     SessionId.FILES: "Pliki lokalne",
+    SessionId.LISTEN: "Odsłuch",
     SessionId.RADIO: "Radio",
     SessionId.PODCASTS: "Podcasty i YouTube",
     SessionId.TIDAL: "TIDAL",
@@ -66,6 +68,7 @@ SESSION_NAMES: dict[SessionId, str] = {
 
 SESSION_MENU_LABELS: dict[SessionId, str] = {
     SessionId.FILES: "Sesja: &Pliki lokalne",
+    SessionId.LISTEN: "Sesja: Odsłu&ch",
     SessionId.RADIO: "Sesja: &Radio",
     SessionId.PODCASTS: "Sesja: Podcasty i &YouTube",
     SessionId.TIDAL: "Sesja: &TIDAL",

@@ -67,6 +67,7 @@ class ReleaseProfile:
 
 _COMMON_CAPABILITIES = (
     "session.files",
+    "session.listen",
     "session.radio",
     "session.podcasts-youtube",
     "session.wiim",
@@ -106,6 +107,7 @@ TEST_PROFILE = ReleaseProfile(
         "radioarchiwista",
         "appleMusic",
         "heos",
+        "listen",
     ),
     capabilities=_COMMON_CAPABILITIES
     + (

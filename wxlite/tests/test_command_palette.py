@@ -45,6 +45,27 @@ def test_palette_entries_are_unique_user_facing_actions_for_the_session() -> Non
     assert any(entry.action is Action.RECORD_TOGGLE for entry in radio)
 
 
+def test_listen_commands_match_menu_and_protect_source_files() -> None:
+    menu_actions = {
+        item.action
+        for menu in menu_model.menus_for_session(SessionId.LISTEN)
+        for item in menu.items
+        if item.action is not None
+    }
+    palette_actions = {
+        item.action for item in entries_for_session(SessionId.LISTEN)
+    }
+    assert menu_actions == palette_actions
+    assert {
+        Action.OPEN_FILE_DIALOG, Action.VIEW_SAVED_QUEUE,
+        Action.SEEK_FORWARD_10, Action.SESSION_OPTIONS,
+    } <= menu_actions
+    assert not {
+        Action.CUT_FILE, Action.RECYCLE_SELECTED,
+        Action.VIEW_ALL_FILES, Action.RENAME_LOCAL_FILE,
+    } & menu_actions
+
+
 def test_palette_filter_is_accent_insensitive_and_requires_every_word() -> None:
     entries = entries_for_session(SessionId.RADIO)
     result = filter_entries(entries, "paleta polecen")

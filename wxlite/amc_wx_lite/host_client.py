@@ -881,12 +881,14 @@ class LiteHostClient:
         rate: float,
         title: str | None = None,
         position_seconds: float | None = None,
+        session_id: str = "files",
     ) -> Any:
         args: dict[str, Any] = {
             "path": path,
             "id": item_id or f"file:{path}",
             "volume": volume,
             "rate": rate,
+            "sessionId": session_id,
         }
         if title:
             args["title"] = title
@@ -2636,6 +2638,20 @@ class LiteHostClient:
 
     def queue_status(self) -> Any:
         return self.call("queue.status", timeout=5.0)
+
+    def remove_completed_podcast_from_queue(self, episode_id: str) -> Any:
+        return self.call(
+            "podcast.removeCompletedFromQueue",
+            {"episodeId": episode_id},
+            timeout=10.0,
+        )
+
+    def queue_configure_completion(self, remove_after_playback: bool) -> Any:
+        return self.call(
+            "queue.configureCompletion",
+            {"removeAfterPlayback": bool(remove_after_playback)},
+            timeout=5.0,
+        )
 
     def queue_toggle_membership(
         self,

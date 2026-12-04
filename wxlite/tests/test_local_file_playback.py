@@ -33,7 +33,11 @@ def test_file_from_outside_is_current_for_f6_and_page_down() -> None:
     opened = rows[1]
 
     intents = nav.play_local_file(opened.path, "02 Rama")
-    assert intents == [PlayTrack(opened.path, opened.item_id, "02 Rama")]
+    assert intents == [PlayTrack(
+        opened.path, opened.item_id, "02 Rama",
+        session_id=SessionId.LISTEN, position_seconds=0.0,
+    )]
+    nav.switch_session(SessionId.LISTEN)
     # Odtwarzacz otwiera się dopiero na F6, jak dotąd.
     assert nav.session.view is View.LIST
     # Zanim folder się wczyta, Page Down nie ma dokąd iść, ale nie szuka
@@ -46,9 +50,9 @@ def test_file_from_outside_is_current_for_f6_and_page_down() -> None:
 
     assert nav.show_player() == [Announce("Odtwarzacz, 02 Rama")]
     assert nav.session.view is View.PLAYER
-    assert nav.step_playback_source(True)[0] == PlayTrack(
-        rows[2].path, rows[2].item_id, rows[2].title
-    )
+    assert nav.step_playback_source(True) == [
+        Announce("To ostatni element listy źródłowej")
+    ]
 
 
 def test_both_histories_open_local_files_without_forcing_a_start_position(tmp_path) -> None:
@@ -80,12 +84,11 @@ def test_file_from_outside_replaces_track_played_earlier_from_the_list() -> None
     rows = _tracks(FOLDER, "01 Lustro", "02 Rama", "03 Drzwi")
 
     nav.play_local_file(rows[1].path, "02 Rama")
-    nav.apply_folder(FOLDER, rows, preferred_id=rows[1].item_id)
+    nav.switch_session(SessionId.LISTEN)
 
     assert nav.show_player() == [Announce("Odtwarzacz, 02 Rama")]
-    assert nav.step_playback_source(True)[0] == PlayTrack(
-        rows[2].path, rows[2].item_id, rows[2].title
-    )
+    assert nav.sessions[SessionId.FILES].now_playing_id == old[0].item_id
+    assert nav.sessions[SessionId.FILES].folder_path == r"C:\Inne"
 
 
 def test_returning_to_folder_keeps_single_track_source_chosen_by_enter() -> None:
@@ -112,7 +115,7 @@ def test_file_missing_from_folder_listing_keeps_its_own_source() -> None:
     nav.play_local_file(playlist, "lista")
     nav.apply_folder(FOLDER, rows, preferred_id=f"file:{playlist}")
 
-    assert [row.item_id for row in nav.session.playback_source_rows] == [
+    assert [row.item_id for row in nav.sessions[SessionId.LISTEN].playback_source_rows] == [
         f"file:{playlist}"
     ]
 
@@ -127,6 +130,7 @@ def test_shell_open_goes_through_navigator(tmp_path: Path, monkeypatch) -> None:
         navigator=nav,
         announcer=SimpleNamespace(say=lambda _message: None),
         _switch_session=nav.switch_session,
+        _ensure_listen_session=lambda: True,
         _run=ran.extend,
         _open_folder=lambda path, preferred_id=None: folders.append((path, preferred_id)),
     )
@@ -136,6 +140,35 @@ def test_shell_open_goes_through_navigator(tmp_path: Path, monkeypatch) -> None:
         frame, ShellRequest(files=(str(song),), add_to_queue=False)
     )
 
-    assert ran == [PlayTrack(str(song), f"file:{song}", "02 Rama")]
-    assert nav.sessions[SessionId.FILES].now_playing_id == f"file:{song}"
-    assert folders == [(str(tmp_path), f"file:{song}")]
+    assert ran == [PlayTrack(
+        str(song), f"file:{song}", "02 Rama",
+        session_id=SessionId.LISTEN, position_seconds=0.0,
+    )]
+    assert nav.sessions[SessionId.LISTEN].now_playing_id == f"file:{song}"
+    assert folders == []
+
+
+def test_listen_removes_only_naturally_finished_item() -> None:
+    nav = Navigator()
+    first, second = _tracks(FOLDER, "01 Lustro", "02 Rama")
+    nav.play_local_file(first.path, first.title)
+    nav.play_local_file(second.path, second.title)
+    nav.switch_session(SessionId.LISTEN)
+    assert len(nav.session.model.rows) == 2
+    # Ręczne przejście nie usuwa pominiętej pozycji.
+    nav.step_playback_source(False)
+    assert len(nav.session.model.rows) == 2
+    continuation = nav.finish_listen_after_end(first.item_id, remove=True)
+    assert continuation[0] == PlayTrack(
+        second.path, second.item_id, second.title,
+        session_id=SessionId.LISTEN, position_seconds=0.0,
+    )
+    assert [row.item_id for row in nav.session.model.rows] == [second.item_id]
+
+
+def test_listen_can_keep_finished_item_in_queue() -> None:
+    nav = Navigator()
+    only = _tracks(FOLDER, "01 Lustro")[0]
+    nav.play_local_file(only.path, only.title)
+    assert nav.finish_listen_after_end(only.item_id, remove=False) == []
+    assert [row.item_id for row in nav.sessions[SessionId.LISTEN].model.rows] == [only.item_id]

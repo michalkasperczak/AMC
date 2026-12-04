@@ -233,12 +233,14 @@ class Menu:
 
 SEPARATOR = MenuItem(is_separator=True)
 FILES_ONLY = (SessionId.FILES,)
+FILE_OPEN_SESSIONS = (SessionId.FILES, SessionId.LISTEN)
 LOCAL_VIDEO_SESSIONS = (SessionId.FILES, SessionId.PODCASTS)
 PODCASTS_ONLY = (SessionId.PODCASTS,)
 RADIOARCHIWISTA_ONLY = (SessionId.RADIOARCHIWISTA,)
 RADIO_ONLY = (SessionId.RADIO,)
 STABLE_TIMELINE_SESSIONS = (
     SessionId.FILES,
+    SessionId.LISTEN,
     SessionId.PODCASTS,
     SessionId.SPOTIFY,
     SessionId.RADIOARCHIWISTA,
@@ -262,14 +264,14 @@ HEOS_ONLY = (SessionId.HEOS,)
 SPOTIFY_ONLY = (SessionId.SPOTIFY,)
 APPLE_MUSIC_ONLY = (SessionId.APPLE_MUSIC,)
 FRONTIER_SMART_ONLY = (SessionId.FRONTIER_SMART,)
-LOCAL_MEDIA = (SessionId.FILES, SessionId.PODCASTS)
+LOCAL_MEDIA = (SessionId.FILES, SessionId.LISTEN, SessionId.PODCASTS)
 PLAYBACK_RATE_SESSIONS = LOCAL_MEDIA + (SessionId.RADIOARCHIWISTA,)
 QUEUE_SESSIONS = (
     SessionId.FILES, SessionId.PODCASTS, SessionId.TIDAL,
     SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA, SessionId.HEOS,
 )
 PLAY_NEXT_SESSIONS = (SessionId.FILES, SessionId.PODCASTS, SessionId.RADIOARCHIWISTA)
-LOCAL_AUDIO = (SessionId.FILES, SessionId.RADIO, SessionId.PODCASTS)
+LOCAL_AUDIO = (SessionId.FILES, SessionId.LISTEN, SessionId.RADIO, SessionId.PODCASTS)
 NETWORK_AUDIO_SOURCES = (*LOCAL_AUDIO, SessionId.RADIOARCHIWISTA, SessionId.TIDAL)
 LOCAL_PLAYLISTS = (SessionId.FILES, SessionId.RADIO, SessionId.PODCASTS)
 SESSION_AUDIO_OUTPUTS = (*LOCAL_AUDIO, SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA, SessionId.TIDAL)
@@ -282,6 +284,7 @@ INPUT_TIME_SESSIONS = (*LOCAL_MEDIA, SessionId.SPOTIFY, SessionId.TIDAL, Session
 INPUT_PERCENT_SESSIONS = (*INPUT_TIME_SESSIONS, SessionId.RADIO)
 PLAYER_SESSIONS = (
     SessionId.FILES,
+    SessionId.LISTEN,
     SessionId.RADIO,
     SessionId.PODCASTS,
     SessionId.WIIM,
@@ -290,6 +293,33 @@ PLAYER_SESSIONS = (
     SessionId.FRONTIER_SMART,
     SessionId.TIDAL,
 )
+
+# Odsłuch przechowuje tylko tymczasową listę plików. Menu, paleta, dispatcher
+# i pomoc kontekstowa korzystają z jednego zbioru dostępnych poleceń.
+LISTEN_SUPPORTED_ACTIONS = frozenset({
+    *session_order_model.SESSION_ACTIONS.values(),
+    Action.OPEN_FILE_DIALOG, Action.ACTIVATE, Action.QUICK_INFORMATION,
+    Action.ITEM_PROPERTIES, Action.COPY_NAME, Action.COPY_ADDRESS,
+    Action.FOCUS_FILTER, Action.VIEW_SAVED_QUEUE,
+    Action.SEARCH_CURRENT, Action.SEARCH_ALL, Action.COMMAND_PALETTE,
+    Action.PLAY_PAUSE, Action.TOGGLE_MUTE, Action.SHOW_PLAYER,
+    Action.SHOW_LIST, Action.SHOW_ACTIVE_PLAYBACK,
+    Action.SESSION_LIST, Action.SESSION_ENABLE,
+    Action.SESSION_DISABLE_CURRENT, Action.PREVIOUS_SESSION,
+    Action.NEXT_SESSION, Action.VIEW_BACK, Action.VIEW_FORWARD,
+    Action.SELECT_AUDIO_OUTPUT, Action.PREVIOUS_AUDIO_OUTPUT,
+    Action.NEXT_AUDIO_OUTPUT, Action.SESSION_OPTIONS,
+    Action.GENERAL_SETTINGS, Action.EXPORT_BACKUP, Action.IMPORT_BACKUP,
+    Action.COMMON_DATA_STATUS, Action.HELP, Action.KEYBOARD_HELP,
+    Action.CHECK_APPLICATION_UPDATE, Action.UPDATE_MEDIA_COMPONENTS,
+    Action.REPORT_PROBLEM, Action.VERSION_INFO, Action.RECORD_STOP_ALL,
+    Action.VIEW_ACTIVE_RECORDINGS, Action.VIEW_RECORDED_RADIO_FILES,
+    Action.VIEW_RADIO_RECOGNITION_HISTORY,
+    *(
+        action for action in Action
+        if action.name.startswith(("SEEK_", "RATE_", "TIME_"))
+    ),
+})
 
 
 def menus_for_session(
@@ -308,6 +338,7 @@ def menus_for_session(
 
     overrides = normalize_shortcut_overrides(shortcut_overrides)
     supported = {
+        SessionId.LISTEN: LISTEN_SUPPORTED_ACTIONS,
         SessionId.TIDAL: TIDAL_SUPPORTED_ACTIONS,
         SessionId.WIIM: WIIM_SUPPORTED_ACTIONS,
         SessionId.SONOS: SONOS_SUPPORTED_ACTIONS,
@@ -365,6 +396,7 @@ def menus_for_session(
                 # dostępu, nie zmieniając właściwych skrótów Ctrl+Alt+1–3.
                 access_keys = {
                     SessionId.FILES: "d12",
+                    SessionId.LISTEN: "cdg",
                     SessionId.RADIO: "cgj",
                     SessionId.PODCASTS: "gj2",
                     SessionId.TIDAL: "cdf",
@@ -529,7 +561,7 @@ def build_menus(
             # Nie robimy z zadnej pozycji akceleratora okna, bo pierwsza
             # widoczna pozycja przejelaby gest przed resolverem sesji.
             MenuItem("Otwórz &plik", Action.OPEN_FILE_DIALOG, shortcut="Ctrl+O",
-                     accelerator=False, visible_sessions=FILES_ONLY),
+                     accelerator=False, visible_sessions=FILE_OPEN_SESSIONS),
             MenuItem("Otwórz &folder", Action.OPEN_FOLDER_DIALOG,
                      shortcut="Ctrl+Shift+O", visible_sessions=FILES_ONLY),
             MenuItem(
@@ -963,7 +995,7 @@ def build_menus(
             #   MainWindow.xaml:487 "_Kolejka"              Ctrl+Q
             MenuItem("&Historia odtwarzania", Action.VIEW_HISTORY, shortcut="Ctrl+H"),
             MenuItem("&Kolejka", Action.VIEW_SAVED_QUEUE, shortcut="Ctrl+Q",
-                     visible_sessions=QUEUE_SESSIONS),
+                     visible_sessions=(*QUEUE_SESSIONS, SessionId.LISTEN)),
             # NIE "Zakładki" jak MainWindow.xaml:489. Tamta pozycja (Ctrl+B,
             # ViewBookmarks -> GetForDisplay) pokazuje WSZYSTKIE zakladki; my
             # mamy port GetForItem, czyli zakladki JEDNEGO zaznaczonego pliku.

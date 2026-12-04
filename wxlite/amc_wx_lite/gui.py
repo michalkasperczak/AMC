@@ -7889,6 +7889,7 @@ class SessionOptionsDialog(wx.Dialog):
         self.rate = None
         self.enter_behavior = None
         self.preset_behavior = None
+        self.queue_completion = None
         self.automatic_track_announcements = None
         self.message_controls: dict[str, wx.Choice] = {}
 
@@ -7928,6 +7929,20 @@ class SessionOptionsDialog(wx.Dialog):
                     ("Pozostań na liście", False),
                 ),
                 overrides.open_player_on_preset,
+            )
+
+        if self._caps.supports_queue_completion_removal:
+            inherited_completion = (
+                "Jak ustawienie ogólne: usuwaj po odsłuchaniu"
+                if session_options.resolve_remove_from_queue_after_playback(
+                    options, overrides)
+                else "Jak ustawienie ogólne: zachowaj w kolejce"
+            )
+            self.queue_completion = self._add_choice(
+                panel, grid, "Po &odsłuchaniu utworu z kolejki:",
+                "Po odsłuchaniu utworu z kolejki",
+                ((inherited_completion, None), ("Tak, usuń", True), ("Nie, zachowaj", False)),
+                overrides.remove_from_queue_after_playback,
             )
 
         if self._caps.supports_automatic_track_announcements:
@@ -8183,6 +8198,7 @@ class SessionOptionsDialog(wx.Dialog):
             pause_on_player_exit=self._value(self.pause),
             open_player_on_enter=self._value(self.enter_behavior),
             open_player_on_preset=self._value(self.preset_behavior),
+            remove_from_queue_after_playback=self._value(self.queue_completion),
             automatic_track_announcements=self._value(
                 self.automatic_track_announcements
             ),
@@ -9540,6 +9556,19 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
         self.pause.SetName("Wstrzymuj odtwarzanie po wyjściu z odtwarzacza")
         self.pause.SetValue(options.pause_on_player_exit)
 
+        self.remove_from_queue_after_playback = wx.CheckBox(
+            general, label="&Usuwaj z kolejki po odsłuchaniu"
+        )
+        self.remove_from_queue_after_playback.SetName(
+            "Usuwaj z kolejki po odsłuchaniu"
+        )
+        self.remove_from_queue_after_playback.SetHelpText(
+            "Usuwa pozycję z kolejki po jej naturalnym zakończeniu. Plik na dysku pozostaje."
+        )
+        self.remove_from_queue_after_playback.SetValue(
+            options.remove_from_queue_after_playback
+        )
+
         self.follow = wx.CheckBox(
             general,
             label="Po wyjściu ustaw &fokus na aktualnie odtwarzanym elemencie",
@@ -9614,6 +9643,7 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
 
         for control in (
             self.pause,
+            self.remove_from_queue_after_playback,
             self.follow,
             self.open_preset,
             self.radio_enter,
@@ -11534,6 +11564,9 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
                 max(0, self.title_position.GetSelection())
             ],
             "pause_on_player_exit": self.pause.GetValue(),
+            "remove_from_queue_after_playback": (
+                self.remove_from_queue_after_playback.GetValue()
+            ),
             "session_order": [session.value for session in self._session_order],
             "global_search_session_ids": [
                 *self._unavailable_global_search_ids,
@@ -12133,6 +12166,10 @@ class LiteFrame(wx.Frame):
             self.list_panel, self.navigator.sessions[SessionId.FILES].model, "Pliki lokalne",
             self.navigator.sessions[SessionId.FILES], virtual=True,
         )
+        self.listen_list = MediaListCtrl(
+            self.list_panel, self.navigator.sessions[SessionId.LISTEN].model, "Odsłuch",
+            self.navigator.sessions[SessionId.LISTEN],
+        )
         self.radio_list = MediaListCtrl(
             self.list_panel, self.navigator.sessions[SessionId.RADIO].model, "Stacje radiowe",
             self.navigator.sessions[SessionId.RADIO],
@@ -12191,6 +12228,7 @@ class LiteFrame(wx.Frame):
             "Urządzenia i grupy HEOS",
             self.navigator.sessions[SessionId.HEOS],
         )
+        self.listen_list.Hide()
         self.radio_list.Hide()
         self.podcasts_list.Hide()
         self.tidal_list.Hide()
@@ -12205,6 +12243,7 @@ class LiteFrame(wx.Frame):
         list_sizer.Add(self.filter_label, 0, wx.BOTTOM, 3)
         list_sizer.Add(self.filter_box, 0, wx.EXPAND | wx.BOTTOM, 8)
         list_sizer.Add(self.files_list, 1, wx.EXPAND)
+        list_sizer.Add(self.listen_list, 1, wx.EXPAND)
         list_sizer.Add(self.radio_list, 1, wx.EXPAND)
         list_sizer.Add(self.podcasts_list, 1, wx.EXPAND)
         list_sizer.Add(self.tidal_list, 1, wx.EXPAND)
@@ -13591,6 +13630,7 @@ class LiteFrame(wx.Frame):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_player_shortcut_hook)
         for control in (
             self.files_list,
+            self.listen_list,
             self.radio_list,
             self.podcasts_list,
             self.tidal_list,
@@ -15986,6 +16026,7 @@ class LiteFrame(wx.Frame):
             )
             for session in (
                 SessionId.FILES,
+                SessionId.LISTEN,
                 SessionId.RADIO,
                 SessionId.PODCASTS,
                 SessionId.SPOTIFY,
@@ -16054,6 +16095,17 @@ class LiteFrame(wx.Frame):
             try:
                 client.start()
                 client.hello()
+                optional_step(
+                    "zachowanie kolejki po odsłuchaniu",
+                    lambda: getattr(
+                        client, "queue_configure_completion", lambda _value: None
+                    )(
+                        session_options.resolve_remove_from_queue_after_playback(
+                            self.options,
+                            session_options.effective_overrides(self.state, SessionId.FILES),
+                        )
+                    ),
+                )
                 optional_step(
                     "sprawdzenie publicznych transmisji YouTube",
                     lambda: youtube_broadcast_capabilities_after_start.append(
@@ -16195,6 +16247,107 @@ class LiteFrame(wx.Frame):
         """Zdarzenie z WATKU silnika - przerzucamy do GUI przez CallAfter."""
         wx.CallAfter(self._handle_engine_event, name, data)
 
+    def _remove_private_queue_completed(
+        self, session: SessionId, item_id: str,
+    ) -> None:
+        """Usuń potwierdzony koniec tylko z kolejki właściwej usługi."""
+        if not item_id or not session_options.resolve_remove_from_queue_after_playback(
+            self.options, session_options.effective_overrides(self.state, session)
+        ):
+            return
+        if session is SessionId.SPOTIFY:
+            previous = list(self._spotify_queue_rows)
+            updated = [row for row in previous if row.item_id != item_id]
+            if len(updated) == len(previous):
+                return
+            old_payload = list(self.state.spotify_queue_items)
+            self.state.spotify_queue_items = spotify_queue_payload(updated)
+        elif session is SessionId.TIDAL:
+            previous = list(self._tidal_queue_rows)
+            updated = [row for row in previous if row.item_id != item_id]
+            if len(updated) == len(previous):
+                return
+            old_payload = list(self.state.tidal_queue_items)
+            self.state.tidal_queue_items = tidal_queue_payload(updated)
+        else:
+            return
+        if not self._save_state():
+            if session is SessionId.SPOTIFY:
+                self.state.spotify_queue_items = old_payload
+            else:
+                self.state.tidal_queue_items = old_payload
+            return
+        if session is SessionId.SPOTIFY:
+            self._spotify_queue_rows = updated
+            view = LibraryView.SPOTIFY_QUEUE
+        else:
+            self._tidal_queue_rows = updated
+            view = LibraryView.TIDAL_QUEUE
+        state = self.navigator.sessions[session]
+        if state.library_view is view:
+            state.model.replace(updated, preferred_id=state.model.selected_id)
+            if self.navigator.active is session:
+                self._sync_views()
+
+    def _remove_podcast_queue_completed(self, episode_id: str) -> None:
+        if (
+            not episode_id or self.client is None
+            or not session_options.resolve_remove_from_queue_after_playback(
+                self.options,
+                session_options.effective_overrides(self.state, SessionId.PODCASTS),
+            )
+        ):
+            return
+        client = self.client
+        self.runner.submit(
+            "podcast-completed-queue",
+            lambda: client.remove_completed_podcast_from_queue(episode_id),
+            lambda payload: self._open_podcast_aggregate(
+                OpenPodcastAggregateView(LibraryView.PODCAST_QUEUE)
+            ) if (payload or {}).get("changed") and (
+                self.navigator.active is SessionId.PODCASTS
+                and self.navigator.session.library_view is LibraryView.PODCAST_QUEUE
+                and self.navigator.session.view is View.LIST
+            ) else None,
+            lambda error: self.announcer.say(
+                f"Nie usunięto odsłuchanego odcinka z kolejki: {error}"
+            ),
+        )
+
+    def _remove_archive_queue_completed(self, item_id: str) -> None:
+        if (
+            not item_id
+            or not session_options.resolve_remove_from_queue_after_playback(
+                self.options,
+                session_options.effective_overrides(
+                    self.state, SessionId.RADIOARCHIWISTA
+                ),
+            )
+        ):
+            return
+        source = self._radioarchiwista_source()
+        if source is None:
+            return
+
+        def done(removed: bool) -> None:
+            state = self.navigator.sessions[SessionId.RADIOARCHIWISTA]
+            if removed and state.library_view is LibraryView.RADIOARCHIWISTA_QUEUE:
+                state.model.replace(
+                    [row for row in state.model.rows if row.item_id != item_id],
+                    preferred_id=state.model.selected_id,
+                )
+                if self.navigator.active is SessionId.RADIOARCHIWISTA:
+                    self._sync_views()
+
+        self.runner.submit(
+            "archive-completed-queue",
+            lambda: source.remove_completed_queue_item(item_id),
+            done,
+            lambda error: self.announcer.say(
+                f"Nie usunięto odsłuchanego nagrania z kolejki: {error}"
+            ),
+        )
+
     def _handle_engine_event(self, name: str, data: dict) -> None:
         if name == "mirror.failed":
             self.announcer.say(str(data.get("message") or "Utracono dublowanie dźwięku"))
@@ -16211,6 +16364,10 @@ class LiteFrame(wx.Frame):
             adapter = self._tidal_native_adapter
             if adapter is not None:
                 adapter.handle_host_event(name, data)
+            if name == "playback.ended":
+                self._remove_private_queue_completed(
+                    SessionId.TIDAL, str(data.get("id") or "")
+                )
             return
         if name == "audio.outputFallback":
             paused = bool(data.get("paused"))
@@ -16333,7 +16490,7 @@ class LiteFrame(wx.Frame):
                     target = SessionId(str(data.get("sessionId")))
                 except ValueError:
                     target = self._pending_playback_session
-                if target not in (SessionId.FILES, SessionId.PODCASTS, SessionId.RADIOARCHIWISTA):
+                if target not in (SessionId.FILES, SessionId.LISTEN, SessionId.PODCASTS, SessionId.RADIOARCHIWISTA):
                     target = SessionId.FILES
                 archive_row = None
                 if target is SessionId.RADIOARCHIWISTA:
@@ -16354,6 +16511,11 @@ class LiteFrame(wx.Frame):
                         target, archive_row, replay_supported=True,
                     )
                 self._playing_session = target
+                for local_session in (
+                    SessionId.FILES, SessionId.LISTEN,
+                    SessionId.PODCASTS, SessionId.RADIOARCHIWISTA,
+                ):
+                    self._playing_sessions.discard(local_session)
                 self._playing_sessions.add(target)
                 if target is SessionId.PODCASTS:
                     self._podcast_checkpoint_active = True
@@ -16442,12 +16604,15 @@ class LiteFrame(wx.Frame):
             ended_session: SessionId | None = None
             if engine == "spotify":
                 ended_session = SessionId.SPOTIFY
+                self._remove_private_queue_completed(
+                    SessionId.SPOTIFY, str(data.get("id") or "")
+                )
             elif engine == "files":
                 try:
                     candidate = SessionId(str(data.get("sessionId")))
                 except ValueError:
                     candidate = getattr(self, "_playing_session", None)
-                if candidate in (SessionId.FILES, SessionId.PODCASTS, SessionId.RADIOARCHIWISTA):
+                if candidate in (SessionId.FILES, SessionId.LISTEN, SessionId.PODCASTS, SessionId.RADIOARCHIWISTA):
                     ended_session = candidate
                 elif SessionId.RADIOARCHIWISTA in playing_sessions:
                     ended_session = SessionId.RADIOARCHIWISTA
@@ -16455,7 +16620,22 @@ class LiteFrame(wx.Frame):
                     ended_session = SessionId.PODCASTS
                 else:
                     ended_session = SessionId.FILES
+            if ended_session is SessionId.PODCASTS:
+                self._remove_podcast_queue_completed(str(data.get("id") or ""))
+            if ended_session is SessionId.RADIOARCHIWISTA:
+                self._remove_archive_queue_completed(str(data.get("id") or ""))
             if not data.get("queueContinues") and ended_session is not None:
+                if ended_session is SessionId.LISTEN:
+                    continuation = self.navigator.finish_listen_after_end(
+                        str(data.get("id") or ""),
+                        remove=session_options.resolve_remove_from_queue_after_playback(
+                            self.options,
+                            session_options.effective_overrides(self.state, SessionId.LISTEN),
+                        ),
+                    )
+                    self._run(continuation)
+                    if continuation:
+                        return
                 if ended_session is SessionId.RADIOARCHIWISTA:
                     continuation = self.navigator.continue_radioarchiwista_queue_after_end()
                     if continuation:
@@ -16472,7 +16652,7 @@ class LiteFrame(wx.Frame):
                 )
                 continuation = (
                     continue_source(ended_session, str(data.get("id") or ""))
-                    if callable(continue_source)
+                    if callable(continue_source) and ended_session is not SessionId.LISTEN
                     else []
                 )
                 if continuation:
@@ -19256,6 +19436,12 @@ class LiteFrame(wx.Frame):
                 "Do podcastów wrócisz skrótem Ctrl+L"
             )
             return
+        if (
+            self.navigator.active is SessionId.LISTEN
+            and action not in menu_model.LISTEN_SUPPORTED_ACTIONS
+        ):
+            self.announcer.say("Ta funkcja nie jest dostępna w Odsłuchu")
+            return
         if self.navigator.active is SessionId.TIDAL:
             if action is Action.SHOW_PLAYER and not self._tidal_native_has_playback:
                 self.announcer.say(
@@ -19344,6 +19530,9 @@ class LiteFrame(wx.Frame):
         if action is Action.SESSION_FILES:
             self._transient_preview_return = None
             self._switch_session(SessionId.FILES)
+        elif action is Action.SESSION_LISTEN:
+            self._transient_preview_return = None
+            self._switch_session(SessionId.LISTEN)
         elif action is Action.SESSION_RADIO:
             self._transient_preview_return = None
             self._switch_session(SessionId.RADIO)
@@ -20024,6 +20213,10 @@ class LiteFrame(wx.Frame):
         elif action is Action.VIEW_HISTORY:
             self._show_playback_history_preview()
         elif action is Action.VIEW_SAVED_QUEUE:
+            if self.navigator.active is SessionId.LISTEN:
+                self._run(self.navigator.back_to_list())
+                self.announcer.say("Kolejka odsłuchu")
+                return
             if self.navigator.active is SessionId.RADIO:
                 self.announcer.say("Kolejka nie jest dostępna w Radiu")
                 return
@@ -20997,6 +21190,7 @@ class LiteFrame(wx.Frame):
             self._refresh_menu_state()
         self.session_label.SetLabel(i18n.ui_text({
             SessionId.FILES: "Pliki lokalne",
+            SessionId.LISTEN: "Odsłuch",
             SessionId.RADIO: "Radio",
             SessionId.PODCASTS: "Podcasty i YouTube",
             SessionId.TIDAL: "TIDAL",
@@ -21067,6 +21261,7 @@ class LiteFrame(wx.Frame):
         all_lists = tuple(
             candidate for candidate in (
                 getattr(self, "files_list", None),
+                getattr(self, "listen_list", None),
                 getattr(self, "radio_list", None),
                 getattr(self, "podcasts_list", None),
                 getattr(self, "tidal_list", None),
@@ -21137,7 +21332,7 @@ class LiteFrame(wx.Frame):
         self.panel.Layout()
 
         if self.navigator.active in (
-            SessionId.FILES, SessionId.RADIO, SessionId.PODCASTS,
+            SessionId.FILES, SessionId.LISTEN, SessionId.RADIO, SessionId.PODCASTS,
             SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA,
         ):
             snapshot = getattr(self, "_transport_status_by_session", {}).get(
@@ -21170,7 +21365,7 @@ class LiteFrame(wx.Frame):
         if (
             previous_status_session is not self.navigator.active
             and self.navigator.active in (
-                SessionId.FILES, SessionId.RADIO, SessionId.PODCASTS,
+                SessionId.FILES, SessionId.LISTEN, SessionId.RADIO, SessionId.PODCASTS,
                 SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA,
             )
         ):
@@ -21260,6 +21455,8 @@ class LiteFrame(wx.Frame):
         # wartosci z gory i pytal o ``podcasts_list`` nawet przy sesji Plikow.
         if self.navigator.active is SessionId.FILES:
             return self.files_list
+        if self.navigator.active is SessionId.LISTEN:
+            return self.listen_list
         if self.navigator.active is SessionId.RADIO:
             return self.radio_list
         if self.navigator.active is SessionId.PODCASTS:
@@ -21416,6 +21613,18 @@ class LiteFrame(wx.Frame):
         event.Skip()
 
     def _activate(self) -> None:
+        state = self.navigator.session
+        row = state.model.selected_row
+        if (
+            self.navigator.active is SessionId.FILES
+            and state.library_view is LibraryView.RECORDED_RADIO_FILES
+            and row is not None and row.kind == "track" and row.path
+        ):
+            if not self._ensure_listen_session():
+                return
+            self._switch_session(SessionId.LISTEN)
+            self._run(self.navigator.play_local_file(row.path, row.title))
+            return
         self._run(self.navigator.activate_selected(
             open_player_on_activation=self._session_open_player_on_enter(
                 self.navigator.active
@@ -23615,6 +23824,21 @@ class LiteFrame(wx.Frame):
             material_id=entry.target_id,
         ))
 
+    def _ensure_listen_session(self) -> bool:
+        """Włącz Odsłuch na końcu, zachowując istniejące skróty sesji."""
+        ordered = list(session_order.normalize(self.options.session_order))
+        if SessionId.LISTEN in ordered:
+            return True
+        previous = list(self.options.session_order)
+        self.options.session_order = [
+            *(session.value for session in ordered), SessionId.LISTEN.value
+        ]
+        if not self._save_state():
+            self.options.session_order = previous
+            return False
+        self._build_menu()
+        return True
+
     def _switch_session(
         self,
         session_id: SessionId,
@@ -23704,6 +23928,7 @@ class LiteFrame(wx.Frame):
 
         ready = {
             SessionId.FILES: "Gotowa",
+            SessionId.LISTEN: "Gotowa",
             SessionId.RADIO: "Gotowa",
             SessionId.PODCASTS: "Gotowa",
             SessionId.WIIM: (
@@ -32120,9 +32345,10 @@ class LiteFrame(wx.Frame):
             self.announcer.say("Jednocześnie można otworzyć jeden plik")
             return
         path = files[0]
-        self._switch_session(SessionId.FILES)
+        if not self._ensure_listen_session():
+            return
+        self._switch_session(SessionId.LISTEN)
         self._run(self.navigator.play_local_file(path, Path(path).stem))
-        self._open_folder(str(Path(path).parent), preferred_id=f"file:{path}")
 
     def _add_shell_files_to_queue(self, files: tuple[str, ...]) -> None:
         """Dodaj pliki idempotentnie i nie zmieniaj bieżącej sesji ani fokusu."""
@@ -33614,10 +33840,10 @@ class LiteFrame(wx.Frame):
             if dialog.ShowModal() != wx.ID_OK:
                 return
             path = dialog.GetPath()
-            self._switch_session(SessionId.FILES)
+            if not self._ensure_listen_session():
+                return
+            self._switch_session(SessionId.LISTEN)
             self._run(self.navigator.play_local_file(path, Path(path).stem))
-            folder = str(Path(path).parent)
-            self._open_folder(folder, preferred_id=f"file:{path}")
 
     # ----------------------------------------------------------- odtwarzanie
 
@@ -33680,18 +33906,19 @@ class LiteFrame(wx.Frame):
         if client is None:
             self.announcer.say("Silnik nie dziala, nie moge odtworzyc")
             return
-        self._pending_playback_session = SessionId.FILES
+        playback_session = intent.session_id
+        self._pending_playback_session = playback_session
 
         def work() -> dict:
             session_options.configure_resume_preferences(
                 client, self.state, self._remember_local_playback_positions
             )
             client.configure_audio(
-                sessionId=SessionId.FILES.value,
+                sessionId=playback_session.value,
                 **session_options.resolve_audio_payload(
                     self.options,
                     session_options.effective_overrides(
-                        self.state, SessionId.FILES
+                        self.state, playback_session
                     ),
                 )
             )
@@ -33699,22 +33926,28 @@ class LiteFrame(wx.Frame):
                 intent.path,
                 item_id=intent.item_id,
                 volume=self.options.volume,
-                rate=self._session_default_rate(SessionId.FILES),
+                rate=self._session_default_rate(playback_session),
                 title=intent.title,
+                session_id=playback_session.value,
                 # Skok zakladki jedzie Z TYM SAMYM zadaniem, nie osobnym seek.
                 position_seconds=intent.position_seconds,
             )
 
         def done(_payload: dict) -> None:
-            self._playing_session = SessionId.FILES
-            self._playing_sessions.add(SessionId.FILES)
+            self._playing_session = playback_session
+            for local_session in (
+                SessionId.FILES, SessionId.LISTEN,
+                SessionId.PODCASTS, SessionId.RADIOARCHIWISTA,
+            ):
+                self._playing_sessions.discard(local_session)
+            self._playing_sessions.add(playback_session)
             self._refresh_status()
 
         def failed(error: Exception) -> None:
-            if self._pending_playback_session is SessionId.FILES:
+            if self._pending_playback_session is playback_session:
                 self._pending_playback_session = None
             self._run(self.navigator.note_playback_failed(
-                f"Nie udalo sie odtworzyc: {error}", SessionId.FILES
+                f"Nie udalo sie odtworzyc: {error}", playback_session
             ))
 
         self.runner.submit("playback", work, done, failed)
@@ -36192,6 +36425,12 @@ class LiteFrame(wx.Frame):
         order = [row.item_id for row in intent.rows]
 
         def work() -> dict:
+            client.queue_configure_completion(
+                session_options.resolve_remove_from_queue_after_playback(
+                    self.options,
+                    session_options.effective_overrides(self.state, SessionId.FILES),
+                )
+            )
             client.configure_audio(
                 **session_options.resolve_audio_payload(
                     self.options,
@@ -36244,6 +36483,10 @@ class LiteFrame(wx.Frame):
         Zapis profilu służy tylko jako początek, zanim host przyjął kolejkę.
         Pusta zainicjalizowana kolejka nie odtwarza zużytych wpisów z dysku.
         """
+        if self.navigator.active is SessionId.LISTEN:
+            self._run(self.navigator.back_to_list())
+            self.announcer.say("Kolejka odsłuchu")
+            return
         client = self.client
         if client is None:
             self._run(self.navigator.open_library_view(LibraryView.SAVED_QUEUE))
@@ -37221,6 +37464,12 @@ class LiteFrame(wx.Frame):
             return
 
         def work() -> dict:
+            client.queue_configure_completion(
+                session_options.resolve_remove_from_queue_after_playback(
+                    self.options,
+                    session_options.effective_overrides(self.state, SessionId.FILES),
+                )
+            )
             client.configure_audio(
                 **session_options.resolve_audio_payload(
                     self.options,
@@ -37307,6 +37556,12 @@ class LiteFrame(wx.Frame):
         call = client.queue_next if forward else client.queue_previous
 
         def work() -> dict:
+            client.queue_configure_completion(
+                session_options.resolve_remove_from_queue_after_playback(
+                    self.options,
+                    session_options.effective_overrides(self.state, SessionId.FILES),
+                )
+            )
             session_options.configure_resume_preferences(
                 client, self.state, self._remember_local_playback_positions
             )
@@ -37456,13 +37711,16 @@ class LiteFrame(wx.Frame):
         if client is None:
             self.announcer.say("Silnik odsłuchu jest niedostępny")
             return
+        if not self._ensure_listen_session():
+            return
+        self._switch_session(SessionId.LISTEN)
         start_position = recording_monitor_start_for_shortcut(
             self.options.radio_recording_monitor_start, alternate=intent.alternate,
         )
         dialog = RecordingMonitorDialog(
             self, client, self.runner, intent, self.options.volume,
             start_position,
-            message_policy=LiteFrame._session_messages(self, SessionId.RADIO),
+            message_policy=LiteFrame._session_messages(self, SessionId.LISTEN),
         )
         try:
             dialog.ShowModal()
@@ -37950,6 +38208,23 @@ class LiteFrame(wx.Frame):
             ),
         )
 
+    def _configure_queue_completion_policy(self) -> None:
+        client = self.client
+        if client is None:
+            return
+        remove = session_options.resolve_remove_from_queue_after_playback(
+            self.options,
+            session_options.effective_overrides(self.state, SessionId.FILES),
+        )
+        self.runner.submit(
+            "queue-completion-policy",
+            lambda: client.queue_configure_completion(remove),
+            lambda _payload: None,
+            lambda error: self.announcer.say(
+                f"Nie zastosowano ustawienia kolejki: {error}"
+            ),
+        )
+
     def _show_general_playback_options(self) -> None:
         """Ustawienia ogolne wxPython z natychmiastowym, atomowym zapisem."""
         effective_wake = radio_schedule_settings.effective_wake(
@@ -38150,6 +38425,11 @@ class LiteFrame(wx.Frame):
             self.state.options = self.options
             return
         if (
+            previous.get("remove_from_queue_after_playback")
+            != self.options.remove_from_queue_after_playback
+        ):
+            self._configure_queue_completion_policy()
+        if (
             previous["podcast_automatic_refresh_interval_minutes"]
             != self.options.podcast_automatic_refresh_interval_minutes
         ):
@@ -38178,6 +38458,7 @@ class LiteFrame(wx.Frame):
                     )
             for media_list in (
                 self.files_list,
+                self.listen_list,
                 self.radio_list,
                 self.podcasts_list,
                 self.tidal_list,
@@ -38281,6 +38562,15 @@ class LiteFrame(wx.Frame):
 
         def apply_to_host() -> list[str]:
             warnings: list[str] = []
+            try:
+                client.queue_configure_completion(
+                    session_options.resolve_remove_from_queue_after_playback(
+                        self.options,
+                        session_options.effective_overrides(self.state, SessionId.FILES),
+                    )
+                )
+            except Exception:
+                warnings.append("zachowanie kolejki po odsłuchaniu")
             try:
                 client.configure_audio(
                     **session_options.engine_audio_payload(self.state)
@@ -38517,6 +38807,8 @@ class LiteFrame(wx.Frame):
                         self.state, session, poprzednie[session], client=self.client
                     )
                 return
+            if SessionId.FILES in zmienione:
+                self._configure_queue_completion_policy()
             runtime_rates = getattr(self, "_runtime_rate_by_session", None)
             if isinstance(runtime_rates, dict):
                 for session in zmienione:
@@ -39807,6 +40099,7 @@ class LiteFrame(wx.Frame):
             return
         local_sessions = (
             SessionId.FILES,
+            SessionId.LISTEN,
             SessionId.RADIO,
             SessionId.PODCASTS,
             SessionId.SPOTIFY,
@@ -39880,6 +40173,7 @@ class LiteFrame(wx.Frame):
             self._update_window_title()
             if requested_session in (
                 SessionId.FILES,
+                SessionId.LISTEN,
                 SessionId.PODCASTS,
                 SessionId.SPOTIFY,
                 SessionId.RADIOARCHIWISTA,
@@ -40197,6 +40491,7 @@ class LiteFrame(wx.Frame):
 
         if session_id not in (
             SessionId.FILES,
+            SessionId.LISTEN,
             SessionId.PODCASTS,
             SessionId.SPOTIFY,
             SessionId.TIDAL,
@@ -40250,6 +40545,7 @@ class LiteFrame(wx.Frame):
             return
         if active not in (
             SessionId.FILES,
+            SessionId.LISTEN,
             SessionId.PODCASTS,
             SessionId.SPOTIFY,
             SessionId.TIDAL,
@@ -40271,6 +40567,7 @@ class LiteFrame(wx.Frame):
         self._apply_radio_activity_status()
         for session_id in (
             SessionId.FILES,
+            SessionId.LISTEN,
             SessionId.PODCASTS,
             SessionId.SPOTIFY,
             SessionId.TIDAL,
@@ -43612,6 +43909,7 @@ class LiteFrame(wx.Frame):
                 and context.kind == "playlist"
             )
         supported = {
+            SessionId.LISTEN: menu_model.LISTEN_SUPPORTED_ACTIONS,
             SessionId.TIDAL: TIDAL_SUPPORTED_ACTIONS,
             SessionId.SPOTIFY: SPOTIFY_SUPPORTED_ACTIONS,
             SessionId.WIIM: WIIM_SUPPORTED_ACTIONS,

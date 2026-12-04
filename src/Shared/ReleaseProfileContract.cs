@@ -33,6 +33,7 @@ internal static class ReleaseProfileContract
     private static readonly string[] CommonCapabilities =
     [
         "session.files",
+        "session.listen",
         "session.radio",
         "session.podcasts-youtube",
         "session.wiim",
@@ -59,7 +60,7 @@ internal static class ReleaseProfileContract
         "AMC-wx-Lite/cache",
         "AMC-wx-Lite/logs",
         "AccessibleMediaController.Test",
-        ["files", "radio", "podcasts", "tidal", "wiim", "sonos", "spotify", "frontierSmart", "radioarchiwista", "appleMusic", "heos"],
+        ["files", "radio", "podcasts", "tidal", "wiim", "sonos", "spotify", "frontierSmart", "radioarchiwista", "appleMusic", "heos", "listen"],
         CommonCapabilities.Concat(
         [
             "session.spotify",

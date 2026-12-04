@@ -228,7 +228,7 @@ public sealed class DemoMediaSession
         _position = RememberedPosition(CurrentItem);
     }
 
-    public bool PlayRelative(int direction)
+    public bool PlayRelative(int direction, bool removeSkippedQueueItem = true)
     {
         if (!HasCurrentItem || direction == 0) return false;
         var usesQueueNavigation = _queueNavigationActive
@@ -250,7 +250,7 @@ public sealed class DemoMediaSession
         if (usesQueueNavigation)
         {
             _playedQueueItemIds.Add(CurrentItem.Id);
-            ConsumeQueueItem(CurrentItem);
+            if (removeSkippedQueueItem) ConsumeQueueItem(CurrentItem);
         }
         _currentIndex = nextIndex;
         _position = RememberedPosition(CurrentItem);
@@ -677,15 +677,19 @@ public sealed class DemoMediaSession
         _output?.Seek(TimeSpan.Zero);
     }
 
-    public MediaItem? ContinueAfterPlaybackEnded(MediaItem endedItem)
+    public MediaItem? ContinueAfterPlaybackEnded(MediaItem endedItem, bool removeEndedQueueItem = true)
     {
         if (!HasCurrentItem || !string.Equals(CurrentItem.Id, endedItem.Id, StringComparison.Ordinal)) return null;
 
         IsPlaying = false;
         _position = TimeSpan.Zero;
         StoreRememberedPosition(endedItem, TimeSpan.Zero);
-        endedItem.IsInQueue = false;
-        endedItem.IsPlayNext = false;
+        if (removeEndedQueueItem)
+        {
+            endedItem.IsInQueue = false;
+            endedItem.IsPlayNext = false;
+        }
+        _playedQueueItemIds.Add(endedItem.Id);
 
         SynchronizeQueueOrder();
         var orderedQueue = _queueItemIds
@@ -695,12 +699,19 @@ public sealed class DemoMediaSession
             .Select(item => item!)
             .OrderByDescending(item => item.IsPlayNext)
             .ToArray();
-        var next = orderedQueue.FirstOrDefault(item =>
-            item.Id != endedItem.Id && item.IsPlayNext);
+        // A retained item stays visible in the queue, but must not replay
+        // when this listening run reaches its end. Start after the current
+        // item; a direct source outside the queue starts at its first entry.
+        var endedQueueIndex = Array.FindIndex(orderedQueue, item => item.Id == endedItem.Id);
+        var remainingQueue = endedQueueIndex < 0
+            ? orderedQueue.AsEnumerable()
+            : orderedQueue.Skip(endedQueueIndex + 1);
+        var next = remainingQueue.FirstOrDefault(item =>
+            !_playedQueueItemIds.Contains(item.Id) && item.IsPlayNext);
         if (next is null)
         {
-            next = orderedQueue.FirstOrDefault(item =>
-                item.Id != endedItem.Id && item.IsInQueue);
+            next = remainingQueue.FirstOrDefault(item =>
+                !_playedQueueItemIds.Contains(item.Id) && item.IsInQueue);
         }
 
         if (next is not null)

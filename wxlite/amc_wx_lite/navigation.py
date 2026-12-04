@@ -65,6 +65,7 @@ class SessionId(Enum):
     RADIOARCHIWISTA = "radioarchiwista"
     APPLE_MUSIC = "appleMusic"
     HEOS = "heos"
+    LISTEN = "listen"
 
 
 class LibraryView(Enum):
@@ -672,6 +673,7 @@ class PlayTrack:
     path: str
     item_id: str
     title: str
+    session_id: SessionId = SessionId.FILES
     #: Pozycja startowa w SEKUNDACH. ``play.file`` w LiteHost przyjmuje
     #: ``positionSeconds`` i podaje je prosto do ``_files.Play(item, position,
     #: ...)`` (``LiteEngineHandlers.cs:290``, ``:314``), wiec skok zakladki
@@ -1017,6 +1019,7 @@ class Navigator:
     def __init__(self) -> None:
         self.sessions: dict[SessionId, SessionState] = {
             SessionId.FILES: SessionState(SessionId.FILES),
+            SessionId.LISTEN: SessionState(SessionId.LISTEN),
             SessionId.RADIO: SessionState(SessionId.RADIO),
             SessionId.PODCASTS: SessionState(SessionId.PODCASTS),
             SessionId.TIDAL: SessionState(SessionId.TIDAL),
@@ -1184,7 +1187,8 @@ class Navigator:
             ]
         state.pending_material_id = profile_material_id(target.item_id)
         return [
-            PlayTrack(target.path or "", target.item_id, target.title),
+            PlayTrack(target.path or "", target.item_id, target.title,
+                      session_id=session_id if session_id is SessionId.LISTEN else SessionId.FILES),
             Announce(target.title),
         ]
 
@@ -1421,6 +1425,7 @@ class Navigator:
         # nazwe przy KAZDYM przelaczeniu, a brak wpisu ubijal GUI (KeyError).
         return {
             SessionId.FILES: "Pliki lokalne",
+            SessionId.LISTEN: "Odsłuch",
             SessionId.RADIO: "Radio",
             SessionId.PODCASTS: "Podcasty i YouTube",
             SessionId.TIDAL: "TIDAL",
@@ -2025,7 +2030,9 @@ class Navigator:
             ),
         )
         state.view = View.PLAYER if open_player_on_activation else View.LIST
-        return [PlayTrack(row.path, row.item_id, row.title), Announce(row.title)]
+        return [PlayTrack(row.path, row.item_id, row.title,
+                          session_id=state.session_id if state.session_id is SessionId.LISTEN else SessionId.FILES),
+                Announce(row.title)]
 
     def activate_selected_youtube_video(self) -> list[object]:
         """Open an online film in the existing Podcast player without audio host URL."""
@@ -2050,25 +2057,53 @@ class Navigator:
         return [PlayMedia(row.path or row.url, row.item_id, row.title), Announce(row.title)]
 
     def play_local_file(self, path: str, title: str) -> list[object]:
-        """Plik spoza listy: okno „Otwórz plik” albo Eksplorator i Total Commander.
-
-        Ten sam stan co Enter na wierszu folderu. Wcześniej GUI wysyłało
-        ``files.play`` z pominięciem nawigatora: plik grał, a F6 mówił „Nic
-        nie jest odtwarzane” albo otwierał poprzedni utwór, a Page Down
-        skakał po poprzednim folderze. Folder wczytuje się dopiero po starcie,
-        dlatego źródłem jest na razie sam plik. ``apply_folder`` poszerza je
-        o utwory folderu.
-        """
+        """Otwórz doraźny plik w Odsłuchu bez zmiany listy muzyki."""
         row = Row(f"file:{path}", title, "track", path=path)
-        state = self.sessions[SessionId.FILES]
+        state = self.sessions[SessionId.LISTEN]
+        rows = [candidate for candidate in state.model.rows
+                if candidate.item_id != row.item_id]
+        rows.append(row)
+        state.model.replace(rows, preferred_id=row.item_id)
         state.player_entry_anchor_id = row.item_id
         state.list_anchor_id = row.item_id
         state.now_playing_id = row.item_id
         state.now_playing_title = row.title
         state.pending_material_id = profile_material_id(row.item_id)
-        self._set_playback_source(state, (row,))
-        self._opened_file_id = row.item_id
-        return [PlayTrack(path, row.item_id, row.title)]
+        self._set_playback_source(state, tuple(rows))
+        state.view = View.LIST
+        return [PlayTrack(path, row.item_id, row.title,
+                          session_id=SessionId.LISTEN,
+                          position_seconds=0.0)]
+
+    def finish_listen_after_end(
+        self, ended_item_id: str, *, remove: bool,
+    ) -> list[object]:
+        """Zdejmij wyłącznie naturalnie zakończony plik z doraźnej listy."""
+        state = self.sessions[SessionId.LISTEN]
+        if not ended_item_id or state.now_playing_id != ended_item_id:
+            return []
+        rows = list(state.model.rows)
+        index = next((i for i, item in enumerate(rows)
+                      if item.item_id == ended_item_id), -1)
+        if index < 0:
+            return []
+        next_row = rows[index + 1] if index + 1 < len(rows) else None
+        if remove:
+            rows.pop(index)
+            state.model.replace(rows, preferred_id=(
+                next_row.item_id if next_row is not None else None
+            ))
+        state.playback_source_rows = tuple(rows)
+        if next_row is None:
+            state.now_playing_id = None
+            state.now_playing_title = ""
+            return []
+        state.now_playing_id = next_row.item_id
+        state.now_playing_title = next_row.title
+        state.pending_material_id = profile_material_id(next_row.item_id)
+        return [PlayTrack(next_row.path or "", next_row.item_id, next_row.title,
+                          session_id=SessionId.LISTEN, position_seconds=0.0),
+                Announce(next_row.title)]
 
     def _tidal_target_from_row(self, row: Row) -> OpenTidalContainer | None:
         """Build a service request without putting its identifiers in speech."""
@@ -4643,7 +4678,8 @@ class Navigator:
                 Announce(target.title),
             ]
         return [
-            PlayTrack(target.path or "", target.item_id, target.title),
+            PlayTrack(target.path or "", target.item_id, target.title,
+                      session_id=state.session_id if state.session_id is SessionId.LISTEN else SessionId.FILES),
             Announce(target.title),
         ]
 

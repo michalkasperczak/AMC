@@ -323,7 +323,7 @@ internal sealed class LiteEngineHandlers : IDisposable
                 }
                 TrySavePodcastProgress(e.Item.Id, TimeSpan.Zero, duration, completed: true);
             }
-            else if (sessionId != "tidal" && !_queue.OwnsCurrent(e.Item.Id))
+            else if (sessionId is not ("tidal" or "listen") && !_queue.OwnsCurrent(e.Item.Id))
             {
                 // Bezposredni lokalny plik zakonczony naturalnie nie moze
                 // wrocic przy kolejnym Enterze na stary, koncowy czas.
@@ -339,7 +339,8 @@ internal sealed class LiteEngineHandlers : IDisposable
             // Czy kolejka poprowadzi dalej? Pytamy PRZED ogloszeniem konca, zeby
             // okno nie mowilo "Koniec utworu" w chwili, gdy zaraz zacznie grac
             // nastepna pozycja. Samo pytanie nic nie zmienia w kolejce.
-            var queueContinues = _queue.WouldAdvanceAfter(e.Item.Id);
+            var queueContinues = sessionId != "listen"
+                && _queue.WouldAdvanceAfter(e.Item.Id);
 
             Publish("playback.ended",
                 new { engine = "files", sessionId, title = e.Item.Title, id = e.Item.Id, queueContinues });
@@ -356,7 +357,9 @@ internal sealed class LiteEngineHandlers : IDisposable
                     // Spoznione zdarzenie naturalnego konca nie moze ominac
                     // blokady i uruchomic kolejnego pliku podczas wycinania.
                     if (_audioClipRemovalInProgress) return;
-                    next = _queue.HandlePlaybackEnded(e.Item.Id);
+                    next = sessionId == "listen"
+                        ? null
+                        : _queue.HandlePlaybackEnded(e.Item.Id);
                 }
             }
             catch (Exception exception)
@@ -800,6 +803,8 @@ internal sealed class LiteEngineHandlers : IDisposable
                 TogglePodcastLibrary(request.Args),
             ["podcast.toggleQueue"] = (request, _) =>
                 TogglePodcastQueue(request.Args),
+            ["podcast.removeCompletedFromQueue"] = (request, _) =>
+                RemoveCompletedPodcastFromQueue(request.Args),
             ["podcast.playbackOptions"] = (request, _) =>
                 GetPodcastPlaybackOptions(request.Args),
             ["podcast.playbackOptions.set"] = (request, _) =>
@@ -891,6 +896,8 @@ internal sealed class LiteEngineHandlers : IDisposable
             ["queue.togglePlayNext"] = (request, _) => QueueToggleMembership(request.Args, playNext: true),
             ["queue.addPlayNext"] = (request, _) => QueueAddPlayNext(request.Args),
             ["queue.status"] = (_, _) => QueueStatusPayload(),
+            ["queue.configureCompletion"] = (request, _) =>
+                QueueConfigureCompletion(request.Args),
             ["queue.playAt"] = (request, events) =>
                 RunLocalPlaybackStart(() => QueuePlayAt(request.Args, events)),
             ["queue.next"] = (_, events) =>
@@ -2143,6 +2150,16 @@ internal sealed class LiteEngineHandlers : IDisposable
 
     private object QueueStatusPayload() => QueuePayload(_queue.Status());
 
+    private object QueueConfigureCompletion(JsonElement args)
+    {
+        _queue.ConfigureCompletion(LiteArgs.ReadBool(args, "removeAfterPlayback", true));
+        return QueueStatusPayload();
+    }
+
+    private object RemoveCompletedPodcastFromQueue(JsonElement args) =>
+        RequireProfileMutations().RemoveCompletedPodcastFromQueue(
+            LiteArgs.RequireText(args, "episodeId"));
+
     /// <summary>
     /// Grupowa zmiana kolejki z listy wxPython. Nie dotyka transportu: aktywny
     /// utwor gra dalej, a zmiana obowiazuje przy kolejnym przejsciu.
@@ -2647,6 +2664,9 @@ internal sealed class LiteEngineHandlers : IDisposable
     private object PlayFile(JsonElement args, LiteEventSink events)
     {
         _events = events;
+        var playbackSessionId = LiteArgs.ReadText(args, "sessionId") ?? "files";
+        if (playbackSessionId is not ("files" or "listen"))
+            throw new LiteRequestException("Nieznana sesja pliku lokalnego.");
         var path = LiteArgs.RequirePath(args, "path");
         if (!File.Exists(path)) throw new LiteRequestException($"Nie znaleziono pliku: {path}");
         TrySaveCurrentLocalResume();
@@ -2676,7 +2696,7 @@ internal sealed class LiteEngineHandlers : IDisposable
         {
             _activeEngine = "files";
             _filesItem = item;
-            _filesSessionId = "files";
+            _filesSessionId = playbackSessionId;
             _tidalTransient = null;
             _bookmarkNavigationCursor = null;
             // Nowy strumien: stary czas przestaje obowiazywac, zanim dekoder
@@ -2690,7 +2710,7 @@ internal sealed class LiteEngineHandlers : IDisposable
         // BEZPOSREDNIE odtworzenie wychodzi z kolejki: koniec tego utworu nie
         // moze jej przesunac. Zachowanie files.play pozostaje niezmienione.
         _queue.DetachFromDirectPlay();
-        ConfigureOutputForSession("files");
+        ConfigureOutputForSession(playbackSessionId);
         _files.Play(item, position, _filesMuted ? 0 : volume, rate);
         return new { ok = true, engine = "files", id = item.Id, title = item.Title };
     }
@@ -3742,7 +3762,7 @@ internal sealed class LiteEngineHandlers : IDisposable
         lock (_gate) item = _filesItem;
         if (item is null
             || item.Kind != MediaItemKind.Track
-            || _filesSessionId == "tidal"
+            || _filesSessionId is "tidal" or "listen"
             || _queue.OwnsCurrent(item.Id)
             || string.IsNullOrWhiteSpace(item.Source))
         {
@@ -3780,7 +3800,7 @@ internal sealed class LiteEngineHandlers : IDisposable
     private object NoteCastPlayback(JsonElement args)
     {
         var sessionId = LiteArgs.RequireText(args, "sessionId");
-        if (sessionId is not ("files" or "radio" or "podcasts" or "radioarchiwista" or "tidal"))
+        if (sessionId is not ("files" or "listen" or "radio" or "podcasts" or "radioarchiwista" or "tidal"))
             throw new LiteRequestException("Ta sesja nie obsługuje Google Cast.");
         var itemId = LiteArgs.RequireText(args, "id");
         // These provider histories are owned by the frontend, as in native playback.
@@ -4102,7 +4122,7 @@ internal sealed class LiteEngineHandlers : IDisposable
             _pauseRadioAfterOutputFallback = pauseAfterOutputFallback;
         }
         var targetSessionId = LiteArgs.ReadText(args, "sessionId");
-        if (targetSessionId is null or "files") _files.ConfigureAudioProcessing(settings);
+        if (targetSessionId is null or "files" or "listen") _files.ConfigureAudioProcessing(settings);
         if (targetSessionId is null or "tidal") _tidalPlayback.ConfigureAudioProcessing(settings);
         if (targetSessionId is null or "radio") _radio.ConfigureTempoAlgorithm(settings.TempoAlgorithm);
         _radio.ConfigureOutputFallbackBehavior(pauseAfterOutputFallback);
@@ -4186,9 +4206,9 @@ internal sealed class LiteEngineHandlers : IDisposable
             return RequireSpotifyPlayback().SelectOutput(args);
         if (sessionId == "tidal" && !_enableTidalNativePlayback)
             throw new LiteRequestException(LiteTidalNativePlayRequest.DisabledMessage);
-        if (sessionId is not ("files" or "radio" or "podcasts" or "radioarchiwista" or "tidal"))
+        if (sessionId is not ("files" or "listen" or "radio" or "podcasts" or "radioarchiwista" or "tidal"))
             throw new LiteRequestException("Ta sesja nie obsługuje wyboru urządzenia audio.");
-        return sessionId is "files" or "podcasts" or "radioarchiwista"
+        return sessionId is "files" or "listen" or "podcasts" or "radioarchiwista"
             ? RunLocalPlaybackStart(() => SelectOutputResolved(args, sessionId))
             : SelectOutputResolved(args, sessionId);
     }

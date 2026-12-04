@@ -276,6 +276,7 @@ def _handler_with_disk(refusal: bool, *, client=None, state=None):
         announcer=SimpleNamespace(say=spoken.append),
         runner=ImmediateRunner(),
         _restore_focus_after_dialog=lambda: None,
+        _configure_queue_completion_policy=lambda: None,
     )
     frame._save_state = real_method("_save_state").__get__(frame, type(frame))
     frame._apply_session_option_drafts = real_method(
@@ -863,6 +864,7 @@ def test_dialog_ma_pelny_uzgodniony_zakres_opcji():
         "open_player_on_enter",
         "open_player_on_preset",
         "automatic_track_announcements",
+        "remove_from_queue_after_playback",
         *session_options.PLAYBACK_MESSAGE_OPTION_IDS,
     }
 
@@ -880,7 +882,7 @@ def test_kazda_droga_startu_bierze_predkosc_wlasciwej_sesji():
             "_queue_step",
         }
     }
-    assert "_session_default_rate(SessionId.FILES)" in methods["_play_track"]
+    assert "_session_default_rate(playback_session)" in methods["_play_track"]
     # _play_media jest wspoldzielone przez Podcasty i Radio Archiwista:
     # tempo bierze z parametru sesji przekazanego przez wywolujacego.
     assert "_session_default_rate(session_id)" in methods["_play_media"]

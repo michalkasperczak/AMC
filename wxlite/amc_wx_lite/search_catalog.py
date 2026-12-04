@@ -16,6 +16,7 @@ from .navigation import LibraryView, SessionId
 
 SESSION_LABELS: dict[SessionId, str] = {
     SessionId.FILES: "Pliki lokalne",
+    SessionId.LISTEN: "Odsłuch",
     SessionId.RADIO: "Radio",
     SessionId.PODCASTS: "Podcasty i YouTube",
     SessionId.TIDAL: "TIDAL",

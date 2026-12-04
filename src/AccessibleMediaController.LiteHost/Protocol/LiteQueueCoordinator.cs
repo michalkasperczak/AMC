@@ -144,6 +144,14 @@ internal sealed class LiteQueueCoordinator
     /// </summary>
     private bool _initialized;
 
+    /// <summary>Whether a naturally completed item leaves this queue.</summary>
+    private bool _removeAfterPlayback = true;
+
+    public void ConfigureCompletion(bool removeAfterPlayback)
+    {
+        lock (_gate) _removeAfterPlayback = removeAfterPlayback;
+    }
+
     /// <summary>
     /// Glosnosc i tempo ZADANE przez uzytkownika. Trzymamy je tutaj, bo nowa
     /// sesja Core startuje z domyslnym 35 i tempem 1: bez tego kazde
@@ -1336,10 +1344,10 @@ internal sealed class LiteQueueCoordinator
             // uzytkownik slucha czegos innego i spodziewa sie, ze przycisk
             // dziala na TYM, co gra. Powrot nastepuje swiadomym queue.playAt.
             if (!_leading) return false;
-            if (!session.PlayRelative(direction)) return false;
+            if (!session.PlayRelative(direction, removeSkippedQueueItem: false)) return false;
             _advanceToken = session.HasCurrentItem ? session.CurrentItem.Id : null;
-            // Nastepny/Poprzedni w kolejce ZUZYWA pozycje (ConsumeQueueItem w
-            // Core), wiec czlonkostwo sie zmienilo i trzeba je utrwalic.
+            // Ręczny przeskok zachowuje pominiętą pozycję; zapisujemy bieżący
+            // stan kolejki i wskazanie następnego utworu.
             PersistLocked(session);
             return true;
         }
@@ -1407,12 +1415,11 @@ internal sealed class LiteQueueCoordinator
             var ended = Find(session, endedItemId);
             if (ended is null) return null;
 
-            var next = session.ContinueAfterPlaybackEnded(ended);
+            var next = session.ContinueAfterPlaybackEnded(
+                ended, removeEndedQueueItem: _removeAfterPlayback);
             if (next is not null) _advanceToken = next.Id;
-            // NATURALNY koniec utworu zdejmuje go z kolejki (ContinueAfterPlaybackEnded
-            // zeruje IsInQueue/IsPlayNext). To jest ta zmiana, ktora musi dojsc do
-            // profilu, zeby po RESTARCIE PROCESU zuzyte pozycje nie wrocily --
-            // takze gdy kolejka zeszla do zera (next == null).
+            // Naturalny koniec zapisuje skuteczną politykę: zdjęcie pozycji
+            // albo zachowanie jej w profilu, również przy końcu kolejki.
             // RED-WITNESS sprawdzony: po zakomentowaniu tej linii
             // ZuzycieNaturalnymKoncemDoZeraNieOdradzaPozycji pada (zapisow 1,
             // oczekiwano >=2). Test mierzy wiec FAKTYCZNY zapis, nie etykiete.

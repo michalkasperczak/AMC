@@ -103,6 +103,7 @@ from .navigation import SessionId
 
 class Action(Enum):
     SESSION_FILES = "session.files"
+    SESSION_LISTEN = "session.listen"
     SESSION_RADIO = "session.radio"
     SESSION_PODCASTS = "session.podcasts"
     SESSION_TIDAL = "session.tidal"
@@ -821,6 +822,7 @@ TIDAL_SUPPORTED_ACTIONS = frozenset({
     Action.PREVIOUS_CAST_OUTPUT, Action.NEXT_CAST_OUTPUT,
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SESSION_FILES,
+    Action.SESSION_LISTEN,
     Action.SESSION_RADIO,
     Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL,
@@ -997,6 +999,7 @@ TIDAL_NATIVE_ONLY_ACTIONS = frozenset({
 SPOTIFY_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SESSION_FILES,
+    Action.SESSION_LISTEN,
     Action.SESSION_RADIO,
     Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL,
@@ -1141,6 +1144,7 @@ SPOTIFY_SUPPORTED_ACTIONS = frozenset({
 APPLE_MUSIC_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SESSION_FILES,
+    Action.SESSION_LISTEN,
     Action.SESSION_RADIO,
     Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL,
@@ -1198,6 +1202,7 @@ WIIM_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SELECT_AUDIO_OUTPUT,
     Action.SESSION_FILES,
+    Action.SESSION_LISTEN,
     Action.SESSION_RADIO,
     Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL,
@@ -1293,6 +1298,7 @@ SONOS_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SELECT_AUDIO_OUTPUT,
     Action.SESSION_FILES,
+    Action.SESSION_LISTEN,
     Action.SESSION_RADIO,
     Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL,
@@ -1411,7 +1417,7 @@ SONOS_SUPPORTED_ACTIONS = frozenset({
 # paletę i pomoc; polecenia lokalnego silnika nie przechodzą do HEOS.
 HEOS_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
-    Action.SESSION_FILES, Action.SESSION_RADIO, Action.SESSION_PODCASTS,
+    Action.SESSION_FILES, Action.SESSION_LISTEN, Action.SESSION_RADIO, Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL, Action.SESSION_WIIM, Action.SESSION_SONOS,
     Action.SESSION_SPOTIFY, Action.SESSION_FRONTIER_SMART,
     Action.SESSION_RADIOARCHIWISTA, Action.SESSION_APPLE_MUSIC,
@@ -1446,6 +1452,7 @@ FRONTIER_SMART_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SELECT_AUDIO_OUTPUT,
     Action.SESSION_FILES,
+    Action.SESSION_LISTEN,
     Action.SESSION_RADIO,
     Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL,
@@ -2330,6 +2337,7 @@ _PROTECTED_SHORTCUT_ACTIONS = frozenset({
     Action.KEYBOARD_HELP,
     Action.RECORD_STOP_ALL,
     Action.SESSION_FILES,
+    Action.SESSION_LISTEN,
     Action.SESSION_RADIO,
     Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL,
@@ -2827,6 +2835,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
     """Tekst pomocy (F1). Po polsku, krotko, bez zaleznosci od wx."""
     labels = {
         Action.SESSION_FILES: "Pliki lokalne",
+        Action.SESSION_LISTEN: "Odsłuch",
         Action.SESSION_RADIO: "Radio",
         Action.SESSION_PODCASTS: "Podcasty i YouTube",
         Action.SESSION_TIDAL: "TIDAL",
@@ -3354,6 +3363,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
     # Tekst „Bez skrótu” jest celową etykietą użytkową, nie identyfikatorem.
     for action in (
         Action.TOGGLE_PLAY_NEXT,
+        Action.SESSION_LISTEN,
         Action.SESSION_FRONTIER_SMART,
         Action.SESSION_RADIOARCHIWISTA,
         Action.SESSION_APPLE_MUSIC,

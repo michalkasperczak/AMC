@@ -136,7 +136,26 @@ internal static class QueueCoordinatorTests
         ZapowiedzPrzejsciaZgadzaSieZFaktem();
         PrzestawienieKolejkiZachowujeDzwiekIZmieniaNastepny();
         DeleteUsuwaTylkoWybranyWpisKolejki();
+        NaturalnyKoniecRespektujeUstawienieUsuwania();
         Console.WriteLine("QueueCoordinatorTests: OK");
+    }
+
+    private static void NaturalnyKoniecRespektujeUstawienieUsuwania()
+    {
+        var queue = new LiteQueueCoordinator(new RecordingOutput());
+        queue.Set(Args(ThreeRows));
+        queue.ConfigureCompletion(false);
+        queue.PlayAt(Args("""{"itemId":"file:B.wav"}"""));
+        Assert.True(queue.HandlePlaybackEnded("file:B.wav") is not null,
+            "kolejka przechodzi do następnego utworu");
+        Assert.True(queue.Status().Rows.Any(row => row.Id == "file:B.wav"),
+            "po odsłuchaniu zachowuje pozycję przy wyłączonym usuwaniu");
+        Assert.True(queue.HandlePlaybackEnded("file:A.wav") is not null,
+            "kolejka kontynuuje mimo zachowanej pozycji");
+        Assert.True(queue.HandlePlaybackEnded("file:C.wav") is null,
+            "zachowane pozycje nie zapętlają kolejki");
+        Assert.True(queue.Status().Rows.Count == 3,
+            "zachowuje wszystkie odsłuchane pozycje");
     }
 
     private static void JednorazoweNastepneZachowujeKolejnoscIDzwiek()

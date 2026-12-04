@@ -285,6 +285,7 @@ def test_manual_queue_result_reports_refused_save() -> None:
         frame._refresh_status = lambda: None
         payload = {"persistError": "test odmowy", "moved": False}
         frame.client = SimpleNamespace(
+            queue_configure_completion=lambda _remove: {},
             configure_audio=lambda **k: {},
             configure_local_resume=lambda remember, **modes: {
                 "remember": remember, **modes
@@ -305,6 +306,7 @@ def test_manual_queue_result_reports_refused_save() -> None:
 
 def test_last_track_end_checks_write_failure_without_queue_advanced() -> None:
     frame: Any = _frame_for_error()
+    frame._youtube_active_item_id = None
     frame._window_alive = lambda: True
     frame._refresh_live_queue = lambda: None
     calls = []

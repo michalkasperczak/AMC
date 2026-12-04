@@ -291,6 +291,8 @@ class Options:
     #: sama wartosc domyslna ``True``. Sesja moze je nadpisac w Opcjach sesji
     #: (``session_options.resolve_pause_on_player_exit``).
     pause_on_player_exit: bool = True
+    #: Czy naturalnie zakończony utwór znika z kolejki; sesje mogą nadpisać.
+    remove_from_queue_after_playback: bool = True
     #: Po wyjsciu z odtwarzacza fokus moze sledzic element wybrany w nim
     #: Page Up/Page Down. Domysl taki sam jak ``AppSettings`` pelnego AMC.
     follow_playback_on_player_exit: bool = True
@@ -447,6 +449,8 @@ class Options:
         # poprawionego pliku nie moze po cichu zmienic zachowania Escape.
         if type(self.pause_on_player_exit) is not bool:
             self.pause_on_player_exit = True
+        if type(self.remove_from_queue_after_playback) is not bool:
+            self.remove_from_queue_after_playback = True
         if type(self.follow_playback_on_player_exit) is not bool:
             self.follow_playback_on_player_exit = True
         if type(self.open_player_when_activating_preset) is not bool:
@@ -883,6 +887,7 @@ class StateStore:
     FILE_NAME = "state.json"
     VERSION = 1
     SESSION_MANAGER_VERSION = 1
+    LISTEN_SESSION_VERSION = 1
     PLAYBACK_RATE_VERSION = 1
 
     def __init__(self, directory: Path | str | None = None) -> None:
@@ -956,6 +961,9 @@ class StateStore:
             options.session_order = migrated_session_order_values(
                 raw_options.get("session_order")
             )
+        if raw.get("listen_session_version") != self.LISTEN_SESSION_VERSION:
+            if "listen" not in options.session_order:
+                options.session_order.append("listen")
         # Do 6ce2241 każda zmiana prędkości (np. 2x dla podcastu) trafiała do
         # ``rate``. Teraz to ogólna prędkość startowa każdej sesji bez własnej,
         # bez pola w ustawieniach, więc stara wartość kazała startować z 2x
@@ -1067,6 +1075,7 @@ class StateStore:
         payload = {
             "version": self.VERSION,
             "session_manager_version": self.SESSION_MANAGER_VERSION,
+            "listen_session_version": self.LISTEN_SESSION_VERSION,
             "playback_rate_version": self.PLAYBACK_RATE_VERSION,
             "options": options_payload,
             "stations": [asdict(station) for station in state.stations],

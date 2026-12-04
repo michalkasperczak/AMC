@@ -359,6 +359,7 @@ def _filter_ui_payload(payload: dict, sections: tuple[str, ...]) -> dict:
     result = {
         "version": StateStore.VERSION,
         "session_manager_version": StateStore.SESSION_MANAGER_VERSION,
+        "listen_session_version": StateStore.LISTEN_SESSION_VERSION,
         "playback_rate_version": StateStore.PLAYBACK_RATE_VERSION,
     }
     raw_options = payload.get("options")
@@ -383,6 +384,7 @@ def _merge_ui_payload(
     result = copy.deepcopy(current)
     result["version"] = StateStore.VERSION
     result["session_manager_version"] = StateStore.SESSION_MANAGER_VERSION
+    result["listen_session_version"] = StateStore.LISTEN_SESSION_VERSION
     result["playback_rate_version"] = StateStore.PLAYBACK_RATE_VERSION
     # Kopia sprzed znacznika niesie w ``rate`` ostatnio użytą prędkość, nie
     # ustawienie; jej przywrócenie znów kazałoby startować wszystkiemu z 2x.
@@ -422,7 +424,9 @@ def _validate_ui_payload_shape(payload: object) -> None:
     allowed = {
         "version",
         "session_manager_version",
+        "listen_session_version",
         "playback_rate_version",
+        "playback_before_update",
         "options",
         *_TOP_LEVEL_SECTIONS,
     }

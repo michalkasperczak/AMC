@@ -20,6 +20,7 @@ internal static class LiteTransportRouting
             {
                 "radio" => new("radio", "radio"),
                 "files" => new("files", "files"),
+                "listen" => new("listen", "files"),
                 "podcasts" => new("podcasts", "files"),
                 "spotify" => new("spotify", "spotify"),
                 // Protocol engine remains "files" for client compatibility;

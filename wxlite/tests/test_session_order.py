@@ -59,7 +59,7 @@ def test_tenth_session_uses_ctrl_zero_without_dropping_apple_music() -> None:
     first_nine = [
         session.value
         for session in SessionId
-        if session not in (SessionId.APPLE_MUSIC, SessionId.HEOS)
+        if session not in (SessionId.APPLE_MUSIC, SessionId.HEOS, SessionId.LISTEN)
     ]
 
     enabled, message = enable(SessionId.APPLE_MUSIC, first_nine)
@@ -77,7 +77,8 @@ def test_tenth_session_uses_ctrl_zero_without_dropping_apple_music() -> None:
 
 
 def test_heos_is_opt_in_without_renumbering_existing_sessions() -> None:
-    existing = [session.value for session in SessionId if session is not SessionId.HEOS]
+    existing = [session.value for session in SessionId
+                if session not in (SessionId.HEOS, SessionId.LISTEN)]
     assert len(normalize(existing)) == 10
     enabled, message = enable(SessionId.HEOS, existing)
     assert len(enabled) == 11
@@ -232,12 +233,15 @@ def test_tenth_session_has_ctrl_zero_in_menu_palette_and_help() -> None:
     heos = next(item for item in view.items if item.action is Action.SESSION_HEOS)
     assert apple.shortcut == "Ctrl+0"
     assert heos.shortcut == "Ctrl+-"
+    listen = next(item for item in view.items if item.action is Action.SESSION_LISTEN)
+    assert listen.shortcut == "Ctrl+="
     palette = {
         entry.action: entry.shortcut
         for entry in entries_for_session(SessionId.FILES, raw)
     }
     assert palette[Action.SESSION_APPLE_MUSIC] == "Ctrl+0"
     assert palette[Action.SESSION_HEOS] == "Ctrl+-"
+    assert palette[Action.SESSION_LISTEN] == "Ctrl+="
     help_rows = dict(describe(
         available_actions={Action.SESSION_APPLE_MUSIC},
         shortcut_overrides={Action.SESSION_APPLE_MUSIC: "Ctrl+0"},

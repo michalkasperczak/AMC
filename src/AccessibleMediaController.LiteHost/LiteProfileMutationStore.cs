@@ -422,6 +422,53 @@ internal sealed class LiteProfileMutationStore
         }
     }
 
+    /// <summary>Idempotent removal after a confirmed natural end.</summary>
+    public object RemoveCompletedPodcastFromQueue(string episodeId)
+    {
+        if (string.IsNullOrWhiteSpace(episodeId))
+            throw new LiteRequestException("Brak odcinka do usunięcia z kolejki.");
+        EnsureMayWrite();
+        lock (_gate)
+        {
+            using var connection = OpenDatabase(_podcastsDatabasePath);
+            using (var attach = connection.CreateCommand())
+            {
+                attach.CommandText = "ATTACH DATABASE $path AS library;";
+                attach.Parameters.AddWithValue("$path", _libraryDatabasePath);
+                attach.ExecuteNonQuery();
+            }
+            using var transaction = connection.BeginTransaction();
+            using var read = connection.CreateCommand();
+            read.Transaction = transaction;
+            read.CommandText = "SELECT is_in_queue, is_play_next, payload_json FROM podcast_episodes WHERE id = $id;";
+            read.Parameters.AddWithValue("$id", episodeId);
+            using var reader = read.ExecuteReader();
+            if (!reader.Read()) return new { changed = 0 };
+            var queued = reader.GetInt64(0) != 0 || reader.GetInt64(1) != 0;
+            var payload = queued
+                ? ParseObject(reader.GetString(2), "Dane odcinka są uszkodzone.")
+                : null;
+            reader.Close();
+            if (!queued) return new { changed = 0 };
+            payload!["IsInQueue"] = false;
+            payload["IsPlayNext"] = false;
+            Execute(connection, transaction,
+                "UPDATE podcast_episodes SET is_in_queue = 0, is_play_next = 0, payload_json = $payload WHERE id = $id;",
+                ("$payload", payload.ToJsonString()), ("$id", episodeId));
+            foreach (var name in new[] {
+                "queue_order", "queue_regular_order", "queue_play_next_order"
+            })
+            {
+                var order = ReadAttachedOrder(connection, transaction, name);
+                SetOrderedMembership(order, episodeId, false);
+                RewriteAttachedOrder(connection, transaction, name, order);
+            }
+            TouchMetadata(connection, transaction);
+            transaction.Commit();
+            return new { changed = 1 };
+        }
+    }
+
     public RadioStationEditResult EditRadioStation(
         string stationId,
         string requestedName,

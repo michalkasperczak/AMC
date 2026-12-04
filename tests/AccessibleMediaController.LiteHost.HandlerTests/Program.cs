@@ -53,6 +53,7 @@ internal static class Program
                     throw new InvalidOperationException(
                         "Wspólne polecenia odsłuchu i zmiany nazwy nagrania mają być domyślnie dostępne w obu profilach.");
             }
+            CompletedPodcastLeavesOnlyItsOwnQueueEntries(root);
             StaleMonitorStopCannotCloseReopenedListener();
             MonitorRequestsAreSerializedAcrossOutputSideEffects();
             CompletedScheduleDoesNotKeepUpdateProtection();
@@ -191,6 +192,78 @@ internal static class Program
             request, new LiteEventSink(_ => { }));
         using var response = JsonDocument.Parse(JsonSerializer.Serialize(result));
         return response.RootElement.GetProperty("requested").GetInt32();
+    }
+
+    private static void CompletedPodcastLeavesOnlyItsOwnQueueEntries(string root)
+    {
+        var folder = Path.Combine(root, "completed-queue");
+        Directory.CreateDirectory(folder);
+        var podcasts = Path.Combine(folder, "podcasts.db");
+        var library = Path.Combine(folder, "library.db");
+        var state = Path.Combine(folder, "state.json");
+        using (var connection = new SqliteConnection($"Data Source={podcasts};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE podcast_episodes(
+                    id TEXT PRIMARY KEY, is_in_queue INTEGER NOT NULL,
+                    is_play_next INTEGER NOT NULL, payload_json TEXT NOT NULL);
+                INSERT INTO podcast_episodes VALUES
+                    ('finished', 1, 1, '{"IsInQueue":true,"IsPlayNext":true}'),
+                    ('waiting', 1, 0, '{"IsInQueue":true,"IsPlayNext":false}');
+                """;
+            command.ExecuteNonQuery();
+        }
+        using (var connection = new SqliteConnection($"Data Source={library};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE queue_order(session_id TEXT, ordinal INTEGER, item_id TEXT);
+                CREATE TABLE queue_regular_order(session_id TEXT, ordinal INTEGER, item_id TEXT);
+                CREATE TABLE queue_play_next_order(session_id TEXT, ordinal INTEGER, item_id TEXT);
+                INSERT INTO queue_order VALUES('podcasts',0,'finished'),('podcasts',1,'waiting');
+                INSERT INTO queue_regular_order VALUES('podcasts',0,'finished'),('podcasts',1,'waiting');
+                INSERT INTO queue_play_next_order VALUES('podcasts',0,'finished');
+                """;
+            command.ExecuteNonQuery();
+        }
+        var store = new LiteProfileMutationStore(library, podcasts, state, () => false);
+        var first = JsonSerializer.SerializeToElement(
+            store.RemoveCompletedPodcastFromQueue("finished"));
+        var second = JsonSerializer.SerializeToElement(
+            store.RemoveCompletedPodcastFromQueue("finished"));
+        Assert.Equal(1, first.GetProperty("changed").GetInt32(),
+            "pierwszy naturalny koniec usuwa wpis");
+        Assert.Equal(0, second.GetProperty("changed").GetInt32(),
+            "powtórzone zdarzenie nie zmienia kolejki");
+        using (var connection = new SqliteConnection($"Data Source={podcasts};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT is_in_queue, is_play_next, payload_json FROM podcast_episodes WHERE id='finished';";
+            using var reader = command.ExecuteReader();
+            if (!reader.Read() || reader.GetInt64(0) != 0 || reader.GetInt64(1) != 0
+                || JsonDocument.Parse(reader.GetString(2)).RootElement.GetProperty("IsInQueue").GetBoolean())
+                throw new InvalidOperationException("ukończony odcinek pozostał w kolejce lub payloadzie");
+        }
+        using (var connection = new SqliteConnection($"Data Source={library};Pooling=False"))
+        {
+            connection.Open();
+            foreach (var table in new[] { "queue_order", "queue_regular_order", "queue_play_next_order" })
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT COUNT(*) FROM {table} WHERE item_id='finished';";
+                Assert.Equal(0, Convert.ToInt32(command.ExecuteScalar()),
+                    $"ukończony odcinek nadal jest w {table}");
+            }
+            using var waiting = connection.CreateCommand();
+            waiting.CommandText = "SELECT COUNT(*) FROM queue_order WHERE item_id='waiting';";
+            Assert.Equal(1, Convert.ToInt32(waiting.ExecuteScalar()),
+                "inny odcinek musi pozostać w kolejce");
+        }
     }
 
     private static void SetDue(string database, string subscriptionId)

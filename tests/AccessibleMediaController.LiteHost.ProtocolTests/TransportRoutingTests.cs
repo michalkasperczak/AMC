@@ -16,6 +16,7 @@ internal static class TransportRoutingTests
     {
         var radio = LiteTransportRouting.Resolve("radio", "files", false);
         var files = LiteTransportRouting.Resolve("files", "radio", true);
+        var listen = LiteTransportRouting.Resolve("listen", "radio", false);
         var podcasts = LiteTransportRouting.Resolve("podcasts", "radio", false);
         var spotify = LiteTransportRouting.Resolve("spotify", "files", false);
         var tidal = LiteTransportRouting.Resolve("tidal", "radio", false);
@@ -23,6 +24,8 @@ internal static class TransportRoutingTests
             "Radio ma własny tor niezależnie od ostatniego polecenia.");
         Assert.True(files == new LiteTransportTarget("files", "files"),
             "Pliki mają własny tor niezależnie od Radia.");
+        Assert.True(listen == new LiteTransportTarget("listen", "files"),
+            "Odsłuch ma własną tożsamość sesji na lokalnym torze plikowym.");
         Assert.True(podcasts == new LiteTransportTarget("podcasts", "files"),
             "Podcasty używają lokalnego toru plikowego, ale zachowują nazwę sesji.");
         Assert.True(spotify == new LiteTransportTarget("spotify", "spotify"),

@@ -106,6 +106,7 @@ class SessionCapabilities:
     playback_message_options: tuple[str, ...] = ()
     supports_rate_messages: bool = False
     supports_session_messages: bool = True
+    supports_queue_completion_removal: bool = False
 
     @property
     def message_option_ids(self) -> tuple[str, ...]:
@@ -132,6 +133,7 @@ class SessionCapabilities:
             self.supports_preset_entry_behavior,
             self.supports_automatic_track_announcements,
             bool(self.message_option_ids),
+            self.supports_queue_completion_removal,
         ))
 
 
@@ -149,6 +151,18 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
         supports_rate_messages=True,
+        supports_queue_completion_removal=True,
+    ),
+    SessionId.LISTEN: SessionCapabilities(
+        supports_audio_processing=True,
+        supports_playback_rate=True,
+        supports_resume_position=False,
+        supports_player_exit_pause=True,
+        supports_player_entry_behavior=True,
+        supports_automatic_track_announcements=True,
+        supports_playback_messages=True,
+        supports_rate_messages=True,
+        supports_queue_completion_removal=True,
     ),
     SessionId.RADIO: SessionCapabilities(
         # RadioMediaOutput ma tylko ConfigureTempoAlgorithm -- brak wykonawcy.
@@ -174,6 +188,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
         supports_rate_messages=True,
+        supports_queue_completion_removal=True,
     ),
     # Web Playback SDK does not expose a durable speed command. Changing
     # an internal media element is transient and must not be advertised.
@@ -181,11 +196,13 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         False, False, False, True,
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
+        supports_queue_completion_removal=True,
     ),
     SessionId.SPOTIFY: SessionCapabilities(
         False, False, False, True, supports_player_entry_behavior=True,
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
+        supports_queue_completion_removal=True,
     ),
     SessionId.SONOS: SessionCapabilities(
         False, False, False, True, supports_player_entry_behavior=True,
@@ -212,6 +229,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
         supports_rate_messages=True,
+        supports_queue_completion_removal=True,
     ),
     # WiiM odtwarza na urzadzeniu i historycznie nie mial pauzy po wyjsciu.
     SessionId.WIIM: SessionCapabilities(
@@ -278,6 +296,7 @@ class SessionPlaybackOverrides:
     pause_on_player_exit: bool | None = None
     open_player_on_enter: bool | None = None
     open_player_on_preset: bool | None = None
+    remove_from_queue_after_playback: bool | None = None
     automatic_track_announcements: str | None = None
     message_seek_messages: bool | None = None
     message_arrow_seek_messages: bool | None = None
@@ -321,6 +340,7 @@ class SessionPlaybackOverrides:
             "pause_on_player_exit",
             "open_player_on_enter",
             "open_player_on_preset",
+            "remove_from_queue_after_playback",
             "message_seek_messages",
             "message_arrow_seek_messages",
             "message_percentage_seek_messages",
@@ -385,6 +405,9 @@ class SessionPlaybackOverrides:
             open_player_on_preset=self.open_player_on_preset
             if caps.supports_preset_entry_behavior
             else None,
+            remove_from_queue_after_playback=self.remove_from_queue_after_playback
+            if caps.supports_queue_completion_removal
+            else None,
             automatic_track_announcements=self.automatic_track_announcements
             if caps.supports_automatic_track_announcements
             else None,
@@ -406,6 +429,7 @@ SESSION_OPTION_IDS: tuple[str, ...] = (
     "pause_on_player_exit",
     "open_player_on_enter",
     "open_player_on_preset",
+    "remove_from_queue_after_playback",
     "automatic_track_announcements",
     "message_seek_messages",
     "message_arrow_seek_messages",
@@ -444,6 +468,14 @@ def resolve_automatic_track_mode(options: "Options", overrides: SessionPlaybackO
     if own in ("always", "active", "never"):
         return own
     return normalize_mode(getattr(options, "automatic_track_announcements", "always"))
+
+
+def resolve_remove_from_queue_after_playback(
+    options: "Options", overrides: SessionPlaybackOverrides,
+) -> bool:
+    if overrides.remove_from_queue_after_playback is not None:
+        return overrides.remove_from_queue_after_playback
+    return bool(options.remove_from_queue_after_playback)
 
 
 def resolve_playback_rate(
@@ -578,6 +610,7 @@ def resolve_open_player_on_preset(
 #: w dialogu dokladnie to, czym przelacza sesje.
 SESSION_DISPLAY_NAMES: dict[SessionId, str] = {
     SessionId.FILES: "Pliki lokalne",
+    SessionId.LISTEN: "Odsłuch",
     SessionId.RADIO: "Radio",
     SessionId.PODCASTS: "Podcasty i YouTube",
     SessionId.TIDAL: "TIDAL",
@@ -698,7 +731,7 @@ def apply_session_options(
     ):
         needs_engine = True
 
-    deferred_until_playback = session is SessionId.PODCASTS and needs_engine
+    deferred_until_playback = session in (SessionId.PODCASTS, SessionId.LISTEN) and needs_engine
     if deferred_until_playback:
         needs_engine = False
 

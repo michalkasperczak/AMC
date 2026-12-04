@@ -1771,6 +1771,8 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
             playback_messages=False,
         ),
         _active_list=lambda: SimpleNamespace(SetFocus=lambda: None),
+        _ensure_listen_session=lambda: True,
+        _switch_session=lambda _session: None,
     )
     for saved in ("live", "beginning"):
         frame.options.radio_recording_monitor_start = saved

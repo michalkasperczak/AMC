@@ -1323,6 +1323,23 @@ class RadioarchiwistaSource:
             for item in self.load_queue()
         ])
 
+    def remove_completed_queue_item(self, item_id: str) -> bool:
+        """Idempotently remove one naturally completed recording."""
+        with self._queue_lock:
+            queue = self.load_queue()
+            remaining = [item for item in queue
+                         if _clean_text(item.get("item_id")) != item_id]
+            if len(remaining) == len(queue):
+                return False
+            self._dir.mkdir(parents=True, exist_ok=True)
+            temporary = self._queue_path.with_suffix(".json.tmp")
+            temporary.write_text(
+                json.dumps(remaining, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            temporary.replace(self._queue_path)
+            return True
+
     def toggle_queue(
         self, recording: ArchiveRecording, *, play_next: bool = False,
         current_id: str | None = None,
