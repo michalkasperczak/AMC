@@ -2,6 +2,10 @@
 
 Stan na 4.12.2026: zmiana źródłowa przygotowana w osobnym worktree `D:\Projekty Codex\AMC build worktrees\amc-listen-release-20261204`, od commitu wydania alpha.549 `55642c0a580228165c29a5ffea1ef815f223aefb`. Commit z kodem i testami: `2c5278ed`. Nie przeniesiono innych niezapisanych zmian z bieżącego katalogu roboczego AMC. Publikacja i instalacja wymagają osobnego potwierdzenia wynikami zdalnymi i lokalnymi; sam ten rekord ich nie dowodzi.
 
+## Przebieg GitHub
+
+Pierwszy przebieg `47379909582` dla commitu `55c4857f` zakończył się przed pobieraniem wejść i przed budową. Skrypt ochrony prawidłowo odmówił pracy, ponieważ nowa gałąź nie była wpisana do jego zamkniętej listy autoryzowanych zadań GitHub. Nie powstały instalatory ani wydanie. Pierwszą gałąź pozostawiono jako dowód nieudanego przebiegu; nie jest ponawiana. Minimalna korekta `r2` dopisuje wyłącznie nową jednorazową gałąź do autoryzacji oraz kieruje na nią wyzwalacz workflow.
+
 ## Zachowanie widoczne dla użytkownika
 
 - W Ustawieniach ogólnych jest checkbox „Usuwaj z kolejki po odsłuchaniu”, domyślnie zaznaczony. `Ctrl+Alt+Enter` w sesjach z kolejką pozwala wybrać „Tak, usuń”, „Nie, zachowaj” lub odziedziczyć ustawienie ogólne.

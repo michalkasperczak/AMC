@@ -1,9 +1,9 @@
-name: AMC — chroniona budowa Test i Public alpha.550
+name: AMC — chroniona budowa Test i Public alpha.550 r2
 
 on:
   push:
     branches:
-      - codex/amc-listen-release-20261204
+      - codex/amc-listen-release-alpha550-r2-20261204
     paths:
       - .github/workflows/amc-alpha550-build.yml
       - wxlite/tools/Build-AMCBundle.ps1
@@ -25,7 +25,7 @@ jobs:
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-listen-release-20261204'
+      github.ref == 'refs/heads/codex/amc-listen-release-alpha550-r2-20261204'
     runs-on: windows-2025
     timeout-minutes: 150
 
