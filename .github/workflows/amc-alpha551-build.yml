@@ -3,7 +3,7 @@ name: AMC — osobne chronione budowy Test i Public alpha.551
 on:
   push:
     branches:
-      - codex/amc-polskie-radio-alpha551-20261204
+      - codex/amc-polskie-radio-alpha551-r2-20261204
     paths:
       - .github/workflows/amc-alpha551-build.yml
       - wxlite/tools/Build-AMCBundle.ps1
@@ -30,7 +30,7 @@ jobs:
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-polskie-radio-alpha551-20261204'
+      github.ref == 'refs/heads/codex/amc-polskie-radio-alpha551-r2-20261204'
     runs-on: windows-2022
     timeout-minutes: 150
     env:
