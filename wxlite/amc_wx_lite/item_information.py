@@ -42,6 +42,7 @@ def item_properties_text(
     _append_distinct(lines, "Album", row.related_album_title)
     _append_distinct(lines, "Podcast", row.related_podcast_title)
     _append_distinct(lines, "Szczegóły", row.detail)
+    _append_distinct(lines, "Opis", row.description)
     _append_distinct(lines, "Stan", row.state_detail or row.state_prefix)
 
     if row.duration_ticks > 0:

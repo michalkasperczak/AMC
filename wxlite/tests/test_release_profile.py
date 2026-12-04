@@ -98,6 +98,7 @@ def test_public_manifest_exposes_only_approved_sessions_and_test_has_all() -> No
             "session.apple-music",
             "recording.monitor",
             "youtube.comments",
+            "podcasts.polskie-radio",
         }
     }
 
@@ -188,6 +189,7 @@ def test_python_capabilities_match_closed_launcher_contract() -> None:
             "session.apple-music",
             "recording.monitor",
             "youtube.comments",
+            "podcasts.polskie-radio",
         }
     ) == PUBLIC_PROFILE.capabilities
     assert common + test_only == TEST_PROFILE.capabilities

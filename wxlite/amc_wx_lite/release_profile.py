@@ -21,6 +21,7 @@ TEST_PROFILE_ID = "test"
 PUBLIC_PROFILE_ID = "public"
 VIDEO_PREVIEW_CAPABILITY = "local-video-preview"
 YOUTUBE_COMMENTS_CAPABILITY = "youtube.comments"
+POLSKIE_RADIO_CAPABILITY = "podcasts.polskie-radio"
 # Monitoring is now common recording functionality. Keep the historical Test
 # marker in manifests so existing closed updater contracts remain compatible.
 RECORDING_MONITOR_CAPABILITY = "recording"
@@ -116,6 +117,7 @@ TEST_PROFILE = ReleaseProfile(
         "tidal.native-playback",
         "session.frontier-smart",
         "session.radioarchiwista",
+        POLSKIE_RADIO_CAPABILITY,
         "sonos.local",
         "spotify.playlists",
         "youtube.account.readonly",
@@ -151,6 +153,7 @@ PUBLIC_PROFILE = ReleaseProfile(
             "session.apple-music",
             "recording.monitor",
             YOUTUBE_COMMENTS_CAPABILITY,
+            POLSKIE_RADIO_CAPABILITY,
         }
     ),
 )

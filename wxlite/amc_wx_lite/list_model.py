@@ -149,6 +149,7 @@ class Row:
     duration_ticks: int = 0
     podcast_media_length: int | None = None
     podcast_media_type: str | None = None
+    description: str = ""
 
     @property
     def is_openable(self) -> bool:

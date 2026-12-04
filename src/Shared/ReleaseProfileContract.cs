@@ -68,6 +68,7 @@ internal static class ReleaseProfileContract
             "tidal.native-playback",
             "session.frontier-smart",
             "session.radioarchiwista",
+            "podcasts.polskie-radio",
             "sonos.local",
             "spotify.playlists",
             "youtube.account.readonly",
@@ -87,7 +88,7 @@ internal static class ReleaseProfileContract
 
     private static readonly string[] PublicCapabilities = Test.Capabilities
         .Where(capability => capability is not (
-            "apple-music.experimental" or "session.apple-music" or "recording.monitor" or "youtube.comments"))
+            "apple-music.experimental" or "session.apple-music" or "recording.monitor" or "youtube.comments" or "podcasts.polskie-radio"))
         .ToArray();
 
     internal static readonly ReleaseProfileDescriptor Public = new(

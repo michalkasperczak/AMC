@@ -39,6 +39,7 @@ from .release_profile import (
 )
 from .shortcuts import (
     Action,
+    polskie_radio_catalog_available,
     APPLE_MUSIC_SUPPORTED_ACTIONS,
     FRONTIER_SMART_SUPPORTED_ACTIONS,
     HEOS_SUPPORTED_ACTIONS,
@@ -329,6 +330,7 @@ def menus_for_session(
     youtube_account_available: bool = False,
     youtube_broadcast_available: bool | None = None,
     shortcut_overrides: Mapping[Action, str] | None = None,
+    player_view: bool = False,
 ) -> tuple[Menu, ...]:
     """Menu bez polecen nalezacych do innej sesji.
 
@@ -337,6 +339,9 @@ def menus_for_session(
     """
 
     overrides = normalize_shortcut_overrides(shortcut_overrides)
+    catalog_available = polskie_radio_catalog_available(
+        podcast_session=session_id is SessionId.PODCASTS, player_view=player_view,
+    )
     supported = {
         SessionId.LISTEN: LISTEN_SUPPORTED_ACTIONS,
         SessionId.TIDAL: TIDAL_SUPPORTED_ACTIONS,
@@ -357,6 +362,8 @@ def menus_for_session(
         items: list[MenuItem] = []
         for entry in described.items:
             if entry.visible_sessions and session_id not in entry.visible_sessions:
+                continue
+            if entry.action is Action.OPEN_POLSKIE_RADIO and not catalog_available:
                 continue
             if entry.action in {
                 Action.PLAY_LOCAL_VIDEO, Action.PLAY_LOCAL_AUDIO,
@@ -1012,6 +1019,13 @@ def build_menus(
             # zgadywac, ktora sie wybierze.
             MenuItem("Wszystk&ie zakładki", Action.VIEW_ALL_BOOKMARKS,
                      shortcut="Ctrl+B"),
+            MenuItem(
+                command_presentation(Action.OPEN_POLSKIE_RADIO).menu_label,
+                Action.OPEN_POLSKIE_RADIO,
+                shortcut=command_presentation(Action.OPEN_POLSKIE_RADIO).shortcut,
+                accelerator=False,
+                visible_sessions=PODCASTS_ONLY,
+            ),
             SEPARATOR,
             MenuItem("&Otwórz zaznaczone", Action.ACTIVATE, shortcut="Return",
                      needs_selection=True),

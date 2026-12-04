@@ -2593,6 +2593,29 @@ class Navigator:
             Announce(target.title),
         ]
 
+    def play_polskie_radio_episode(self, episode: Row) -> list[object]:
+        """Use podcast transport while keeping the open library and its cursor."""
+        if (
+            self.active is not SessionId.PODCASTS
+            or episode.service_kind != "prEpisode"
+            or not episode.service_id
+        ):
+            return [Announce("Ten odcinek nie ma dostępnego pliku audio")]
+        state = self.session
+        state.player_entry_anchor_id = state.model.selected_id
+        state.now_playing_id = episode.item_id
+        state.now_playing_title = episode.title
+        state.pending_material_id = episode.item_id
+        self._set_playback_source(state, (episode,))
+        state.view = View.PLAYER
+        return [
+            PlayMedia(
+                episode.service_id, episode.item_id, episode.title,
+                duration_seconds=max(0, episode.duration_ticks / 10_000_000),
+            ),
+            Announce(episode.title),
+        ]
+
     def activate_podcast_preset(
         self, target: Row, *, open_player: bool
     ) -> list[object]:

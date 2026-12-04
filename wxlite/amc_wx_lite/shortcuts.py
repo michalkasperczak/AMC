@@ -90,7 +90,8 @@ W ODTWARZACZU ``Left`` zostaje przewijaniem 10 s, bez zmian.
 from __future__ import annotations
 
 from .release_profile import (
-    RECORDING_MONITOR_CAPABILITY, YOUTUBE_COMMENTS_CAPABILITY, current_profile,
+    POLSKIE_RADIO_CAPABILITY, RECORDING_MONITOR_CAPABILITY,
+    YOUTUBE_COMMENTS_CAPABILITY, current_profile,
 )
 
 from dataclasses import dataclass
@@ -437,6 +438,7 @@ class Action(Enum):
     # Osobna akcja od VIEW_ITEM_BOOKMARKS, bo zakres jest inny -- jedna akcja
     # z przelacznikiem kazalaby zgadywac, ktory zbior widzi uzytkownik.
     VIEW_ALL_BOOKMARKS = "library.allBookmarks"
+    OPEN_POLSKIE_RADIO = "podcasts.openPolskieRadio"
     # Port ``Filter_Click`` -> ``ShowFilter``/``FocusFilter``
     # (MainWindow.xaml:491 "_Filtruj listę" Ctrl+K; MainWindow.xaml.cs:25455
     # i :22210). NIE jest to ``CommandIds.SearchCurrent``/``SearchAll``
@@ -493,6 +495,13 @@ class CommandPresentation:
 
 
 _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
+    Action.OPEN_POLSKIE_RADIO: CommandPresentation(
+        Action.OPEN_POLSKIE_RADIO,
+        "Podcasty Polskiego Radia",
+        "Otwórz katalog podcastów Polskiego Radia według popularności, anteny lub kategorii",
+        "Alt+Shift+B",
+        "Podcasty Polskiego Radia (&3)…",
+    ),
     Action.PLAY_NEXT_ONCE: CommandPresentation(
         Action.PLAY_NEXT_ONCE,
         "Odtwarzaj jako następne",
@@ -1580,6 +1589,13 @@ for _queue_actions in (Action.MOVE_LIST_ITEM_UP, Action.MOVE_LIST_ITEM_DOWN):
     RADIOARCHIWISTA_SUPPORTED_ACTIONS |= {_queue_actions}
 
 
+def polskie_radio_catalog_available(*, podcast_session: bool, player_view: bool) -> bool:
+    return (
+        podcast_session and not player_view
+        and POLSKIE_RADIO_CAPABILITY in current_profile().capabilities
+    )
+
+
 def shortcut_enabled_in_view(action: Action, *, player_view: bool) -> bool:
     """Whether an action's advertised key works in the current view."""
     return player_view or action not in {
@@ -2106,6 +2122,7 @@ PODCAST_SESSION_VIEW: dict[str, Action] = {
 
 
 PODCAST_LIST_VIEW: dict[str, Action] = {
+    _STATIC_COMMAND_PRESENTATIONS[Action.OPEN_POLSKIE_RADIO].shortcut: Action.OPEN_POLSKIE_RADIO,
     "Right": Action.GO_TO_RELATED_PODCAST,
 }
 
@@ -2661,7 +2678,11 @@ def _resolve_default(
     ):
         return Action.SAVE_YOUTUBE_VIDEO_AS
     if podcast_session and not player_view and canonical in PODCAST_LIST_VIEW:
-        return PODCAST_LIST_VIEW[canonical]
+        action = PODCAST_LIST_VIEW[canonical]
+        if action is not Action.OPEN_POLSKIE_RADIO or polskie_radio_catalog_available(
+            podcast_session=podcast_session, player_view=player_view,
+        ):
+            return action
     if podcast_session and canonical in PODCAST_SESSION_VIEW:
         action = PODCAST_SESSION_VIEW[canonical]
         if (action is Action.SHOW_YOUTUBE_COMMENTS
@@ -3407,6 +3428,7 @@ def describe(
     shortcut_overrides: dict[Action, str] | None = None,
     *,
     downloaded_files: bool = False,
+    player_view: bool = False,
 ) -> list[tuple[str, str]]:
     """Tekst spisu F1 bez technicznych identyfikatorów poleceń.
 
@@ -3416,6 +3438,10 @@ def describe(
     """
     overrides = dict(shortcut_overrides or {})
     ctrl_f5 = ctrl_f5_presentation(session_label)
+    catalog_available = polskie_radio_catalog_available(
+        podcast_session=(session_label or "").casefold() == "podcasty i youtube",
+        player_view=player_view,
+    )
     rows = [
         (
             (
@@ -3435,6 +3461,7 @@ def describe(
         )
         for chord, _label, action in _help_entries()
         if (available_actions is None or action in available_actions)
+        and (action is not Action.OPEN_POLSKIE_RADIO or catalog_available)
         and (
             action not in {
                 Action.OPEN_RECORDING_MONITOR,

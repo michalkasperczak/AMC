@@ -293,6 +293,7 @@ from .shortcuts import (
     serialize_shortcut_overrides,
     shortcut_conflict,
     shortcut_enabled_in_view,
+    polskie_radio_catalog_available,
     validate_custom_shortcut,
 )
 if "session.frontier-smart" in _RELEASE_PROFILE.capabilities:
@@ -676,6 +677,7 @@ class _ContextMenuCommand:
 _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
     (
         Action.ACTIVATE,
+        Action.OPEN_POLSKIE_RADIO,
         Action.OPEN_RECORDING_MONITOR,
         Action.OPEN_RECORDING_MONITOR_ALTERNATE,
         Action.PLAY_LOCAL_VIDEO,
@@ -12417,6 +12419,7 @@ class LiteFrame(wx.Frame):
                 self, "_youtube_broadcast_available", False
             ),
             shortcut_overrides=getattr(self, "shortcut_overrides", {}),
+            player_view=self.navigator.view is View.PLAYER,
         ):
             native = wx.Menu()
             for entry in described.items:
@@ -12457,6 +12460,7 @@ class LiteFrame(wx.Frame):
             # ryzykowne; po powrocie do petli wx nie jest juz uzywany.
             wx.CallAfter(old_bar.Destroy)
         self._menu_session = self.navigator.active
+        self._menu_view = self.navigator.view
         self._refresh_menu_state()
 
     def _build_tempo_menu(self) -> wx.Menu:
@@ -20233,6 +20237,9 @@ class LiteFrame(wx.Frame):
                 self._open_spotify_queue()
             else:
                 self._run(self.navigator.open_queue_view())
+        elif action is Action.OPEN_POLSKIE_RADIO:
+            if self._action_available_in_active_session(action):
+                self._show_polskie_radio_catalog()
         elif action is Action.VIEW_ITEM_BOOKMARKS:
             self._run(self.navigator.open_item_bookmarks())
         elif action is Action.VIEW_ALL_BOOKMARKS:
@@ -21182,8 +21189,11 @@ class LiteFrame(wx.Frame):
         # Menu musi zgadzac sie z kontekstem, ktory wlasnie sie zmienil.
         if (
             hasattr(self, "_menu_items")
-            and getattr(self, "_menu_session", self.navigator.active)
-            is not self.navigator.active
+            and (
+                getattr(self, "_menu_session", self.navigator.active) is not self.navigator.active
+                or self.navigator.active is SessionId.PODCASTS
+                and getattr(self, "_menu_view", None) is not session.view
+            )
         ):
             self._build_menu()
         else:
@@ -25059,6 +25069,37 @@ class LiteFrame(wx.Frame):
             self._configure_heos_target()
             return
 
+    def _show_polskie_radio_catalog(self) -> None:
+        from .polskie_radio_dialog import PolskieRadioDialog, TITLE
+        from .polskie_radio_source import PolskieRadioSource
+
+        source = getattr(self, "_polskie_radio_source", None)
+        if source is None:
+            source = self._polskie_radio_source = PolskieRadioSource()
+
+        def show_properties(parent: wx.Window, row: Row) -> None:
+            with ItemPropertiesDialog(
+                parent, item_title=row.title,
+                text=item_properties_text(row, session_label=TITLE),
+                copy_text=self._to_clipboard,
+            ) as properties:
+                properties.ShowModal()
+
+        with PolskieRadioDialog(
+            self, source, self.runner, chord_from_event, self._to_clipboard,
+            show_properties, getattr(self, "_polskie_radio_location", ()),
+        ) as dialog:
+            try:
+                accepted = dialog.ShowModal() == wx.ID_OK
+                episode = dialog.episode if accepted else None
+                self._polskie_radio_location = dialog.location
+            finally:
+                dialog.closed = True
+        if episode is not None:
+            self._run(self.navigator.play_polskie_radio_episode(episode))
+        else:
+            self._restore_focus_after_dialog()
+
     def _show_radio_browser(self) -> None:
         client = self.client
         if client is None:
@@ -26402,6 +26443,7 @@ class LiteFrame(wx.Frame):
             youtube_account_available=self._youtube_account_available,
             youtube_broadcast_available=getattr(self, "_youtube_broadcast_available", False),
             shortcut_overrides=getattr(self, "shortcut_overrides", {}),
+            player_view=self.navigator.view is View.PLAYER,
         )
         entries = available_command_entries(entries, available_actions)
         if self.navigator.view is View.LIST:
@@ -43687,6 +43729,11 @@ class LiteFrame(wx.Frame):
         )
 
     def _action_available_in_active_session(self, action: Action) -> bool:
+        if action is Action.OPEN_POLSKIE_RADIO:
+            return polskie_radio_catalog_available(
+                podcast_session=self.navigator.active is SessionId.PODCASTS,
+                player_view=self.navigator.view is View.PLAYER,
+            )
         if self.navigator.active is SessionId.RADIO and action is Action.VIEW_SAVED_QUEUE:
             return False
         if action is Action.TIDAL_OPEN_ORIGINAL:
@@ -43980,6 +44027,7 @@ class LiteFrame(wx.Frame):
                 available_actions,
                 shortcut_overrides,
                 downloaded_files=self._in_download_history(),
+                player_view=self.navigator.view is View.PLAYER,
             )
         ]
         if (self.navigator.active is SessionId.RADIO
