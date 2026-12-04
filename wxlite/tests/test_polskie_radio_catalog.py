@@ -106,3 +106,13 @@ def test_refresh_bypasses_cache_and_expiry_fetches_again(monkeypatch):
     assert len(catalog.load("series", "proba", refresh=True)) == 1
     timestamp[0] = 900
     assert catalog.load("series", "proba") == []
+
+
+def test_information_menu_labels_expose_only_the_intentional_name():
+    items = {item.action: item for menu in menu_model.menus_for_session(
+        SessionId.PODCASTS,
+    ) for item in menu.items}
+    assert items[Action.ITEM_PROPERTIES].label == "Właściwości i informacje…"
+    assert items[Action.ITEM_PROPERTIES].shortcut == "Alt+Return"
+    assert items[Action.QUICK_INFORMATION].label == "Szybkie informacje o elemencie"
+    assert items[Action.QUICK_INFORMATION].shortcut == "Alt+T"

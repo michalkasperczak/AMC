@@ -4,6 +4,8 @@
 
 Katalog w sesji „Podcasty i YouTube” zastępuje niezainstalowany prototyp osobnej sesji. Zgodnie z korektą użytkownika Ctrl+B pozostaje skrótem zbiorczych zakładek. Alt+Shift+B było wolne w mapie AMC. Alt+B otwiera Bibliotekę. Ctrl+Shift+B, Ctrl+Alt+B i Ctrl+Alt+Shift+B obsługują nazwane zakładki oraz rozdziały.
 
+Tego samego dnia użytkownik wskazał dopisek „(9)” czytany przy właściwościach. Menu podaje teraz „Właściwości i informacje…” z Alt+Enter oraz „Szybkie informacje o elemencie” z Alt+T, bez numerów.
+
 ## Materiał do dokumentacji użytkownika
 
 - Na liście „Podcasty i YouTube” naciśnij Alt+Shift+B lub wybierz „Podcasty Polskiego Radia” w menu Biblioteka albo palecie Ctrl+Shift+K. Nie trzeba włączać dodatkowej sesji.

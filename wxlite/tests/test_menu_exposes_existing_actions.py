@@ -682,9 +682,9 @@ def test_youtube_export_menu_is_contextual_and_has_no_fake_shortcut() -> None:
 
 
 def test_every_item_is_keyboard_reachable() -> None:
-    """Kazda pozycja ma znacznik '&' -- inaczej nie ma dostepu z klawiatury."""
+    """Polecenie ma mnemonik menu lub bezpośredni skrót."""
     for item in all_items():
-        assert "&" in item.label, f"{item.label} bez klawisza dostepu"
+        assert "&" in item.label or item.shortcut, f"{item.label} bez klawisza dostępu"
     for menu in menu_model.build_menus():
         assert "&" in menu.title, f"menu {menu.title} bez klawisza dostepu"
 
@@ -698,7 +698,7 @@ def test_access_keys_within_one_menu_do_not_collide() -> None:
         for menu in menu_model.menus_for_session(session):
             keys = []
             for item in menu.items:
-                if item.is_separator:
+                if item.is_separator or "&" not in item.label:
                     continue
                 letter = item.label.split("&", 1)[1][:1].lower()
                 keys.append(letter)

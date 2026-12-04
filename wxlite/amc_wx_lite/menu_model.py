@@ -1051,14 +1051,14 @@ def build_menus(
                 visible_sessions=SPOTIFY_ONLY,
             ),
             MenuItem(
-                "Szybkie informacje o elemencie (&0)",
+                "Szybkie informacje o elemencie",
                 Action.QUICK_INFORMATION,
                 shortcut="Alt+T",
                 accelerator=False,
                 needs_item_information=True,
             ),
             MenuItem(
-                "Właściwości i informacje (&9)…",
+                "Właściwości i informacje…",
                 Action.ITEM_PROPERTIES,
                 shortcut="Alt+Return",
                 accelerator=False,

@@ -500,7 +500,7 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
         "Podcasty Polskiego Radia",
         "Otwórz katalog podcastów Polskiego Radia według popularności, anteny lub kategorii",
         "Alt+Shift+B",
-        "Podcasty Polskiego Radia (&3)…",
+        "Podcasty Polskiego Radia…",
     ),
     Action.PLAY_NEXT_ONCE: CommandPresentation(
         Action.PLAY_NEXT_ONCE,
