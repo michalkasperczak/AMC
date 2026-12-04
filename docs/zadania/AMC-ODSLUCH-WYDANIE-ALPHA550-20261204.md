@@ -44,3 +44,7 @@ Drugi przebieg `47380550791` na gałęzi `r2` zakończył się błędem bez inst
 ## Korekta po r3 — 4.12.2026
 
 Przebieg `47391974795` dla `ed7c2b2` zakończył się utratą łączności obu osobnych runnerów: Public po 56 minutach 12 sekundach, Test po 57 minutach 1 sekundzie. Oba przeszły ochronę, wejścia i dodatek NVDA; po wejściu w krok pakowania nie ma logu, instalatorów ani raportu końcowego. Podział profili sam nie usunął problemu. Powtarzany po raz trzeci pełny skan niezmienionego katalogu źródeł jest pierwszą operacją tego kroku i prawdopodobnym punktem zatrzymania, lecz bez logu nie jest to dowód przyczyny. W `r4` usunięto tylko ten powtórny skan: krok nadal sprawdza bieżący stan Defendera, zagrożenia i zdarzenia, a skan wejściowy oraz skany przed uruchomieniem kandydatów pozostają. Pozostałe warunki wydania i weryfikacji są bez zmian.
+
+## Przebieg r4 i wariant r5 — 4.12.2026
+
+Przebieg `47403530919` dla commitu `b344e534` przeszedł kontrole źródeł, wejść, kompilatora i dodatku NVDA. Kroki pakowania Test i Public pozostawały bez wyniku przez około 30 minut, ponad dwukrotnie dłużej niż poprzednia udana budowa. GitHub nie udostępniał logów w toku, więc nie potwierdzono, czy runner działał czy utracił łączność. O 20:39 czasu polskiego poproszono GitHub o anulowanie tego przebiegu, bez publikacji artefaktów. Wariant `r5` zachowuje tę samą ochronę i sprawdzenia, lecz używa obsługiwanego obrazu `windows-2022` zamiast `windows-2025`. Nie zmienia kodu funkcji Odsłuch ani kolejki.

@@ -1,9 +1,9 @@
-name: AMC — osobne chronione budowy Test i Public alpha.550 r4
+name: AMC — osobne chronione budowy Test i Public alpha.550 r5
 
 on:
   push:
     branches:
-      - codex/amc-listen-release-alpha550-r4-20261204
+      - codex/amc-listen-release-alpha550-r5-20261204
     paths:
       - .github/workflows/amc-alpha550-build.yml
       - wxlite/tools/Build-AMCBundle.ps1
@@ -30,8 +30,8 @@ jobs:
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-listen-release-alpha550-r4-20261204'
-    runs-on: windows-2025
+      github.ref == 'refs/heads/codex/amc-listen-release-alpha550-r5-20261204'
+    runs-on: windows-2022
     timeout-minutes: 150
     env:
       DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: '1'
