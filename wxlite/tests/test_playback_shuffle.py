@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 from amc_wx_lite import menu_model
-from amc_wx_lite.gui import LiteFrame
+from amc_wx_lite.gui import LiteFrame, _automatic_track_announcement_enabled
 from amc_wx_lite.command_palette import entries_for_session
 from amc_wx_lite.list_model import Row
 from amc_wx_lite.navigation import (
@@ -16,6 +16,7 @@ from amc_wx_lite.navigation import (
 )
 from amc_wx_lite.shortcuts import Action, Chord, describe, resolve
 from amc_wx_lite.state_store import LiteState, StateStore
+from amc_wx_lite.transport_parity import MessagePolicy
 
 
 def _track(item_id: str) -> Row:
@@ -208,6 +209,72 @@ def test_next_local_track_starts_without_speech_while_browsing_radio() -> None:
 
     assert any(isinstance(intent, PlayTrack) and intent.item_id == "b" for intent in dispatched)
     assert not any(isinstance(intent, Announce) for intent in dispatched)
+
+
+def test_ctrl_shift_g_silences_automatic_titles_without_changing_session_choice() -> None:
+    frame = SimpleNamespace(
+        messages=MessagePolicy(seek_messages=True, may_persist=True),
+        options=SimpleNamespace(automatic_track_announcements="always"),
+        navigator=SimpleNamespace(active=SessionId.RADIO),
+    )
+    for session in (SessionId.FILES, SessionId.LISTEN, SessionId.PODCASTS,
+                    SessionId.SPOTIFY, SessionId.TIDAL, SessionId.RADIOARCHIWISTA,
+                    SessionId.RADIO):
+        assert _automatic_track_announcement_enabled(frame, session)
+    frame.messages.toggle_seek_messages()
+    for session in (SessionId.FILES, SessionId.LISTEN, SessionId.PODCASTS,
+                    SessionId.SPOTIFY, SessionId.TIDAL, SessionId.RADIOARCHIWISTA,
+                    SessionId.RADIO):
+        assert not _automatic_track_announcement_enabled(frame, session)
+    assert frame.options.automatic_track_announcements == "always"
+    frame.messages.toggle_seek_messages()
+    assert _automatic_track_announcement_enabled(frame, SessionId.FILES)
+
+
+def test_ctrl_shift_g_silences_natural_listen_advance() -> None:
+    nav = Navigator()
+    first, second = _track("a"), _track("b")
+    nav.play_local_file(first.path, first.title)
+    nav.play_local_file(second.path, second.title)
+    nav.switch_session(SessionId.LISTEN)
+    nav.step_playback_source(False)
+    first_listen_id = nav.sessions[SessionId.LISTEN].now_playing_id
+    second_listen_id = nav.sessions[SessionId.LISTEN].model.rows[1].item_id
+    dispatched: list[object] = []
+    frame = SimpleNamespace(
+        navigator=nav,
+        messages=MessagePolicy(seek_messages=False),
+        options=SimpleNamespace(
+            automatic_track_announcements="always",
+            remove_from_queue_after_playback=True,
+        ),
+        state=SimpleNamespace(session_overrides={}),
+        _playing_sessions={SessionId.LISTEN},
+        _playing_session=SessionId.LISTEN,
+        _youtube_active_item_id=None,
+        _window_alive=lambda: True,
+        _run=lambda intents: dispatched.extend(intents),
+        announcer=SimpleNamespace(say=lambda _text: None),
+    )
+    LiteFrame._handle_engine_event(frame, "playback.ended", {
+        "engine": "files", "sessionId": "listen", "id": first_listen_id,
+        "queueContinues": False,
+    })
+    assert any(isinstance(intent, PlayTrack) and intent.item_id == second_listen_id
+               for intent in dispatched)
+    assert not any(isinstance(intent, Announce) for intent in dispatched)
+
+
+def test_ctrl_shift_g_is_discoverable_in_radio_archiwista() -> None:
+    actions = {
+        item.action
+        for menu in menu_model.menus_for_session(SessionId.RADIOARCHIWISTA)
+        for item in menu.items
+    }
+    assert Action.TOGGLE_SEEK_MESSAGES in actions
+    assert resolve(Chord("G", ctrl=True, shift=True),
+                   player_view=False, radio_session=False,
+                   radioarchiwista_session=True) is Action.TOGGLE_SEEK_MESSAGES
 
 
 def test_shuffle_does_not_reorder_explicit_queue() -> None:

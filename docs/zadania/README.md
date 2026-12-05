@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**AMC-MSG / 5.12.2026: kandydat alpha.552 Test i Public.** `Ctrl+Shift+G` wycisza także samoczynne tytuły kolejnych utworów, zachowując osobne wybory sesji. Audyt wyjaśnia rozbieżny stan głównego katalogu. [Zachowanie, korekta i stan wydania](AMC-MSG-20261205-ctrl-shift-g-alpha552.md).
+
 **AMC Test alpha.546 / 1.12.2026: kandydat YouTube.** Anonimowe komentarze `Alt+C` i ponowienie pustej odpowiedzi resolvera filmu przeniesiono na czystą bazę zainstalowanej alpha.545. 125 testów interfejsu, 49 testów aktualizatora i celowane testy C# przeszły. Budowa GitHub, publikacja, instalacja oraz odbiór NVDA są osobnymi etapami. [Stan, dowody i szkic instrukcji](RELEASE-ALPHA546-YOUTUBE-20261201.md).
 
 **ACCESS-MESSAGES / 30.11.2026: ustawienia mowy prędkości i przełączania sesji w źródłach alpha.545.** Dodano globalne i sesyjne wybory, naprawiono bezwarunkową zapowiedź prędkości i uzupełniono menu Radio Archiwisty. 313 celowanych testów przeszło; znane wcześniejsze niepowodzenia i odbiór NVDA zapisano osobno. [Zachowanie, testy i szkic instrukcji](ACCESS-MESSAGES-20261130-audyt-komunikatow.md).

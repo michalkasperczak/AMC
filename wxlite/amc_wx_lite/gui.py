@@ -10760,6 +10760,11 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
         self.message_seek_messages.SetName(
             "Włącz automatyczne komunikaty odtwarzacza"
         )
+        self.message_seek_messages.SetHelpText(
+            "Włącza komunikaty przewijania i automatyczne zapowiedzi "
+            "następnego utworu. Ctrl+Shift+G szybko przełącza to ustawienie. "
+            "Odczyt na żądanie i komunikaty o błędach pozostają dostępne."
+        )
         self.message_seek_messages.SetValue(message_policy.seek_messages)
 
         self.message_arrow_seek_messages = wx.CheckBox(
@@ -11725,6 +11730,12 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
 
 def _automatic_track_announcement_enabled(frame: object, source: SessionId) -> bool:
     """Apply the source session's override without changing focus or transport."""
+    messages = getattr(frame, "messages", None)
+    if messages is not None and (
+        not getattr(messages, "seek_messages", True)
+        or not getattr(messages, "speaks_routine", True)
+    ):
+        return False
     navigator = getattr(frame, "navigator", None)
     active = getattr(navigator, "active", source)
     mode = session_options.resolve_automatic_track_mode(
@@ -16637,6 +16648,11 @@ class LiteFrame(wx.Frame):
                             session_options.effective_overrides(self.state, SessionId.LISTEN),
                         ),
                     )
+                    if not _automatic_track_announcement_enabled(self, SessionId.LISTEN):
+                        continuation = [
+                            intent for intent in continuation
+                            if not isinstance(intent, Announce)
+                        ]
                     self._run(continuation)
                     if continuation:
                         return
@@ -39882,7 +39898,7 @@ class LiteFrame(wx.Frame):
         self.announcer.say(text or "TIDAL w AMC nie podał czasu utworu")
 
     def _toggle_seek_messages(self) -> None:
-        """Ctrl+Shift+G -- przelacznik komunikatow przewijania.
+        """Ctrl+Shift+G -- szybki przelacznik komunikatow i nowych utworow.
 
         AMC Python zapisuje wybor we wlasnym stanie i nie dotyka profilu
         starego interfejsu. Potwierdzenie samego przelaczenia jest jawna

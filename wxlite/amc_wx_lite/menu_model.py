@@ -1940,7 +1940,7 @@ def build_menus(
             # gdzie te opcje zmienic -- zamiast udawac zapis.
             MenuItem("Automatyczne &komunikaty odtwarzacza",
                      Action.TOGGLE_SEEK_MESSAGES, shortcut="Ctrl+Shift+G",
-                     visible_sessions=LOCAL_TIMELINE),
+                     visible_sessions=(*LOCAL_TIMELINE, SessionId.RADIOARCHIWISTA)),
         ),
     )
 

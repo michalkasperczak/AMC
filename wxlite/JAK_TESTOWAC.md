@@ -1410,3 +1410,17 @@ Sonos i pozostałe urządzenia sieciowe wymagają osobnego odbioru na sprzęcie.
 Po zainstalowaniu nowego kandydata przejdź kolejno do listy Plików, Radia, Spotify i TIDAL, a w Test także Sonosa. W każdej sesji naciśnij `Ctrl+F11`, sprawdź fokus na tytule raportu, przejście Tabem przez pola i powrót fokusu po Anuluj. Powtórz z odtwarzacza i po ponownym otwarciu. `F11` ma osobno otworzyć sprawdzanie aktualizacji AMC. Porównaj obie nazwy i skróty w menu Pomoc, F1, pomocy klawiatury `Ctrl+F1` i palecie `Ctrl+Shift+K`. W Public sprawdź uczciwy tryb lokalny: podgląd, schowek i zapis, bez pozorowanej wysyłki. W Test zweryfikuj dostępność przycisku wysyłki, lecz nie twórz próbnego zgłoszenia bez osobnej zgody.
 
 Aktualizację sprawdzaj tylko na izolowanej, kompletnej kopii właściwego profilu. W chwili, gdy instalator podmienia runtime, uruchom skrót AMC z menu Start: powinien pojawić się komunikat o trwającej aktualizacji, bez startu Pythona. Po końcu potwierdź automatyczny start z właściwego folderu i pełną integralność manifestu. W osobnej sztucznie uszkodzonej kopii usuń jeden plik niestartowy po instalacji i sprawdź, że aktualizator nie restartuje AMC, zachowuje instalator i podaje jasny komunikat naprawy. Nie odtwarzaj awarii na działających instalacjach użytkownika.
+
+### AMC Test/Public alpha.552 — Ctrl+Shift+G i zapowiedzi utworów
+
+W izolowanym profilu włącz automatyczne zapowiedzi nowych utworów. W Plikach,
+Odsłuchu, Podcastach i YouTube, TIDAL-u, Spotify oraz Radiu Archiwiście
+uruchom dwie pozycje i wyłącz komunikaty skrótem `Ctrl+Shift+G`. Po naturalnym
+końcu pierwszej utwór drugi ma grać bez automatycznego odczytania tytułu.
+W Radiu sprawdź nowe metadane utworu. Odczyt na żądanie i błędy mają pozostać
+dostępne. Ponownie włącz skrót i sprawdź zapowiedź kolejnego utworu, a potem
+osobną regułę „tylko w bieżącej sesji” i jej trwałość. Sprawdź menu, `Ctrl+F1`
+i `Ctrl+Shift+K` w obu profilach. NVDA powinno odczytać nazwę ustawienia,
+stan przełącznika, wybrane i kolejne pozycje listy ustawień; sprawdź fokus
+po Zapisz, Anuluj i ponownym otwarciu. Nie używaj działającej instalacji
+użytkownika do tego testu.

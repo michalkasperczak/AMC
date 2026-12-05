@@ -2984,7 +2984,10 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.CLIP_EXPORT: "Zapisz zaznaczony fragment jako nowy plik",
         Action.CLIP_APPEND: "Dopisz zaznaczony fragment na koncu pliku",
         Action.CLIP_CLEAR: "Wyczysc zaznaczenie fragmentu",
-        Action.TOGGLE_SEEK_MESSAGES: "Automatyczne komunikaty odtwarzacza",
+        Action.TOGGLE_SEEK_MESSAGES: (
+            "Automatyczne komunikaty odtwarzacza, w tym zapowiedzi "
+            "następnego utworu"
+        ),
         Action.ADD_PODCAST_SOURCE: (
             "Dodaj podcast, SoundCloud, kanał YouTube, stronę Facebooka lub medium internetowe"
         ),
