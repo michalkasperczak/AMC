@@ -47,8 +47,9 @@ i pomoc przy ustawieniu objaśniają nowy zakres.
 - Wcześniejszy chroniony przebieg alpha.551 w GitHub Actions zakończył się
   błędem w kroku budowania obu profili; dziennik zadań jest niedostępny.
 - Wersja źródeł kandydata: `0.1.0-alpha.552`, na bazie alpha.551 i
-  opublikowanej alpha.550. Commit, build, instalatory, publikacja, lokalna
-  instalacja i odbiór NVDA wymagają osobnego potwierdzenia po wykonaniu.
+  opublikowanej alpha.550. Zmiana funkcji jest w commicie `690f3cc0`.
+  Build, instalatory, publikacja, lokalna instalacja i odbiór NVDA wymagają
+  osobnego potwierdzenia po wykonaniu.
 - Działającej instalacji `D:\Projekty Codex\AMC Python\AMC.exe` nie zamknięto
   ani nie podmieniono. Użytkownik może ją zaktualizować w bezpiecznym momencie.
 
