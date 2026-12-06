@@ -1355,10 +1355,12 @@ def test_escape_and_backspace_share_the_recording_preview_exit_action() -> None:
         assert resolve(chord, player_view=False, radio_session=False) is expected
 
 
-def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() -> None:
+def test_recording_monitor_keys_announce_time_jump_live_and_stop_selected_recording(monkeypatch) -> None:
     from types import SimpleNamespace
 
     spoken = []
+    issued = []
+    monkeypatch.setattr(LiteFrame, "_screen_reader_modifier_down", staticmethod(lambda: False))
     timeline = object()
     dialog = SimpleNamespace(
         timeline=timeline,
@@ -1371,6 +1373,7 @@ def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() ->
         _clock=gui.RecordingMonitorDialog._clock,
         _announcer=SimpleNamespace(say=spoken.append),
         _close=lambda _event: None,
+        _issue=lambda action: issued.append(action),
         stop_recording_requested=False,
     )
 
@@ -1402,6 +1405,8 @@ def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() ->
     gui.wx.Window.FindFocus = staticmethod(lambda: timeline)
     try:
         gui.RecordingMonitorDialog._on_key(dialog, Key(gui.wx.WXK_RETURN))
+        assert issued == []
+        gui.RecordingMonitorDialog._on_key(dialog, Key(gui.wx.WXK_END))
         gui.RecordingMonitorDialog._on_key(dialog, Key(ord("R"), ctrl=True, shift=True))
         gui.RecordingMonitorDialog._on_key(dialog, Key(ord("R"), ctrl=True))
     finally:
@@ -1410,7 +1415,8 @@ def test_recording_monitor_keys_announce_buffer_and_stop_selected_recording() ->
         else:
             gui.wx.Window.FindFocus = original_focus
 
-    assert spoken == ["Odsłuch nagrania", "Do końca bufora 0:30"]
+    assert spoken == ["Odsłuch nagrania", "0:30"]
+    assert issued == ["live"]
     assert dialog.stop_recording_requested
 
 
@@ -1554,9 +1560,9 @@ def test_recording_monitor_timer_does_not_change_focused_slider(monkeypatch) -> 
 @pytest.mark.parametrize(
     ("key_code", "raw_code", "ctrl", "shift", "expected_speech", "expected_rate"),
     [
-        (5, 0x45, True, True, "Od początku dostępnego fragmentu 1:10", None),
-        (18, 0x52, True, True, "Do końca bufora 0:30", None),
-        (20, 0x54, True, True, "Dostępny fragment 1:40", None),
+        (5, 0x45, True, True, "1:10", None),
+        (18, 0x52, True, True, "0:30", None),
+        (20, 0x54, True, True, "1:40", None),
         (ord("<"), 0xBC, False, True, None, 0.75),
         (ord(">"), 0xBE, False, True, None, 1.25),
     ],
@@ -1741,6 +1747,10 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
     from amc_wx_lite.navigation import OpenRecordingMonitor
 
     starts = []
+    focused = []
+    navigator = Navigator()
+    navigator.active = SessionId.RADIO
+    navigator.session.library_view = LibraryView.ACTIVE_RADIO_RECORDINGS
 
     class Dialog:
         stop_recording_requested = False
@@ -1753,7 +1763,8 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
             assert not message_policy.announces_volume
 
         def ShowModal(self):
-            return None
+            assert navigator.active is SessionId.RADIO
+            assert navigator.session.library_view is LibraryView.ACTIVE_RADIO_RECORDINGS
 
         def Destroy(self):
             return None
@@ -1763,6 +1774,7 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
         capabilities={gui.RECORDING_MONITOR_CAPABILITY}
     ))
     frame = SimpleNamespace(
+        navigator=navigator,
         client=object(),
         runner=object(),
         options=SimpleNamespace(volume=35, radio_recording_monitor_start="live"),
@@ -1770,9 +1782,9 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
             seek_messages=False, volume_messages=False,
             playback_messages=False,
         ),
-        _active_list=lambda: SimpleNamespace(SetFocus=lambda: None),
+        _active_list=lambda: SimpleNamespace(SetFocus=lambda: focused.append(navigator.active)),
         _ensure_listen_session=lambda: True,
-        _switch_session=lambda _session: None,
+        _switch_session=navigator.switch_session,
     )
     for saved in ("live", "beginning"):
         frame.options.radio_recording_monitor_start = saved
@@ -1783,6 +1795,7 @@ def test_recording_monitor_enter_and_ctrl_enter_use_opposite_saved_start_modes(m
             frame, OpenRecordingMonitor("recording-id", "Nazwa", alternate=True)
         )
     assert starts == ["live", "beginning", "beginning", "live"]
+    assert focused == [SessionId.RADIO] * 4
 
 
 def test_recording_monitor_alternate_dispatch_marks_navigation_intent():

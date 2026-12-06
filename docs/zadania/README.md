@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**Nagrania / 6.12.2026: poprawka alpha.553 Test i Public.** Przywrócono obsługę list „Nagrane” i „Nagrywane” sprzed osobnej sesji Odsłuch. Pytania o czas w monitorze trwającego nagrania odczytują samą wartość. [Zachowanie i weryfikacja](NAGRANIA-20261206-alpha553.md).
+
 **AMC-MSG / 5.12.2026: kandydat alpha.552 Test i Public.** `Ctrl+Shift+G` wycisza także samoczynne tytuły kolejnych utworów, zachowując osobne wybory sesji. Audyt wyjaśnia rozbieżny stan głównego katalogu. [Zachowanie, korekta i stan wydania](AMC-MSG-20261205-ctrl-shift-g-alpha552.md).
 
 **AMC Test alpha.546 / 1.12.2026: kandydat YouTube.** Anonimowe komentarze `Alt+C` i ponowienie pustej odpowiedzi resolvera filmu przeniesiono na czystą bazę zainstalowanej alpha.545. 125 testów interfejsu, 49 testów aktualizatora i celowane testy C# przeszły. Budowa GitHub, publikacja, instalacja oraz odbiór NVDA są osobnymi etapami. [Stan, dowody i szkic instrukcji](RELEASE-ALPHA546-YOUTUBE-20261201.md).

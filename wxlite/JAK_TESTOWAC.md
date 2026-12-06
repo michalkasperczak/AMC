@@ -473,8 +473,10 @@ Ctrl+Enter. W ustawieniach programu (Ctrl+,), na karcie Radio, pole „Początek
 odsłuchu nagrania” podaje obydwa przypisania. Zapisz drugą opcję i sprawdź,
 czy oba skróty zamieniły zachowanie. Przy przewiniętym odsłuchu sprawdź z NVDA
 Ctrl+Shift+E (od początku dostępnego bufora), Ctrl+Shift+R (do końca bufora)
-i Ctrl+Shift+T (długość bufora). 0, 5 i 9 mają przejść do 0%, 50% i 90%
-dostępnego zakresu, End wraca na żywo. Porównaj F1, Ctrl+F1, Shift+F10 i
+i Ctrl+Shift+T (długość bufora). Każdy z tych trzech skrótów odczytuje sam
+czas, np. `1:10`. 0, 5 i 9 mają przejść do 0%, 50% i 90% dostępnego
+zakresu. End wraca na żywo, a Enter na suwaku czyta „Odsłuch nagrania”.
+Porównaj F1, Ctrl+F1, Shift+F10 i
 Ctrl+Shift+K. Po Escape fokus ma wrócić na ten sam wiersz, a nagrywanie ma
 trwać. Z NVDA sprawdź także nazwy opcji, strzałki, zapis lub anulowanie i
 ponowne otwarcie ustawień. Podczas tego samego nagrania naciśnij `F2`, nadaj
@@ -486,6 +488,11 @@ W `Alt+Shift+R` zwykły ukończony plik nie powinien zaczynać się od słowa
 „Nagrane”, ponieważ taki jest już kontekst listy. Odczyt ma zaczynać się od
 nazwy stacji lub pliku. Osobno sprawdź wpisy przerwane, nieudane, zatrzymane i
 z brakującym plikiem — ich istotny stan nie może zniknąć.
+Enter na gotowym pliku uruchamia odtwarzanie w sesji Pliki lokalne zgodnie
+z jej ustawieniem otwierania odtwarzacza. Jeżeli pozostajesz na liście,
+otwórz odtwarzacz przez F6. Home i End prowadzą do początku i w okolice
+końca pliku. Escape z odtwarzacza przywraca ten sam wiersz „Nagrane”,
+a kolejne Escape przywraca punkt wywołania listy.
 
 Wyjaśnienie dodatkowego „Copy”: na komputerze testowym wypowiada je globalna
 funkcja **Clipboard command announcement** dodatku **NVDA Extension Global

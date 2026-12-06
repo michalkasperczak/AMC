@@ -8,7 +8,7 @@ from amc_wx_lite.gui import LiteFrame
 from amc_wx_lite import menu_model
 from amc_wx_lite.command_palette import entries_for_session
 from amc_wx_lite.list_model import Row
-from amc_wx_lite.navigation import LibraryView, Navigator, SessionId, View
+from amc_wx_lite.navigation import LibraryView, Navigator, PlayTrack, SessionId, View
 from amc_wx_lite.shortcuts import (
     Action,
     Chord,
@@ -442,6 +442,63 @@ def test_recording_previews_from_archive_restore_its_selection(monkeypatch) -> N
         assert LiteFrame._restore_transient_preview(frame, announce=False)
         assert navigator.active is SessionId.RADIOARCHIWISTA
         assert navigator.session.model.selected_id == "chosen"
+
+
+def test_recorded_file_enter_and_escape_return_through_history() -> None:
+    navigator = Navigator()
+    navigator.active = SessionId.RADIO
+    navigator.session.model.replace([Row("station", "Stacja", "station")], preferred_id="station")
+    snapshot = navigator.capture_transient_navigation()
+    navigator.active = SessionId.FILES
+    recording = Row("recorded:1", "Gotowe nagranie", "track", path=r"D:\Nagrania\gotowe.mp3")
+    navigator.apply_library_view(LibraryView.RECORDED_RADIO_FILES, "Nagrane", [recording])
+    spoken = []
+    played = []
+    sought = []
+    frame = SimpleNamespace(
+        navigator=navigator,
+        _transient_preview_return=snapshot,
+        _global_transient_previews=True,
+        messages=SimpleNamespace(custom_seek_seconds=300),
+        _ensure_listen_session=lambda: True,
+        _session_open_player_on_enter=lambda session: session is SessionId.FILES,
+        _switch_session=navigator.switch_session,
+        _run=played.extend,
+        _seek_to_track_edge=sought.append,
+        _leave_player_to_list=navigator.back_to_list,
+        _sync_views=lambda: None,
+        announcer=SimpleNamespace(say=spoken.append),
+    )
+    frame._activate_selected_if_ready = lambda: LiteFrame._activate_selected_if_ready(frame)
+    frame._activate = lambda: LiteFrame._activate(frame)
+
+    def press(key: str) -> None:
+        action = resolve(Chord(key), player_view=navigator.view is View.PLAYER,
+                         radio_session=False, files_session=True)
+        assert action is not None
+        LiteFrame._dispatch(frame, action)
+
+    press("Return")
+    assert navigator.active is SessionId.FILES
+    assert navigator.view is View.PLAYER
+    playback, = [intent for intent in played if isinstance(intent, PlayTrack)]
+    assert playback.session_id is SessionId.FILES
+    assert playback.path == recording.path
+    assert playback.item_id == recording.item_id
+    press("Home")
+    press("End")
+    assert sought == [False, True]
+
+    press("Escape")
+    assert navigator.active is SessionId.FILES
+    assert navigator.view is View.LIST
+    assert navigator.session.library_view is LibraryView.RECORDED_RADIO_FILES
+    assert navigator.session.model.selected_id == recording.item_id
+    assert spoken == []
+
+    press("Escape")
+    assert navigator.active is SessionId.RADIO
+    assert navigator.session.model.selected_id == "station"
 
 
 def test_window_runs_preview_in_its_home_session_when_global_mode_is_off() -> None:

@@ -41,9 +41,9 @@ def test_time_commands_notify_the_monitor_window_when_parent_is_inactive(monkeyp
         assert wx.GetTopLevelParent(status_control) is monitor
         assert all(event[1] == status_control.GetHandle() for event, _label in events)
         assert [label for _event, label in events] == [
-            "Od początku dostępnego fragmentu 1:10",
-            "Do końca bufora 0:30",
-            "Dostępny fragment 1:40",
+            "1:10",
+            "0:30",
+            "1:40",
         ]
     finally:
         monitor.Destroy()

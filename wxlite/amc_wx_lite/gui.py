@@ -3604,11 +3604,11 @@ class RecordingMonitorDialog(wx.Dialog):
                 return
             position = max(first, min(end, float(self._snapshot.get("positionSeconds") or 0)))
             if kind == "elapsed":
-                message = f"Od początku dostępnego fragmentu {self._clock(position - first)}"
+                message = self._clock(position - first)
             elif kind == "remaining":
-                message = f"Do końca bufora {self._clock(end - position)}"
+                message = self._clock(end - position)
             else:
-                message = f"Dostępny fragment {self._clock(end - first)}"
+                message = self._clock(end - first)
             self._announcer.say(message)
         elif kind == "help":
             help_text = "\n".join((
@@ -21639,18 +21639,6 @@ class LiteFrame(wx.Frame):
         event.Skip()
 
     def _activate(self) -> None:
-        state = self.navigator.session
-        row = state.model.selected_row
-        if (
-            self.navigator.active is SessionId.FILES
-            and state.library_view is LibraryView.RECORDED_RADIO_FILES
-            and row is not None and row.kind == "track" and row.path
-        ):
-            if not self._ensure_listen_session():
-                return
-            self._switch_session(SessionId.LISTEN)
-            self._run(self.navigator.play_local_file(row.path, row.title))
-            return
         self._run(self.navigator.activate_selected(
             open_player_on_activation=self._session_open_player_on_enter(
                 self.navigator.active
@@ -37769,16 +37757,13 @@ class LiteFrame(wx.Frame):
         if client is None:
             self.announcer.say("Silnik odsłuchu jest niedostępny")
             return
-        if not self._ensure_listen_session():
-            return
-        self._switch_session(SessionId.LISTEN)
         start_position = recording_monitor_start_for_shortcut(
             self.options.radio_recording_monitor_start, alternate=intent.alternate,
         )
         dialog = RecordingMonitorDialog(
             self, client, self.runner, intent, self.options.volume,
             start_position,
-            message_policy=LiteFrame._session_messages(self, SessionId.LISTEN),
+            message_policy=LiteFrame._session_messages(self, SessionId.RADIO),
         )
         try:
             dialog.ShowModal()
