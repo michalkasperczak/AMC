@@ -43107,6 +43107,12 @@ class LiteFrame(wx.Frame):
                 )
                 return
 
+            def request_schedule_status(apply_status) -> None:
+                self.runner.submit(
+                    "radio-schedule-dialog-status", client.radio_schedule_status,
+                    apply_status, lambda _error: None,
+                )
+
             with RadioSchedulesDialog(
                 self,
                 stations=snapshot.stations,
@@ -43115,6 +43121,7 @@ class LiteFrame(wx.Frame):
                 wake_scheduled_recordings=wake,
                 labels_payload=payload,
                 commit=commit,
+                request_status=request_schedule_status,
                 initial_station_id=(
                     selected_station.id if selected_station is not None else None
                 ),

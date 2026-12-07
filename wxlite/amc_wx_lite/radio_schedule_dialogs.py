@@ -11,23 +11,29 @@ import os
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 import wx
 
 from . import i18n
+from .accessible_controls import name_editor
 from .live_region import announce_status
 from .radio_schedule_settings import (
     BITRATES,
     DAY_LABELS,
     DAY_NAMES,
     DEFAULT_FILE_NAME_TEMPLATE,
+    NAMED_FILE_NAME_TEMPLATE,
     ScheduleValidationError,
     clone_schedules,
     DOTNET_UNIX_EPOCH_TICKS,
     duplicate_schedule,
+    is_archived_schedule,
     local_start_from_utc_ticks,
     output_folder_is_valid,
     sanitize_schedule,
+    schedule_file_name_default,
+    schedules_in_view,
     schedules_from_host_status,
     utc_ticks_from_local,
     validate_file_name_template,
@@ -58,6 +64,13 @@ _FORMAT_CHOICES = (
 )
 _WAKE_INHERIT = object()
 
+_SCHEDULE_VIEWS = (
+    ("time", "Według terminu"),
+    ("station", "Według stacji"),
+    ("disabled", "Wyłączone"),
+    ("archive", "Archiwalne"),
+)
+
 # Jeden opis polecenia zasila menu listy, pomoc i cel wykonania klawisza.
 _LIST_ACTIONS = (
     ("Insert", "Nowy plan", "dodaje plan", "_new", False),
@@ -71,8 +84,18 @@ _LIST_ACTIONS = (
      "_announce_short_information", True),
     ("strzałka w prawo", "Ustawienia pliku", "czyta ustawienia pliku",
      "_announce_full_information", True),
+    ("Ctrl+Góra", "Poprzedni plan tej stacji", "wybiera wcześniejszy widoczny plan tej stacji",
+     "_previous_station_plan", True),
+    ("Ctrl+Dół", "Następny plan tej stacji", "wybiera następny widoczny plan tej stacji",
+     "_next_station_plan", True),
+    *((str(index), f"Widok {label}", f"przełącza widok na {label}", "_choose_view", False)
+      for index, (_, label) in enumerate(_SCHEDULE_VIEWS, start=1)),
     ("Delete", "Usuń plan", "usuwa plan po potwierdzeniu", "_delete", True),
 )
+
+
+def _now_ticks() -> int:
+    return int(datetime.now(timezone.utc).timestamp() * 10_000_000) + DOTNET_UNIX_EPOCH_TICKS
 
 
 class _SegmentedDateControl(wx.Panel):
@@ -120,7 +143,7 @@ class _SegmentedDateControl(wx.Panel):
         values = (self._state.value.day, self._state.value.month, self._state.value.year)
         for control, segment, value in zip(self._controls, DATE_SEGMENTS, values):
             control.SetValue(value)
-            control.SetName(i18n.ui_text(self._state.label(segment)))
+            name_editor(control, i18n.ui_text(self._state.label(segment)))
 
     def _changed(self) -> None:
         self._sync()
@@ -221,7 +244,7 @@ class _SegmentedTimeControl(wx.Panel):
         values = (self._state.value.hour, self._state.value.minute)
         for control, segment, value in zip(self._controls, TIME_SEGMENTS, values):
             control.SetValue(value)
-            control.SetName(i18n.ui_text(self._state.label(segment)))
+            name_editor(control, i18n.ui_text(self._state.label(segment)))
 
     def _on_focus(self, event) -> None:
         self._buffers[TIME_SEGMENTS[self._index(event)]] = ""
@@ -563,16 +586,24 @@ class RadioScheduleEditorDialog(wx.Dialog):
             )
         )
 
+        configured_template = str((self._existing or {}).get("fileNameTemplate") or "")
+        self._file_name_default = schedule_file_name_default(self.name.GetValue())
+        initial_template = (
+            self._file_name_default
+            if configured_template in ("", DEFAULT_FILE_NAME_TEMPLATE, NAMED_FILE_NAME_TEMPLATE)
+            else configured_template
+        )
         self.file_template = self._add_text(
             scroll,
             grid,
             "Nazwa &pliku:",
             "Szablon nazwy pliku nagrania",
-            str(
-                (self._existing or {}).get("fileNameTemplate")
-                or DEFAULT_FILE_NAME_TEMPLATE
-            ),
+            initial_template,
         )
+        self.file_template.SetToolTip(i18n.ui_text(
+            "{plan} oznacza nazwę planu. {stacja}, {data} i {czas} "
+            "wstawiają stację i termin. Szablon można wpisać samodzielnie."
+        ))
 
         recurrence = str((self._existing or {}).get("recurrence") or "Once")
         self.recurrence = self._add_choice(
@@ -591,7 +622,7 @@ class RadioScheduleEditorDialog(wx.Dialog):
             choices=[i18n.ui_text(label) for label in DAY_LABELS],
             style=wx.LB_SINGLE,
         )
-        self.days.SetName("Dni tygodnia dla powtarzanego nagrania")
+        name_editor(self.days, i18n.ui_text("Dni tygodnia dla powtarzanego nagrania"))
         selected_days = set((self._existing or {}).get("activeDays") or [])
         if existing is None:
             selected_days.add(DAY_NAMES[initial.weekday()])
@@ -669,6 +700,7 @@ class RadioScheduleEditorDialog(wx.Dialog):
         self.SetSize((780, 760))
 
         self.station.Bind(wx.EVT_CHOICE, self._on_station_changed)
+        self.name.Bind(wx.EVT_TEXT, self._on_name_changed)
         self.days.Bind(wx.EVT_CHECKLISTBOX, self._on_days_changed)
         self.recurrence.Bind(wx.EVT_CHOICE, self._on_mode_changed)
         self.split_mode.Bind(wx.EVT_CHOICE, self._on_mode_changed)
@@ -690,7 +722,7 @@ class RadioScheduleEditorDialog(wx.Dialog):
             parent,
             choices=[i18n.ui_text(choice) for choice in choices],
         )
-        control.SetName(name)
+        name_editor(control, i18n.ui_text(name))
         if choices:
             control.SetSelection(0)
         grid.Add(static, 0, wx.ALIGN_CENTER_VERTICAL)
@@ -701,7 +733,7 @@ class RadioScheduleEditorDialog(wx.Dialog):
     def _add_text(parent, grid, label: str, name: str, value: str) -> wx.TextCtrl:
         static = wx.StaticText(parent, label=label)
         control = wx.TextCtrl(parent, value=value)
-        control.SetName(name)
+        name_editor(control, i18n.ui_text(name))
         grid.Add(static, 0, wx.ALIGN_CENTER_VERTICAL)
         grid.Add(control, 1, wx.EXPAND)
         return control
@@ -712,7 +744,7 @@ class RadioScheduleEditorDialog(wx.Dialog):
     ) -> wx.SpinCtrl:
         static = wx.StaticText(parent, label=label)
         control = wx.SpinCtrl(parent, min=minimum, max=maximum, initial=value)
-        control.SetName(name)
+        name_editor(control, i18n.ui_text(name))
         grid.Add(static, 0, wx.ALIGN_CENTER_VERTICAL)
         grid.Add(control, 1, wx.EXPAND)
         return control
@@ -833,6 +865,13 @@ class RadioScheduleEditorDialog(wx.Dialog):
 
     def _on_station_changed(self, _event) -> None:
         self._rebuild_folder_choices()
+
+    def _on_name_changed(self, event) -> None:
+        default = schedule_file_name_default(self.name.GetValue())
+        if self.file_template.GetValue() == self._file_name_default:
+            self.file_template.ChangeValue(default)
+        self._file_name_default = default
+        event.Skip()
 
     def _on_days_changed(self, _event) -> None:
         self._days_user_changed = True
@@ -991,6 +1030,7 @@ class RadioSchedulesDialog(wx.Dialog):
         wake_scheduled_recordings: bool,
         labels_payload: object,
         commit: Callable[[list[dict], bool], object],
+        request_status: Callable[[Callable[[object], None]], None] | None = None,
         initial_station_id: str | None = None,
     ) -> None:
         super().__init__(
@@ -1003,29 +1043,44 @@ class RadioSchedulesDialog(wx.Dialog):
         self._schedules = clone_schedules(schedules)
         self._wake = bool(wake_scheduled_recordings)
         self._commit_callback = commit
+        self._request_status = request_status
+        self._status_generation = 0
         self._shown_ids: list[str] = []
         self._active_ids: set[str] = set()
+        self._view_index = 0
 
         panel = wx.Panel(self)
         layout = wx.BoxSizer(wx.VERTICAL)
         help_text = " ".join(
-            f"{shortcut} {description}."
+            f"{shortcut} {i18n.ui_text(description)}."
             for shortcut, _name, description, _handler, _needs_selection
             in _LIST_ACTIONS
         ) + (
             " Shift+F10 lub Ctrl+Shift+K otwiera listę poleceń. "
-            "Ctrl+F1 powtarza tę pomoc. Zapisane zmiany działają od razu."
+            "F1 lub Ctrl+F1 powtarza tę pomoc. Zapisane zmiany działają od razu."
         )
         self._help_text = help_text
         help_label = wx.StaticText(panel, label=help_text)
         help_label.SetName(help_text)
+        help_label.Wrap(710)
         layout.Add(help_label, 0, wx.ALL | wx.EXPAND, 12)
+
+        view_label = wx.StaticText(panel, label=i18n.ui_text("&Widok harmonogramów:"))
+        self.view_choice = wx.Choice(
+            panel, choices=[i18n.ui_text(label) for _, label in _SCHEDULE_VIEWS],
+        )
+        name_editor(self.view_choice, i18n.ui_text("Widok harmonogramów"))
+        self.view_choice.SetSelection(0)
+        layout.Add(view_label, 0, wx.LEFT | wx.RIGHT, 12)
+        layout.Add(self.view_choice, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
 
         self.schedule_list = wx.ListBox(panel, choices=[], style=wx.LB_SINGLE)
         self.schedule_list.SetName("Zaplanowane nagrania radia")
         self.schedule_list.SetToolTip(
             "Góra i dół wybierają plan. Lewo powtarza stan i termin, prawo "
             "czyta ustawienia pliku. "
+            "Ctrl z górą lub dołem wybiera inny plan tej samej stacji. "
+            "Cyfry od 1 do 4 zmieniają widok. "
             "Enter edytuje, Spacja włącza lub wyłącza cały plan, "
             "Shift+Spacja pomija najbliższy termin lub cofa pominięcie."
         )
@@ -1081,6 +1136,8 @@ class RadioSchedulesDialog(wx.Dialog):
         self.schedule_list.Bind(wx.EVT_KEY_DOWN, self._on_key)
         self.schedule_list.Bind(wx.EVT_CONTEXT_MENU, self._show_context_menu)
         self.schedule_list.Bind(wx.EVT_LISTBOX_DCLICK, self._edit)
+        self.schedule_list.Bind(wx.EVT_LISTBOX, self._selection_changed)
+        self.view_choice.Bind(wx.EVT_CHOICE, self._on_view_changed)
         self.new_button.Bind(wx.EVT_BUTTON, self._new)
         self.edit_button.Bind(wx.EVT_BUTTON, self._edit)
         self.duplicate_button.Bind(wx.EVT_BUTTON, self._duplicate)
@@ -1109,6 +1166,10 @@ class RadioSchedulesDialog(wx.Dialog):
 
     def _announce_short_information(self, _event: object | None = None) -> None:
         selected = self._selected_schedule()
+        if selected is not None and self._is_archived(selected):
+            date, time = _schedule_when(selected)
+            self._announce(f"{i18n.ui_text('Termin minął')}, {date}, {time}")
+            return
         self._announce(
             _short_schedule_information(selected)
             if selected is not None
@@ -1128,12 +1189,9 @@ class RadioSchedulesDialog(wx.Dialog):
 
         menu = wx.Menu()
         schedule = self._selected_schedule()
-        selected = schedule is not None
-        can_skip = self._skip_unavailable_reason(schedule) is None
         commands = tuple(
-            (f"{name} ({shortcut})", getattr(self, handler),
-             (selected or not needs_selection)
-             and (handler != "_toggle_next_occurrence" or can_skip))
+            (f"{i18n.ui_text(name)} ({shortcut})", partial(self._invoke_list_action, shortcut),
+             self._unavailable_reason(handler, needs_selection, schedule) is None)
             for shortcut, name, _description, handler, needs_selection
             in _LIST_ACTIONS
         )
@@ -1151,22 +1209,101 @@ class RadioSchedulesDialog(wx.Dialog):
             wx.CallAfter(self.schedule_list.SetFocus)
 
     def _invoke_list_action(self, shortcut: str, event: object) -> None:
-        for key, _name, _description, handler, _needs_selection in _LIST_ACTIONS:
+        for key, _name, _description, handler, needs_selection in _LIST_ACTIONS:
             if key == shortcut:
-                getattr(self, handler)(event)
+                if handler == "_choose_view":
+                    self._choose_view(int(key) - 1)
+                    return
+                reason = self._unavailable_reason(
+                    handler, needs_selection, self._selected_schedule(),
+                )
+                if reason is None:
+                    getattr(self, handler)(event)
+                else:
+                    self._announce(reason)
                 return
         raise ValueError(f"Nieznane polecenie listy: {shortcut}")
 
+    def _on_view_changed(self, _event) -> None:
+        self._choose_view(self.view_choice.GetSelection(), focus_list=False)
+
+    def _choose_view(self, index: int, *, focus_list: bool = True) -> None:
+        if not 0 <= index < len(_SCHEDULE_VIEWS):
+            return
+        self._view_index = index
+        self.view_choice.SetSelection(index)
+        self._refresh(self._labels_payload)
+        if self._request_status is not None:
+            self._status_generation += 1
+            self._request_status(partial(self._accept_status, self._status_generation))
+        if not focus_list:
+            return
+        label = i18n.ui_text(_SCHEDULE_VIEWS[index][1])
+        if not self._shown_ids and self._request_status is None:
+            label = f"{label}, {i18n.ui_text('Brak planów w tym widoku')}"
+        self._focus_list_then_announce(label)
+
+    def _accept_status(self, generation: int, payload: object) -> None:
+        if generation != self._status_generation or not self or self.IsBeingDeleted():
+            return
+        self._schedules = schedules_from_host_status(payload, self._schedules)
+        self._refresh(payload)
+
+    def _selection_changed(self, event) -> None:
+        self._update_buttons()
+        event.Skip()
+
+    def _is_archived(self, schedule: Mapping) -> bool:
+        return is_archived_schedule(schedule, now_ticks=_now_ticks())
+
+    def _unavailable_reason(self, handler: str, needs_selection: bool, selected) -> str | None:
+        if needs_selection and selected is None:
+            return i18n.ui_text("Nie wybrano planu nagrywania")
+        if handler == "_toggle_next_occurrence":
+            return self._skip_unavailable_reason(selected)
+        if handler in ("_edit", "_toggle") and self._is_archived(selected):
+            return i18n.ui_text("Termin minął. Powiel plan, aby ustawić nowy termin")
+        if handler == "_next_station_plan" and self._station_neighbor_index(1) is None:
+            return i18n.ui_text("Brak następnego planu tej stacji w tym widoku")
+        if handler == "_previous_station_plan" and self._station_neighbor_index(-1) is None:
+            return i18n.ui_text("Brak poprzedniego planu tej stacji w tym widoku")
+        return None
+
+    def _next_station_plan(self, _event) -> None:
+        self._move_to_station_plan(1)
+
+    def _previous_station_plan(self, _event) -> None:
+        self._move_to_station_plan(-1)
+
+    def _station_neighbor_index(self, direction: int) -> int | None:
+        selected = self._selected_schedule()
+        if selected is None:
+            return None
+        station = selected["stationId"]
+        plans = {plan["id"]: plan for plan in self._schedules}
+        current = self.schedule_list.GetSelection()
+        end = len(self._shown_ids) if direction > 0 else -1
+        for index in range(current + direction, end, direction):
+            if plans[self._shown_ids[index]]["stationId"] == station:
+                return index
+        return None
+
+    def _move_to_station_plan(self, direction: int) -> None:
+        index = self._station_neighbor_index(direction)
+        if index is not None:
+            self.schedule_list.SetSelection(index)
+            self._update_buttons()
+            self._announce(self.schedule_list.GetString(index))
+
     def _refresh(self, payload: object, preferred_id: str | None = None) -> None:
+        self._labels_payload = payload
         previous_id = preferred_id
         if previous_id is None:
             index = self.schedule_list.GetSelection()
             if 0 <= index < len(self._shown_ids):
                 previous_id = self._shown_ids[index]
 
-        schedules_by_id = {schedule["id"]: schedule for schedule in self._schedules}
-        shown_ids: list[str] = []
-        labels: list[str] = []
+        labels_by_id: dict[str, str] = {}
         active_ids: set[str] = set()
         if isinstance(payload, dict):
             raw_active = payload.get("activeIds")
@@ -1183,20 +1320,32 @@ class RadioSchedulesDialog(wx.Dialog):
                     label = entry.get("label")
                     if (
                         isinstance(schedule_id, str)
-                        and schedule_id in schedules_by_id
                         and isinstance(label, str)
                         and label.strip()
                     ):
-                        shown_ids.append(schedule_id)
-                        labels.append(label.strip())
-        for schedule in self._schedules:
-            if schedule["id"] not in shown_ids:
-                shown_ids.append(schedule["id"])
-                state = "włączone" if schedule.get("enabled") else "wyłączone"
-                labels.append(f"{_display_name(schedule)}, {state}")
+                        labels_by_id[schedule_id] = label.strip()
+
+        view, view_label = _SCHEDULE_VIEWS[self._view_index]
+        visible = schedules_in_view(self._schedules, view, now_ticks=_now_ticks())
+        shown_ids = [plan["id"] for plan in visible]
+        labels = []
+        for schedule in visible:
+            if view == "archive":
+                date, time = _schedule_when(schedule)
+                name = _display_name(schedule)
+                station = schedule["stationName"]
+                title = name if name == station else f"{name}, {station}"
+                labels.append(f"{title}, {i18n.ui_text('Termin minął')}, {date}, {time}")
+            else:
+                state = i18n.ui_text("włączone" if schedule.get("enabled") else "wyłączone")
+                labels.append(labels_by_id.get(schedule["id"], f"{_display_name(schedule)}, {state}"))
 
         self._shown_ids = shown_ids
         self._active_ids = active_ids
+        name_editor(
+            self.schedule_list,
+            f"{i18n.ui_text('Zaplanowane nagrania radia')}, {i18n.ui_text(view_label)}"
+        )
         self.schedule_list.Set(labels)
         if shown_ids:
             selection = shown_ids.index(previous_id) if previous_id in shown_ids else 0
@@ -1204,17 +1353,13 @@ class RadioSchedulesDialog(wx.Dialog):
         self._update_buttons()
 
     def _update_buttons(self) -> None:
-        selected = self._selected_schedule() is not None
-        for button in (
-            self.edit_button,
-            self.duplicate_button,
-            self.toggle_button,
-            self.delete_button,
+        selected = self._selected_schedule()
+        for button, handler in (
+            (self.edit_button, "_edit"), (self.duplicate_button, "_duplicate"),
+            (self.toggle_button, "_toggle"), (self.delete_button, "_delete"),
+            (self.skip_button, "_toggle_next_occurrence"),
         ):
-            button.Enable(selected)
-        self.skip_button.Enable(
-            self._skip_unavailable_reason(self._selected_schedule()) is None
-        )
+            button.Enable(self._unavailable_reason(handler, True, selected) is None)
 
     def _selected_schedule(self) -> dict | None:
         index = self.schedule_list.GetSelection()
@@ -1241,8 +1386,16 @@ class RadioSchedulesDialog(wx.Dialog):
             )
             return False
         self._schedules = schedules_from_host_status(payload, candidate)
+        self._status_generation += 1
         self._wake = bool(wake)
         self.global_wake.SetValue(self._wake)
+        if preferred_id is not None and self._view_index in (2, 3):
+            preferred = next((item for item in self._schedules if item["id"] == preferred_id), None)
+            if preferred is not None and not self._is_archived(preferred) and (
+                self._view_index == 3 or preferred["enabled"]
+            ):
+                self._view_index = 0
+                self.view_choice.SetSelection(0)
         self._refresh(payload, preferred_id=preferred_id)
         wx.CallAfter(self._focus_list_then_announce, success_message)
         return True
@@ -1272,8 +1425,9 @@ class RadioSchedulesDialog(wx.Dialog):
 
     def _edit(self, _event) -> None:
         selected = self._selected_schedule()
-        if selected is None:
-            self._announce("Nie wybrano planu nagrywania")
+        reason = self._unavailable_reason("_edit", True, selected)
+        if reason is not None:
+            self._announce(reason)
             return
         with RadioScheduleEditorDialog(
             self,
@@ -1304,6 +1458,10 @@ class RadioSchedulesDialog(wx.Dialog):
             return
         try:
             copy = duplicate_schedule(selected, self._schedules)
+            if self._is_archived(selected):
+                copy["nextStartUtcTicks"] = utc_ticks_from_local(
+                    datetime.now().astimezone() + timedelta(minutes=5), "Once", (),
+                )
         except ScheduleValidationError as error:
             self._announce(str(error))
             return
@@ -1331,8 +1489,9 @@ class RadioSchedulesDialog(wx.Dialog):
 
     def _toggle(self, _event) -> None:
         selected = self._selected_schedule()
-        if selected is None:
-            self._announce("Nie wybrano planu nagrywania")
+        reason = self._unavailable_reason("_toggle", True, selected)
+        if reason is not None:
+            self._announce(reason)
             return
         updated = dict(selected)
         updated["enabled"] = not bool(selected.get("enabled"))
@@ -1351,15 +1510,13 @@ class RadioSchedulesDialog(wx.Dialog):
     def _skip_unavailable_reason(self, schedule: Mapping | None) -> str | None:
         if schedule is None:
             return "Nie wybrano planu nagrywania"
+        if self._is_archived(schedule):
+            return i18n.ui_text("Termin minął. Powiel plan, aby ustawić nowy termin")
         if not schedule.get("enabled"):
             return "Plan jest wyłączony. Włącz go Spacją przed pominięciem terminu"
         if schedule["id"] in self._active_ids:
             return "Nagrywanie już trwa. Pominięcie dotyczy tylko przyszłego terminu"
-        now_ticks = (
-            int(datetime.now(timezone.utc).timestamp() * 10_000_000)
-            + DOTNET_UNIX_EPOCH_TICKS
-        )
-        if schedule["nextStartUtcTicks"] <= now_ticks:
+        if schedule["nextStartUtcTicks"] <= _now_ticks():
             return "Ten termin już się rozpoczął. Nie można go teraz pominąć"
         return None
 
@@ -1463,6 +1620,15 @@ class RadioSchedulesDialog(wx.Dialog):
             and event.ControlDown()
             and not event.AltDown()
             and not event.ShiftDown()
+            and code in (wx.WXK_UP, wx.WXK_DOWN)
+        ):
+            self._invoke_list_action("Ctrl+Góra" if code == wx.WXK_UP else "Ctrl+Dół", event)
+            return
+        if (
+            focus_on_list
+            and event.ControlDown()
+            and not event.AltDown()
+            and not event.ShiftDown()
             and code in (ord("D"), ord("d"))
         ):
             self._invoke_list_action("Ctrl+D", event)
@@ -1474,7 +1640,7 @@ class RadioSchedulesDialog(wx.Dialog):
             self._invoke_list_action("Shift+Spacja", event)
             return
         if (
-            focus_on_list and code == wx.WXK_F1 and event.ControlDown()
+            focus_on_list and code == wx.WXK_F1
             and not event.AltDown() and not event.ShiftDown()
         ):
             self._announce(self._help_text)
@@ -1492,6 +1658,8 @@ class RadioSchedulesDialog(wx.Dialog):
         insert_key = getattr(wx, "WXK_INSERT", 322)
         if code == insert_key:
             self._invoke_list_action("Insert", event)
+        elif focus_on_list and ord("1") <= code < ord("1") + len(_SCHEDULE_VIEWS):
+            self._invoke_list_action(chr(code), event)
         elif focus_on_list and code in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             self._invoke_list_action("Enter", event)
         elif focus_on_list and code == wx.WXK_SPACE:

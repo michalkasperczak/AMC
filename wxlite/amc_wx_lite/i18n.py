@@ -1042,6 +1042,32 @@ _ACTION_NAME_OVERRIDES: dict[str, str] = {
 # Static labels and accessibility text which do not have a command/event ID.
 # Commands and messages deliberately use their stronger stable models above.
 _UI_TEXT_EN: dict[str, str] = {
+    "&Widok harmonogramów:": "Schedule &view:",
+    "Widok harmonogramów": "Schedule view",
+    "Według terminu": "By date",
+    "Według stacji": "By station",
+    "Wyłączone": "Disabled",
+    "Archiwalne": "Archived",
+    "Widok Według terminu": "View by date",
+    "Widok Według stacji": "View by station",
+    "Widok Wyłączone": "View disabled schedules",
+    "Widok Archiwalne": "View archived schedules",
+    "przełącza widok na Według terminu": "switches to the date view",
+    "przełącza widok na Według stacji": "switches to the station view",
+    "przełącza widok na Wyłączone": "shows disabled schedules",
+    "przełącza widok na Archiwalne": "shows archived schedules",
+    "Poprzedni plan tej stacji": "Previous schedule for this station",
+    "Następny plan tej stacji": "Next schedule for this station",
+    "wybiera wcześniejszy widoczny plan tej stacji": "selects the previous visible schedule for this station",
+    "wybiera następny widoczny plan tej stacji": "selects the next visible schedule for this station",
+    "Brak poprzedniego planu tej stacji w tym widoku": "No previous schedule for this station in this view",
+    "Brak następnego planu tej stacji w tym widoku": "No next schedule for this station in this view",
+    "Brak planów w tym widoku": "No schedules in this view",
+    "Termin minął": "Scheduled time has passed",
+    "Termin minął. Powiel plan, aby ustawić nowy termin":
+        "The scheduled time has passed. Duplicate the schedule to choose a new time.",
+    "{plan} oznacza nazwę planu. {stacja}, {data} i {czas} wstawiają stację i termin. Szablon można wpisać samodzielnie.":
+        "{plan} inserts the schedule name. {stacja}, {data} and {czas} insert the station and scheduled time. You can edit the template.",
     "Aktywne odtwarzanie": "Active playback",
     "Odtwarzane i wstrzymane materiały": "Playing and paused items",
     "Enter otwiera odtwarzacz. Spacja pauzuje lub wznawia wybraną pozycję. Escape wraca bez zmiany sesji.":

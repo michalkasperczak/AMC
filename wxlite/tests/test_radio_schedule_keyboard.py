@@ -88,6 +88,7 @@ def test_schedule_save_result_is_announced_after_focus_returns(monkeypatch) -> N
     )()
     dialog._schedules = []
     dialog._wake = False
+    dialog._status_generation = 0
     dialog._refresh = lambda _payload, preferred_id=None: events.append("refresh")
     dialog._announce = lambda message: events.append(("speech", message))
     dialog._commit_callback = lambda _schedules, _wake: {"schedules": []}
@@ -135,6 +136,7 @@ def test_schedule_context_menu_contains_the_same_actions_as_keyboard() -> None:
         "nextStartUtcTicks": 999_999_999_999_999_999,
     }
     dialog._active_ids = set()
+    dialog._station_neighbor_index = lambda _direction: None
     dialog.PopupMenu = lambda _menu: shown.append(True)
     previous_menu = dialogs.wx.Menu
     previous_id = getattr(dialogs.wx, "NewIdRef", None)
@@ -161,6 +163,12 @@ def test_schedule_context_menu_contains_the_same_actions_as_keyboard() -> None:
         ("Pomiń najbliższy termin lub cofnij pominięcie (Shift+Spacja)", True),
         ("Krótka informacja (strzałka w lewo)", True),
         ("Ustawienia pliku (strzałka w prawo)", True),
+        ("Poprzedni plan tej stacji (Ctrl+Góra)", False),
+        ("Następny plan tej stacji (Ctrl+Dół)", False),
+        ("Widok Według terminu (1)", True),
+        ("Widok Według stacji (2)", True),
+        ("Widok Wyłączone (3)", True),
+        ("Widok Archiwalne (4)", True),
         ("Usuń plan (Delete)", True),
     ]
 
@@ -230,9 +238,69 @@ def test_segmented_controls_have_only_user_facing_names_and_expected_keys() -> N
     assert "DateSegments" in source and "TimeSegments" in source
     assert "wx.WXK_LEFT" in source and "wx.WXK_RIGHT" in source
     assert "wx.WXK_UP" in source and "wx.WXK_DOWN" in source
-    assert "control.SetName(i18n.ui_text(self._state.label(segment)))" in source
+    assert "name_editor(control, i18n.ui_text(self._state.label(segment)))" in source
     for leaked in ("DateSegments(", "TimeSegments(", "segment='", "value="):
         assert f"SetName({leaked}" not in source
+
+
+def test_schedule_ctrl_arrows_skip_other_stations_and_digits_select_view():
+    from types import SimpleNamespace
+    import amc_wx_lite.radio_schedule_dialogs as dialogs
+
+    selected = 0
+    actions = []
+    messages = []
+    dialog = RadioSchedulesDialog.__new__(RadioSchedulesDialog)
+    dialog._schedules = [
+        {"id": "early", "stationId": "a", "stationName": "Jednakowa nazwa"},
+        {"id": "other", "stationId": "b", "stationName": "Jednakowa nazwa"},
+        {"id": "late", "stationId": "a", "stationName": "Jednakowa nazwa"},
+    ]
+    dialog._shown_ids = [plan["id"] for plan in dialog._schedules]
+
+    def select(index):
+        nonlocal selected
+        selected = index
+
+    dialog.schedule_list = SimpleNamespace(
+        GetSelection=lambda: selected, SetSelection=select,
+        GetString=lambda index: ["Wczesny", "Inna stacja", "Późny"][index],
+    )
+    dialog._update_buttons = lambda: None
+    dialog._announce = messages.append
+    dialog._choose_view = actions.append
+
+    def key(code, ctrl=False):
+        return SimpleNamespace(
+            GetKeyCode=lambda: code, GetEventObject=lambda: dialog.schedule_list,
+            ControlDown=lambda: ctrl, ShiftDown=lambda: False, AltDown=lambda: False,
+        )
+
+    dialog._on_key(key(dialogs.wx.WXK_DOWN, ctrl=True))
+    assert selected == 2 and messages[-1] == "Późny"
+    dialog._on_key(key(dialogs.wx.WXK_DOWN, ctrl=True))
+    assert selected == 2 and "Brak następnego" in messages[-1]
+    dialog._on_key(key(dialogs.wx.WXK_UP, ctrl=True))
+    assert selected == 0 and messages[-1] == "Wczesny"
+    dialog._on_key(key(ord("4")))
+    assert actions == [3]
+
+
+def test_stale_host_status_cannot_replace_the_schedule_dialog_after_a_newer_operation():
+    from types import SimpleNamespace
+
+    refreshed = []
+    dialog = SimpleNamespace(
+        _status_generation=4,
+        _schedules=[],
+        IsBeingDeleted=lambda: False,
+        _refresh=refreshed.append,
+    )
+    RadioSchedulesDialog._accept_status(dialog, 3, {"schedules": []})
+    assert refreshed == []
+    received = {"schedules": [], "activeIds": []}
+    RadioSchedulesDialog._accept_status(dialog, 4, received)
+    assert refreshed == [received]
 
 
 def test_schedule_information_is_short_on_left_and_complete_on_right() -> None:

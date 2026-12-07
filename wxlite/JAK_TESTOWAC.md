@@ -484,6 +484,16 @@ inną nazwę bez rozszerzenia, spróbuj też istniejącej nazwy, a po zakończen
 sprawdź rzeczywistą nazwę i odsłuch gotowego pliku. Test wykonuj na nowym
 nagraniu próbnym, nie na jedynym egzemplarzu materiału użytkownika.
 
+W harmonogramie Ctrl+Shift+H wybierz kolejno 1 (według terminu), 2 (według
+stacji), 3 (wyłączone) i 4 (archiwalne). Pole „Widok harmonogramów” udostępnia
+te same opcje. Sprawdź Ctrl+Góra/Dół na stacji z kilkoma planami oraz Escape
+i ponowne otwarcie. W archiwum miniony plan jednorazowy ma status „Termin
+minął”. Ctrl+D proponuje nowy termin w wyłączonej kopii. W edytorze sprawdź
+Tab i Shift+Tab po polach daty, czasu, długości, nazwy pliku i folderu.
+Nazwij plan „Dwójka na miejscu”, sprawdź szablon
+`{plan} - {stacja} - {data} {czas}`, a następnie własny szablon i zmianę
+nazwy planu. Sprawdź fokus po zapisaniu i anulowaniu.
+
 W `Alt+Shift+R` zwykły ukończony plik nie powinien zaczynać się od słowa
 „Nagrane”, ponieważ taki jest już kontekst listy. Odczyt ma zaczynać się od
 nazwy stacji lub pliku. Osobno sprawdź wpisy przerwane, nieudane, zatrzymane i

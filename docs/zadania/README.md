@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**Harmonogramy / 7.12.2026: poprawka alpha.554.** Dodano oddzielny widok minionych terminów jednorazowych, widok według stacji, skoki w obrębie stacji, domyślną nazwę pliku z nazwą planu oraz natywne etykiety pól. [Zachowanie i weryfikacja](HARMONOGRAMY-20261207-alpha554.md).
+
 **Nagrania / 6.12.2026: poprawka alpha.553 Test i Public.** Przywrócono obsługę list „Nagrane” i „Nagrywane” sprzed osobnej sesji Odsłuch. Pytania o czas w monitorze trwającego nagrania odczytują samą wartość. [Zachowanie i weryfikacja](NAGRANIA-20261206-alpha553.md).
 
 **AMC-MSG / 5.12.2026: kandydat alpha.552 Test i Public.** `Ctrl+Shift+G` wycisza także samoczynne tytuły kolejnych utworów, zachowując osobne wybory sesji. Audyt wyjaśnia rozbieżny stan głównego katalogu. [Zachowanie, korekta i stan wydania](AMC-MSG-20261205-ctrl-shift-g-alpha552.md).

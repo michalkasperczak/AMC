@@ -27,6 +27,12 @@ if (args.Length == 1 && args[0] == "--cloud-overwrite-guard")
     try { TestCloudOverwriteGuard(); return 0; }
     catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }
+if (args.Length == 1 && args[0] == "--radio-schedule-file-naming")
+{
+    TestRadioRecordingFileNameTemplate();
+    Console.WriteLine("Radio schedule file naming: OK");
+    return 0;
+}
 if (args.Length == 1 && args[0] == "--podcast-download-naming")
 {
     try { TestPodcastDownloadNaming(); return 0; }
@@ -3328,6 +3334,12 @@ static void TestRadioRecordingFileNameTemplate()
     Equal(
         "Radio Łódź - 2026-08-31 07-05",
         RadioRecordingFileNameTemplate.Expand(null, "Radio Łódź", occurrence));
+    Equal(
+        "Dwójka na miejscu - Radio Łódź - 2026-08-31 07-05",
+        RadioRecordingFileNameTemplate.Expand(
+            "{plan} - {stacja} - {data} {czas}", "Radio Łódź", occurrence,
+            planName: "Dwójka na miejscu"));
+    Equal("Radio Łódź", RadioRecordingFileNameTemplate.Expand("{PLAN}", "Radio Łódź", occurrence));
     Equal("_CON", RadioRecordingFileNameTemplate.SanitizeBaseName("CON"));
     True(!RadioRecordingFileNameTemplate.TryValidate("Audycja - {nieznany}", out var error)
          && error.Contains("Nieznany token", StringComparison.Ordinal),

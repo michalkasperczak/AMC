@@ -16,6 +16,7 @@ public static class RadioRecordingFileNameTemplate
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly HashSet<string> SupportedTokens = new(StringComparer.OrdinalIgnoreCase)
     {
+        "{plan}",
         "{stacja}",
         "{data}",
         "{data-polska}",
@@ -77,11 +78,14 @@ public static class RadioRecordingFileNameTemplate
         string? template,
         string? stationName,
         DateTime occurrenceLocal,
-        int partNumber = 1)
+        int partNumber = 1,
+        string? planName = null)
     {
+        var station = string.IsNullOrWhiteSpace(stationName) ? "Radio" : stationName.Trim();
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["{stacja}"] = string.IsNullOrWhiteSpace(stationName) ? "Radio" : stationName.Trim(),
+            ["{plan}"] = string.IsNullOrWhiteSpace(planName) ? station : planName.Trim(),
+            ["{stacja}"] = station,
             ["{data}"] = occurrenceLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["{data-polska}"] = occurrenceLocal.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
             ["{data-zwarta}"] = occurrenceLocal.ToString("yyyyMMdd", CultureInfo.InvariantCulture),

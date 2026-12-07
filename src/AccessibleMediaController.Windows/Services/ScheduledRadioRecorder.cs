@@ -45,7 +45,8 @@ internal static class ScheduledRadioRecorder
             schedule.FileNameTemplate,
             schedule.StationName,
             occurrenceLocal,
-            partNumber);
+            partNumber,
+            planName: schedule.Name);
 
         string? lastError = null;
         while (!cancellationToken.IsCancellationRequested

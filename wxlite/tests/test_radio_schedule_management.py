@@ -2,6 +2,55 @@
 
 from __future__ import annotations
 
+
+def test_schedule_views_separate_expired_once_from_disabled_and_group_by_station():
+    from amc_wx_lite.radio_schedule_settings import schedules_in_view
+
+    def plan(key, station, when, enabled, recurrence="Once"):
+        return dict(id=key, stationId=station, stationName=station,
+                    nextStartUtcTicks=when, enabled=enabled, recurrence=recurrence)
+
+    plans = [
+        plan("expired", "B", 80, False),
+        plan("next", "B", 105, True),
+        plan("running", "B", 90, True),
+        plan("disabled-old-repeating", "A", 70, False, "Daily"),
+        plan("disabled-future", "A", 110, False),
+        plan("last", "A", 115, True),
+    ]
+
+    def ids(view):
+        return [plan["id"] for plan in schedules_in_view(plans, view, now_ticks=100)]
+
+    assert ids("time") == ["running", "next", "last", "disabled-old-repeating", "disabled-future"]
+    assert ids("station") == ["last", "disabled-old-repeating", "disabled-future", "running", "next"]
+    assert ids("disabled") == ["disabled-old-repeating", "disabled-future"]
+    assert ids("archive") == ["expired"]
+
+
+def test_named_file_template_preserves_a_custom_template_on_rename():
+    from types import SimpleNamespace
+    from amc_wx_lite.radio_schedule_dialogs import RadioScheduleEditorDialog
+    from amc_wx_lite.radio_schedule_settings import DEFAULT_FILE_NAME_TEMPLATE, validate_file_name_template
+
+    written = []
+    current_template = [DEFAULT_FILE_NAME_TEMPLATE]
+    dialog = SimpleNamespace(
+        name=SimpleNamespace(GetValue=lambda: "Dwójka na miejscu"),
+        file_template=SimpleNamespace(
+            GetValue=lambda: current_template[0], ChangeValue=written.append,
+        ),
+        _file_name_default=DEFAULT_FILE_NAME_TEMPLATE,
+    )
+    event = SimpleNamespace(Skip=lambda: None)
+    RadioScheduleEditorDialog._on_name_changed(dialog, event)
+    assert written == ["{plan} - {stacja} - {data} {czas}"]
+    assert validate_file_name_template(written[0]) == written[0]
+    current_template[0] = "Mój plik - {data}"
+    dialog.name.GetValue = lambda: "Nowa nazwa planu"
+    RadioScheduleEditorDialog._on_name_changed(dialog, event)
+    assert len(written) == 1
+
 import json
 import tempfile
 from datetime import datetime, timedelta, timezone

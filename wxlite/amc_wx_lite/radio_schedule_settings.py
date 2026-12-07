@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 DOTNET_UNIX_EPOCH_TICKS = 621_355_968_000_000_000
 DEFAULT_FILE_NAME_TEMPLATE = "{stacja} - {data} {czas}"
+NAMED_FILE_NAME_TEMPLATE = "{plan} - " + DEFAULT_FILE_NAME_TEMPLATE
 MAXIMUM_DURATION_MINUTES = 10_080
 FORMATS = ("Mp3", "Aac", "Flac", "Original", "Wav")
 BITRATES = (96, 128, 160, 192, 256, 320)
@@ -44,6 +45,7 @@ DAY_LABELS = (
     "Niedziela",
 )
 SUPPORTED_FILE_NAME_TOKENS = {
+    "{plan}",
     "{stacja}",
     "{data}",
     "{data-polska}",
@@ -151,6 +153,37 @@ def validate_file_name_template(value: str) -> str:
             "Token w nazwie pliku ma niepełny nawias klamrowy"
         )
     return template
+
+
+def schedule_file_name_default(name: str) -> str:
+    return NAMED_FILE_NAME_TEMPLATE if name.strip() else DEFAULT_FILE_NAME_TEMPLATE
+
+
+def is_archived_schedule(schedule: Mapping, *, now_ticks: int) -> bool:
+    return (
+        schedule.get("recurrence") == "Once"
+        and not schedule.get("enabled")
+        and 0 < schedule.get("nextStartUtcTicks", 0) <= now_ticks
+    )
+
+
+def schedules_in_view(
+    schedules: Sequence[Mapping], view: str, *, now_ticks: int,
+) -> list[Mapping]:
+    archived = [plan for plan in schedules if is_archived_schedule(plan, now_ticks=now_ticks)]
+    if view == "archive":
+        return sorted(archived, key=lambda plan: plan["nextStartUtcTicks"], reverse=True)
+
+    archived_ids = {plan["id"] for plan in archived}
+    visible = [plan for plan in schedules if plan["id"] not in archived_ids]
+    if view == "disabled":
+        visible = [plan for plan in visible if not plan["enabled"]]
+    if view == "station":
+        return sorted(visible, key=lambda plan: (
+            plan["stationName"].casefold(), plan["stationId"],
+            not plan["enabled"], plan["nextStartUtcTicks"],
+        ))
+    return sorted(visible, key=lambda plan: (not plan["enabled"], plan["nextStartUtcTicks"]))
 
 
 def sanitize_schedule(raw: object) -> dict | None:
