@@ -66,6 +66,7 @@ def entries_for_session(
     youtube_broadcast_available: bool | None = None,
     shortcut_overrides: Mapping[Action, str] | None = None,
     player_view: bool = False,
+    recording_history: bool = False,
 ) -> tuple[CommandPaletteEntry, ...]:
     """Zbuduj po jednym użytkowym wpisie na akcję widoczną w tej sesji."""
 
@@ -78,6 +79,7 @@ def entries_for_session(
         youtube_broadcast_available=youtube_broadcast_available,
         shortcut_overrides=shortcut_overrides,
         player_view=player_view,
+        recording_history=recording_history,
     ):
         for item in menu.items:
             if item.is_separator or item.action is None or item.action in seen:

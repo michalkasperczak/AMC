@@ -18,11 +18,13 @@ import wx
 from . import i18n
 from .accessible_controls import name_editor
 from .live_region import announce_status
+from .mutation_dialogs import RenameItemDialog
 from .radio_schedule_settings import (
     BITRATES,
     DAY_LABELS,
     DAY_NAMES,
     DEFAULT_FILE_NAME_TEMPLATE,
+    MAXIMUM_DURATION_MINUTES,
     NAMED_FILE_NAME_TEMPLATE,
     ScheduleValidationError,
     clone_schedules,
@@ -63,6 +65,12 @@ _FORMAT_CHOICES = (
     ("WAV", "Wav"),
 )
 _WAKE_INHERIT = object()
+_DURATION_STEP_MINUTES = 5
+_DURATION_CHANGES = {
+    "_shorten_plan": -_DURATION_STEP_MINUTES,
+    "_extend_plan": _DURATION_STEP_MINUTES,
+}
+_QUICK_TEXT_EDITS = {"_rename_plan", "_edit_file_template"}
 
 _SCHEDULE_VIEWS = (
     ("time", "Według terminu"),
@@ -75,6 +83,14 @@ _SCHEDULE_VIEWS = (
 _LIST_ACTIONS = (
     ("Insert", "Nowy plan", "dodaje plan", "_new", False),
     ("Enter", "Edytuj plan", "edytuje wybrany plan", "_edit", True),
+    ("F2", "Zmień nazwę harmonogramu", "zmienia nazwę wybranego harmonogramu",
+     "_rename_plan", True),
+    ("Shift+F2", "Zmień szablon nazwy pliku", "otwiera pole szablonu nazwy pliku",
+     "_edit_file_template", True),
+    ("Ctrl+Lewo", "Skróć plan o 5 minut", "skraca plan o 5 minut",
+     "_shorten_plan", True),
+    ("Ctrl+Prawo", "Wydłuż plan o 5 minut", "wydłuża plan o 5 minut",
+     "_extend_plan", True),
     ("Ctrl+D", "Powiel plan", "tworzy wyłączoną kopię planu", "_duplicate", True),
     ("Spacja", "Włącz lub wyłącz plan", "przełącza cały plan", "_toggle", True),
     ("Shift+Spacja", "Pomiń najbliższy termin lub cofnij pominięcie",
@@ -1051,15 +1067,9 @@ class RadioSchedulesDialog(wx.Dialog):
 
         panel = wx.Panel(self)
         layout = wx.BoxSizer(wx.VERTICAL)
-        help_text = " ".join(
-            f"{shortcut} {i18n.ui_text(description)}."
-            for shortcut, _name, description, _handler, _needs_selection
-            in _LIST_ACTIONS
-        ) + (
-            " Shift+F10 lub Ctrl+Shift+K otwiera listę poleceń. "
-            "F1 lub Ctrl+F1 powtarza tę pomoc. Zapisane zmiany działają od razu."
+        help_text = i18n.ui_text(
+            "F1 lub Ctrl+F1 odczytuje pomoc. Shift+F10 lub Ctrl+Shift+K otwiera polecenia listy."
         )
-        self._help_text = help_text
         help_label = wx.StaticText(panel, label=help_text)
         help_label.SetName(help_text)
         help_label.Wrap(710)
@@ -1081,7 +1091,9 @@ class RadioSchedulesDialog(wx.Dialog):
             "czyta ustawienia pliku. "
             "Ctrl z górą lub dołem wybiera inny plan tej samej stacji. "
             "Cyfry od 1 do 4 zmieniają widok. "
-            "Enter edytuje, Spacja włącza lub wyłącza cały plan, "
+            "Enter edytuje, F2 zmienia nazwę, Shift+F2 zmienia szablon pliku. "
+            "Ctrl z lewą lub prawą strzałką zmienia długość nagrania o 5 minut. "
+            "Spacja włącza lub wyłącza cały plan. "
             "Shift+Spacja pomija najbliższy termin lub cofa pominięcie."
         )
         layout.Add(self.schedule_list, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 12)
@@ -1208,6 +1220,14 @@ class RadioSchedulesDialog(wx.Dialog):
             menu.Destroy()
             wx.CallAfter(self.schedule_list.SetFocus)
 
+    def _announce_list_help(self) -> None:
+        schedule = self._selected_schedule()
+        self._announce(" ".join(
+            f"{shortcut} {i18n.ui_text(description)}."
+            for shortcut, _name, description, handler, needs_selection in _LIST_ACTIONS
+            if self._unavailable_reason(handler, needs_selection, schedule) is None
+        ))
+
     def _invoke_list_action(self, shortcut: str, event: object) -> None:
         for key, _name, _description, handler, needs_selection in _LIST_ACTIONS:
             if key == shortcut:
@@ -1263,10 +1283,34 @@ class RadioSchedulesDialog(wx.Dialog):
             return self._skip_unavailable_reason(selected)
         if handler in ("_edit", "_toggle") and self._is_archived(selected):
             return i18n.ui_text("Termin minął. Powiel plan, aby ustawić nowy termin")
+        if handler in _QUICK_TEXT_EDITS or handler in _DURATION_CHANGES:
+            return self._quick_edit_unavailable_reason(selected, _DURATION_CHANGES.get(handler))
         if handler == "_next_station_plan" and self._station_neighbor_index(1) is None:
             return i18n.ui_text("Brak następnego planu tej stacji w tym widoku")
         if handler == "_previous_station_plan" and self._station_neighbor_index(-1) is None:
             return i18n.ui_text("Brak poprzedniego planu tej stacji w tym widoku")
+        return None
+
+    def _quick_edit_unavailable_reason(
+        self, schedule: Mapping | None, minutes: int | None
+    ) -> str | None:
+        if schedule is None:
+            return i18n.ui_text("Nie wybrano planu nagrywania")
+        if self._is_archived(schedule):
+            return i18n.ui_text("Termin minął. Powiel plan, aby ustawić nowy termin")
+        if schedule["id"] in self._active_ids or (
+            schedule["enabled"] and schedule["nextStartUtcTicks"] <= _now_ticks()
+        ):
+            return i18n.ui_text("Termin już się rozpoczął. Odśwież listę po zakończeniu nagrania")
+        if minutes is None:
+            return None
+        duration = schedule["durationMinutes"] + minutes
+        if duration < 1:
+            return i18n.ui_text("Nagranie musi trwać co najmniej minutę")
+        if duration > MAXIMUM_DURATION_MINUTES:
+            return i18n.ui_text("Nagranie może trwać najwyżej tydzień")
+        if schedule.get("segmentMinutes", 0) >= duration:
+            return i18n.ui_text("Długość części musi być krótsza niż całe nagranie")
         return None
 
     def _next_station_plan(self, _event) -> None:
@@ -1451,6 +1495,79 @@ class RadioSchedulesDialog(wx.Dialog):
             success_message=f"Zapisano plan {_display_name(updated)}",
         )
 
+    def _commit_updated_plan(self, updated: dict, message: str) -> None:
+        plan_id = updated["id"]
+        candidate = [updated if item["id"] == plan_id else item for item in self._schedules]
+        self._commit(candidate, self._wake, preferred_id=plan_id, success_message=message)
+
+    def _rename_plan(self, _event) -> None:
+        self._edit_plan_text(template=False)
+
+    def _edit_file_template(self, _event) -> None:
+        self._edit_plan_text(template=True)
+
+    def _edit_plan_text(self, *, template: bool) -> None:
+        selected = self._selected_schedule()
+        if selected is None:
+            return
+        plan_id = selected["id"]
+        key = "fileNameTemplate" if template else "name"
+        title = "Zmień szablon nazwy pliku" if template else "Zmień nazwę harmonogramu"
+        label = "Szablon nazwy pliku" if template else "Nazwa harmonogramu"
+        help_text = (
+            "Wpisz nazwę lub szablon, na przykład {plan} - {stacja} - {data} {czas}."
+            if template else "Pusta nazwa przywraca nazwę stacji na liście harmonogramów."
+        )
+        old_value = selected.get(key) or ""
+        with RenameItemDialog(
+            self,
+            title=i18n.ui_text(title),
+            prompt=i18n.ui_text(label),
+            field_name=i18n.ui_text(label),
+            value=old_value,
+            help_text=i18n.ui_text(help_text),
+            validate=validate_file_name_template if template else None,
+        ) as dialog:
+            value = dialog.value if dialog.ShowModal() == wx.ID_OK else old_value
+        if value == old_value:
+            self.schedule_list.SetFocus()
+            return
+        latest = next((item for item in self._schedules if item["id"] == plan_id), None)
+        reason = self._quick_edit_unavailable_reason(latest, None)
+        if reason is not None:
+            self._focus_list_then_announce(reason)
+            return
+        updated = dict(latest, **{key: value})
+        if template:
+            message = f"Zapisano szablon nazwy pliku planu {_display_name(updated)}"
+        else:
+            if latest["fileNameTemplate"] == schedule_file_name_default(latest.get("name") or ""):
+                updated["fileNameTemplate"] = schedule_file_name_default(value)
+            message = f"Nazwa harmonogramu: {_display_name(updated)}"
+        self._commit_updated_plan(updated, message)
+
+    def _shorten_plan(self, _event) -> None:
+        self._change_duration(_DURATION_CHANGES["_shorten_plan"])
+
+    def _extend_plan(self, _event) -> None:
+        self._change_duration(_DURATION_CHANGES["_extend_plan"])
+
+    def _change_duration(self, minutes: int) -> None:
+        selected = self._selected_schedule()
+        reason = self._quick_edit_unavailable_reason(selected, minutes)
+        if reason is not None:
+            self._announce(reason)
+            return
+        duration = selected["durationMinutes"] + minutes
+        start_ticks = selected["nextStartUtcTicks"]
+        end_ticks = start_ticks + duration * 60 * 10_000_000
+        date_text, time_text = _schedule_when({"nextStartUtcTicks": end_ticks})
+        end = time_text if date_text == _schedule_when(selected)[0] else f"{date_text}, {time_text}"
+        self._commit_updated_plan(
+            dict(selected, durationMinutes=duration),
+            f"Długość nagrania {_duration_label(duration)}. Koniec o {end}",
+        )
+
     def _duplicate(self, _event) -> None:
         selected = self._selected_schedule()
         if selected is None:
@@ -1620,9 +1737,15 @@ class RadioSchedulesDialog(wx.Dialog):
             and event.ControlDown()
             and not event.AltDown()
             and not event.ShiftDown()
-            and code in (wx.WXK_UP, wx.WXK_DOWN)
+            and code in (wx.WXK_UP, wx.WXK_DOWN, wx.WXK_LEFT, wx.WXK_RIGHT)
         ):
-            self._invoke_list_action("Ctrl+Góra" if code == wx.WXK_UP else "Ctrl+Dół", event)
+            shortcut = {
+                wx.WXK_UP: "Ctrl+Góra",
+                wx.WXK_DOWN: "Ctrl+Dół",
+                wx.WXK_LEFT: "Ctrl+Lewo",
+                wx.WXK_RIGHT: "Ctrl+Prawo",
+            }[code]
+            self._invoke_list_action(shortcut, event)
             return
         if (
             focus_on_list
@@ -1640,10 +1763,16 @@ class RadioSchedulesDialog(wx.Dialog):
             self._invoke_list_action("Shift+Spacja", event)
             return
         if (
+            focus_on_list and code == wx.WXK_F2 and event.ShiftDown()
+            and not event.ControlDown() and not event.AltDown()
+        ):
+            self._invoke_list_action("Shift+F2", event)
+            return
+        if (
             focus_on_list and code == wx.WXK_F1
             and not event.AltDown() and not event.ShiftDown()
         ):
-            self._announce(self._help_text)
+            self._announce_list_help()
             return
         if (
             focus_on_list and code in (ord("K"), ord("k"))
@@ -1662,6 +1791,8 @@ class RadioSchedulesDialog(wx.Dialog):
             self._invoke_list_action(chr(code), event)
         elif focus_on_list and code in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             self._invoke_list_action("Enter", event)
+        elif focus_on_list and code == wx.WXK_F2:
+            self._invoke_list_action("F2", event)
         elif focus_on_list and code == wx.WXK_SPACE:
             self._invoke_list_action("Spacja", event)
         elif focus_on_list and code == wx.WXK_LEFT:

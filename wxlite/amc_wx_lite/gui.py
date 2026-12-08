@@ -263,6 +263,7 @@ from .navigation import (
     view_context,
 )
 from .shortcuts import (
+    RECORDING_HISTORY_SHORTCUTS,
     Action,
     command_presentation,
     describe_action,
@@ -534,6 +535,7 @@ from . import session_options
 from . import session_order
 from .radio_source import RadioSource
 from .radio_schedule_dialogs import RadioScheduleEditorDialog, RadioSchedulesDialog
+from .mutation_dialogs import RecycleFilesDialog, RenameItemDialog
 from . import radio_schedule_settings
 from .radio_recording import (
     _path_state as recording_path_state,
@@ -541,6 +543,8 @@ from .radio_recording import (
     current_station_recording_label,
     format_duration,
     preferences_with_overrides,
+    matching_recording_history_id,
+    recording_history_first_word,
     recording_history_from_amc_state,
     recording_history_payload_from_event,
     recording_history_rows,
@@ -762,6 +766,7 @@ _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
         Action.REMOVE_WIIM_NETWORK_STREAMS,
         Action.REMOVE_SONOS_OWN_STREAMS,
         Action.RECYCLE_SELECTED,
+        *RECORDING_HISTORY_SHORTCUTS.values(),
     ),
     (
         Action.PARENT_FOLDER,
@@ -2407,6 +2412,9 @@ class MediaListCtrl(wx.ListCtrl):
         finally:
             self.updating = False
 
+    def visible_rows(self) -> tuple[Row, ...]:
+        return tuple(self._shown)
+
     def visible_count(self) -> int:
         """Liczba wierszy POKAZANYCH teraz. Zrodlo liczby do statusu filtra."""
         return len(self._shown)
@@ -3766,47 +3774,6 @@ class RadioarchiwistaFragmentDialog(wx.Dialog):
             self.file_field.SetFocus()
             return
         self.EndModal(wx.ID_OK)
-
-
-class RenameItemDialog(wx.Dialog):
-    """Jednoznacznie nazwane pole zmiany nazwy, bez technicznych wartości."""
-
-    def __init__(
-        self,
-        parent: wx.Window,
-        *,
-        title: str,
-        prompt: str,
-        field_name: str,
-        value: str,
-        help_text: str = "",
-    ) -> None:
-        super().__init__(parent, title=title)
-        panel = wx.Panel(self)
-        inner = wx.BoxSizer(wx.VERTICAL)
-        if help_text:
-            help_label = wx.StaticText(panel, label=help_text)
-            help_label.Wrap(460)
-            inner.Add(help_label, 0, wx.ALL | wx.EXPAND, 10)
-        label = wx.StaticText(panel, label=prompt)
-        self.field = wx.TextCtrl(panel, value=value, size=(420, -1))
-        self.field.SetName(field_name)
-        inner.Add(label, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
-        inner.Add(self.field, 0, wx.ALL | wx.EXPAND, 10)
-        panel.SetSizer(inner)
-
-        buttons = self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL)
-        outer = wx.BoxSizer(wx.VERTICAL)
-        outer.Add(panel, 1, wx.EXPAND)
-        outer.Add(buttons, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
-        self.SetSizer(outer)
-        self.Fit()
-        self.field.SetFocus()
-        self.field.SelectAll()
-
-    @property
-    def value(self) -> str:
-        return self.field.GetValue().strip()
 
 
 _PODCAST_ADD_TECHNICAL_ERROR = re.compile(
@@ -9620,6 +9587,14 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
         self.keep_audio_edit_backups.SetName("Zachowuj kopie po edycji")
         self.keep_audio_edit_backups.SetValue(keep_audio_edit_backups)
 
+        self.recycle_without_confirmation = wx.CheckBox(
+            general, label="Przenoś pliki do Kosza bez potwierdzenia"
+        )
+        self.recycle_without_confirmation.SetName(
+            "Przenoś pliki do Kosza bez potwierdzenia"
+        )
+        self.recycle_without_confirmation.SetValue(options.recycle_without_confirmation)
+
         self.global_transient_previews = wx.CheckBox(
             general,
             label=(
@@ -9651,6 +9626,7 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
             self.radio_enter,
             self.pause_output_fallback,
             self.keep_audio_edit_backups,
+            self.recycle_without_confirmation,
             self.global_transient_previews,
             self.remember_local_playback_positions,
         ):
@@ -11587,6 +11563,7 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
                 self.pause_output_fallback.GetValue()
             ),
             "keep_audio_edit_backups": self.keep_audio_edit_backups.GetValue(),
+            "recycle_without_confirmation": self.recycle_without_confirmation.GetValue(),
             "custom_seek_seconds": self._custom_seek_seconds,
             "global_transient_previews": self.global_transient_previews.GetValue(),
             "remember_local_playback_positions": (
@@ -12420,6 +12397,7 @@ class LiteFrame(wx.Frame):
         self._menu_items: list[tuple[wx.MenuItem, menu_model.MenuItem]] = []
         self._menu_handler_ids: list[int] = []
 
+        recording_history = LiteFrame._in_recording_history(self)
         for described in menu_model.menus_for_session(
             self.navigator.active,
             self.options.session_order,
@@ -12431,6 +12409,7 @@ class LiteFrame(wx.Frame):
             ),
             shortcut_overrides=getattr(self, "shortcut_overrides", {}),
             player_view=self.navigator.view is View.PLAYER,
+            recording_history=recording_history,
         ):
             native = wx.Menu()
             for entry in described.items:
@@ -12472,6 +12451,7 @@ class LiteFrame(wx.Frame):
             wx.CallAfter(old_bar.Destroy)
         self._menu_session = self.navigator.active
         self._menu_view = self.navigator.view
+        self._menu_recording_history = recording_history
         self._refresh_menu_state()
 
     def _build_tempo_menu(self) -> wx.Menu:
@@ -12532,6 +12512,8 @@ class LiteFrame(wx.Frame):
             "Prior": "Page Up",
             "Next": "Page Down",
             "Right": "strzałka w prawo",
+            "Up": "strzałka w górę",
+            "Down": "strzałka w dół",
         }
         head, _, key = chord.rpartition("+")
         return f"{head}+{names.get(key, key)}" if head else names.get(key, key)
@@ -12956,6 +12938,8 @@ class LiteFrame(wx.Frame):
                      or not os.path.isfile(selected_row.path))
             ):
                 enabled = False
+            if entry.action in RECORDING_HISTORY_SHORTCUTS.values():
+                enabled = enabled and self._action_available_in_active_session(entry.action)
             if entry.action is Action.COPY_DOWNLOAD_NAME and not self._in_download_history():
                 enabled = False
             if entry.action is Action.RELINK_DOWNLOAD and not (
@@ -13705,6 +13689,12 @@ class LiteFrame(wx.Frame):
         # Presety przechwytujemy jako caly kontrakt. Szczegolnie kombinacja
         # Ctrl+Shift+0 ginie w natywnej liscie Windows przed EVT_KEY_DOWN,
         # choc minus i znak rownosci przechodza ta sama droga poprawnie.
+        if (
+            canonical in RECORDING_HISTORY_SHORTCUTS
+            and LiteFrame._in_recording_history(self)
+        ):
+            self._on_key(event)
+            return
         if canonical in {
             "Space",
             "F2",
@@ -19098,7 +19088,10 @@ class LiteFrame(wx.Frame):
             # We wszystkich sesjach jest to polecenie transportu bieżącej
             # sesji, także przy przeglądaniu listy. Ctrl+Spacja pozostaje
             # natywnym wyborem wielu elementów.
-            if canonical == "Space":
+            if canonical == "Space" or (
+                canonical in RECORDING_HISTORY_SHORTCUTS
+                and LiteFrame._in_recording_history(self)
+            ):
                 self._on_key(event)
                 return
             if (
@@ -19361,6 +19354,7 @@ class LiteFrame(wx.Frame):
                 self.navigator.active is SessionId.PODCASTS
                 and is_supported_video_row(self.navigator.session.model.selected_row)
             ),
+            recording_history=LiteFrame._in_recording_history(self),
             files_session=self.navigator.active is SessionId.FILES,
             tidal_session=self.navigator.active is SessionId.TIDAL,
             tidal_collection=tidal_collection,
@@ -20010,6 +20004,10 @@ class LiteFrame(wx.Frame):
             self._remove_selected_items()
         elif action is Action.RECYCLE_SELECTED:
             self._recycle_selected_files()
+        elif action in RECORDING_HISTORY_SHORTCUTS.values():
+            self._jump_to_matching_recording(
+                1 if action is Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD else -1
+            )
         elif action in (Action.SEARCH_CURRENT, Action.SEARCH_ALL):
             self._show_search(all_services=action is Action.SEARCH_ALL)
         elif action is Action.FOCUS_FILTER:
@@ -21209,6 +21207,8 @@ class LiteFrame(wx.Frame):
                 getattr(self, "_menu_session", self.navigator.active) is not self.navigator.active
                 or self.navigator.active is SessionId.PODCASTS
                 and getattr(self, "_menu_view", None) is not session.view
+                or getattr(self, "_menu_recording_history", False)
+                != LiteFrame._in_recording_history(self)
             )
         ):
             self._build_menu()
@@ -26448,6 +26448,7 @@ class LiteFrame(wx.Frame):
             youtube_broadcast_available=getattr(self, "_youtube_broadcast_available", False),
             shortcut_overrides=getattr(self, "shortcut_overrides", {}),
             player_view=self.navigator.view is View.PLAYER,
+            recording_history=LiteFrame._in_recording_history(self),
         )
         entries = available_command_entries(entries, available_actions)
         if self.navigator.view is View.LIST:
@@ -32433,6 +32434,36 @@ class LiteFrame(wx.Frame):
             done,
             failed,
         )
+
+    def _in_recording_history(self) -> bool:
+        navigator = self.navigator
+        session = getattr(navigator, "session", None)
+        return (
+            navigator.active is SessionId.FILES
+            and getattr(session, "view", None) is View.LIST
+            and getattr(session, "library_view", None) is LibraryView.RECORDED_RADIO_FILES
+        )
+
+    def _jump_to_matching_recording(self, direction: int) -> None:
+        if not self._action_available_in_active_session(
+            Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD
+        ):
+            self.announcer.say("Wybierz plik w Historii nagrywania")
+            return
+        model = self.navigator.session.model
+        control = self._active_list()
+        target = matching_recording_history_id(
+            control.visible_rows(), model.selected_row, direction
+        )
+        if target is None:
+            self.announcer.say(
+                "Brak następnego nagrania o tym samym pierwszym słowie"
+                if direction > 0 else "Brak poprzedniego nagrania o tym samym pierwszym słowie"
+            )
+            return
+        model.select_id(target)
+        control.select_item_ids([])
+        control.sync_cursor()
 
     def _in_download_history(self) -> bool:
         """Czy bieżąca lista jest historią pobranych plików."""
@@ -41721,15 +41752,13 @@ class LiteFrame(wx.Frame):
         if not rows:
             self.announcer.say("Brak pliku do przeniesienia do Kosza")
             return
-        label = rows[0].title if len(rows) == 1 else format_file_count(len(rows))
-        if wx.MessageBox(
-            f"Przenieść do Kosza: {label}?\n\n"
-            "Pliki zostaną też usunięte z AMC. Można je odzyskać z systemowego Kosza.",
-            "Przenieś pliki do Kosza",
-            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
-            self,
-        ) != wx.YES:
-            return
+        if not self.options.recycle_without_confirmation:
+            label = rows[0].title if len(rows) == 1 else format_file_count(len(rows))
+            with RecycleFilesDialog(self, label) as dialog:
+                confirmed = dialog.ShowModal() == wx.ID_YES
+            self._restore_focus_after_dialog()
+            if not confirmed:
+                return
         client = self._profile_edit_client()
         if client is None:
             return
@@ -43693,6 +43722,7 @@ class LiteFrame(wx.Frame):
                 self.navigator.active is SessionId.PODCASTS
                 and is_supported_video_row(selected_row)
             ),
+            recording_history=LiteFrame._in_recording_history(self),
             files_session=self.navigator.active is SessionId.FILES,
             tidal_session=self.navigator.active is SessionId.TIDAL,
             tidal_collection=(
@@ -43737,6 +43767,11 @@ class LiteFrame(wx.Frame):
         )
 
     def _action_available_in_active_session(self, action: Action) -> bool:
+        if action in RECORDING_HISTORY_SHORTCUTS.values():
+            return (
+                LiteFrame._in_recording_history(self)
+                and bool(recording_history_first_word(self.navigator.session.model.selected_row))
+            )
         if action is Action.OPEN_POLSKIE_RADIO:
             return polskie_radio_catalog_available(
                 podcast_session=self.navigator.active is SessionId.PODCASTS,
@@ -44036,6 +44071,7 @@ class LiteFrame(wx.Frame):
                 shortcut_overrides,
                 downloaded_files=self._in_download_history(),
                 player_view=self.navigator.view is View.PLAYER,
+                recording_history=LiteFrame._in_recording_history(self),
             )
         ]
         if (self.navigator.active is SessionId.RADIO

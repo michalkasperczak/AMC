@@ -45,6 +45,7 @@ from .shortcuts import (
     HEOS_SUPPORTED_ACTIONS,
     RADIOARCHIWISTA_SUPPORTED_ACTIONS,
     RECOGNITION_HISTORY_SESSIONS,
+    RECORDING_HISTORY_SHORTCUTS,
     SONOS_SUPPORTED_ACTIONS,
     SPOTIFY_SUPPORTED_ACTIONS,
     TIDAL_SUPPORTED_ACTIONS,
@@ -331,6 +332,7 @@ def menus_for_session(
     youtube_broadcast_available: bool | None = None,
     shortcut_overrides: Mapping[Action, str] | None = None,
     player_view: bool = False,
+    recording_history: bool = False,
 ) -> tuple[Menu, ...]:
     """Menu bez polecen nalezacych do innej sesji.
 
@@ -362,6 +364,10 @@ def menus_for_session(
         items: list[MenuItem] = []
         for entry in described.items:
             if entry.visible_sessions and session_id not in entry.visible_sessions:
+                continue
+            if entry.action in RECORDING_HISTORY_SHORTCUTS.values() and (
+                not recording_history or player_view
+            ):
                 continue
             if entry.action is Action.OPEN_POLSKIE_RADIO and not catalog_available:
                 continue
@@ -547,6 +553,18 @@ def build_menus(
     """Pelny opis paska menu. Kolejnosc jak w pelnym AMC: Pliki, Radio, Widok."""
     if youtube_broadcast_available is None:
         youtube_broadcast_available = youtube_account_available
+    recording_history_items = tuple(
+        MenuItem(
+            presentation.menu_label or presentation.name,
+            presentation.action,
+            shortcut=shortcut,
+            accelerator=False,
+            needs_selection=True,
+            visible_sessions=FILES_ONLY,
+        )
+        for shortcut, action in RECORDING_HISTORY_SHORTCUTS.items()
+        if (presentation := command_presentation(action)) is not None
+    )
     podcast_inbox = command_presentation(Action.VIEW_PODCAST_INBOX)
     if podcast_inbox is None or podcast_inbox.menu_label is None:
         raise RuntimeError("Brak prezentacji polecenia nowych odcinków")
@@ -1263,6 +1281,7 @@ def build_menus(
             MenuItem("Przenieś do Kosza, operac&ja plikowa", Action.RECYCLE_SELECTED,
                      shortcut="Shift+Delete", accelerator=False, needs_selection=True,
                      visible_sessions=FILES_ONLY),
+            *recording_history_items,
             MenuItem(
                 "Zmień nazwę lub adres strumienia WiiM (&X)…",
                 Action.EDIT_WIIM_NETWORK_STREAM,

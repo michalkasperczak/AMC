@@ -195,10 +195,12 @@ def test_context_help_and_palette_route_from_the_schedule_list():
     dialog = RadioSchedulesDialog.__new__(RadioSchedulesDialog)
     schedule_list = object()
     dialog.schedule_list = schedule_list
-    dialog._help_text = " ".join(
-        f"{key} {description}." for key, _name, description, _handler, _needs
-        in _LIST_ACTIONS
-    )
+    dialog._selected_schedule = lambda: {
+        "id": "plan-1", "enabled": True, "nextStartUtcTicks": _future_ticks(),
+        "durationMinutes": 45,
+    }
+    dialog._active_ids = set()
+    dialog._station_neighbor_index = lambda _direction: None
     announcements = []
     menus = []
     dialog._announce = announcements.append

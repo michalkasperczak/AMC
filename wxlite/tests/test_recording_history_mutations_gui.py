@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from test_gui_logic import install_wx_stub
 
 install_wx_stub()
@@ -230,7 +232,13 @@ def test_enter_confirming_shift_f2_cannot_activate_file_until_rename_finishes() 
         gui.time.monotonic = original_monotonic
 
 
-def test_shift_delete_passes_paths_and_removes_private_history_only_after_success() -> None:
+@pytest.mark.parametrize("confirm, accept", [(True, False), (True, True), (False, True)])
+@pytest.mark.parametrize("library_view", [
+    LibraryView.RECORDED_RADIO_FILES, LibraryView.DOWNLOADED_FILES, None,
+])
+def test_shift_delete_confirms_or_skips_using_the_same_shared_operation(
+    monkeypatch, confirm, accept, library_view
+) -> None:
     path = r"D:\Nagrania\audycja.mp3"
     row = Row(
         "radio-recording-history:history-1",
@@ -252,27 +260,54 @@ def test_shift_delete_passes_paths_and_removes_private_history_only_after_succes
             }
 
     navigator = Navigator()
-    navigator.session.library_view = LibraryView.RECORDED_RADIO_FILES
+    navigator.session.library_view = library_view
     navigator.session.model.replace([row])
+    focus = []
+    dialogs = []
     frame = SimpleNamespace(
         navigator=navigator,
+        options=SimpleNamespace(recycle_without_confirmation=not confirm),
+        _restore_focus_after_dialog=lambda: focus.append(True),
         _selected_action_rows=lambda: [row],
         _profile_edit_client=lambda: Client(),
         runner=ImmediateRunner(),
         announcer=SimpleNamespace(say=spoken.append),
         _forget_private_recording_history_paths=lambda paths: forgotten.append(paths),
+        _sync_views=lambda: None,
         _refresh_profile_view=lambda preferred_id=None: refreshed.append(preferred_id),
     )
-    original = gui.wx.MessageBox
-    gui.wx.MessageBox = lambda *_args, **_kwargs: gui.wx.YES
-    try:
-        gui.LiteFrame._recycle_selected_files(frame)
-    finally:
-        gui.wx.MessageBox = original
+    monkeypatch.setattr(gui.wx, "ID_YES", 5103, raising=False)
+    monkeypatch.setattr(gui.wx, "ID_NO", 5104, raising=False)
 
+    class Dialog:
+        def __init__(self, _frame, label):
+            dialogs.append(label)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def ShowModal(self):
+            return gui.wx.ID_YES if accept else gui.wx.ID_NO
+
+    monkeypatch.setattr(gui, "RecycleFilesDialog", Dialog)
+    gui.LiteFrame._recycle_selected_files(frame)
+
+    assert dialogs == ([row.title] if confirm else [])
+    assert focus == ([True] if confirm else [])
+    if not accept:
+        assert calls == forgotten == refreshed == spoken == []
+        return
     assert calls == [(["radio-recording-history:history-1"], [path])]
     assert forgotten == [[path]]
-    assert refreshed == [None]
-    assert spoken == [
-        "Przeniesiono do Kosza i usunięto z AMC: Radio Test, audycja.mp3"
-    ]
+    assert refreshed == ([] if library_view is None else [None])
+    if library_view is None:
+        assert spoken == [
+            "Przeniesiono do Kosza: Radio Test, audycja.mp3. Liczba pozycji pozostałych w folderze: 0"
+        ]
+    else:
+        assert spoken == [
+            "Przeniesiono do Kosza i usunięto z AMC: Radio Test, audycja.mp3"
+        ]

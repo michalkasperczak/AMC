@@ -327,6 +327,7 @@ class Options:
     #: z profilu głównego AMC; zapis okna ustawień tworzy już jawny wybór
     #: należący do samodzielnej wersji wxPython.
     keep_audio_edit_backups: bool | None = None
+    recycle_without_confirmation: bool = False
     #: Dłuższy przeskok Ctrl+Alt+strzałką. ``None`` dziedziczy dotychczasową
     #: wartość z profilu głównego AMC do pierwszego zapisu nowych ustawień.
     custom_seek_seconds: int | None = None
@@ -484,6 +485,8 @@ class Options:
             and type(self.keep_audio_edit_backups) is not bool
         ):
             self.keep_audio_edit_backups = None
+        if type(self.recycle_without_confirmation) is not bool:
+            self.recycle_without_confirmation = False
         if self.custom_seek_seconds is not None:
             if type(self.custom_seek_seconds) is int:
                 self.custom_seek_seconds = normalize_custom_seek_seconds(

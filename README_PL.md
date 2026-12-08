@@ -534,6 +534,14 @@ w folderach przypisanych harmonogramom. Współdzielonego folderu podcastów nie
 klasyfikuje wstecz automatycznie, aby nie uznać pobranych odcinków za nagrania
 radia. `Alt+R` nadal pokazuje wyłącznie nagrania trwające.
 
+W Historii nagrywania (`Alt+Shift+R`) Ctrl ze strzałką w górę lub w dół
+wybiera widoczne nagranie o tym samym pierwszym słowie w nazwie pliku,
+bez względu na wielkość liter. Na listach plików `Shift+Delete` przenosi
+zaznaczenie do Kosza Windows. Enter zatwierdza domyślne „Tak”, a Escape
+zamyka pytanie bez przenoszenia pliku. Pytanie można wyłączyć przez
+„Przenoś pliki do Kosza bez potwierdzenia” na karcie Ogólne
+w Ustawieniach programu (`Ctrl+,`).
+
 Wersja `alpha.298` nie pozwala zginąć błędowi nagrania z harmonogramu. Nieudane
 połączenie jest nadal zapisywane w logu i oznajmiane od razu, a gdy wydarzyło
 się poza aktywnym oknem AMC — zostaje ponownie podane po powrocie do programu.
@@ -1633,6 +1641,14 @@ Lokalne kontenery wideo, w tym MP4, MKV, WebM, MOV, AVI i MPEG, są już obsług
 `Ctrl+0` i `Ctrl+Shift+0` mają rozłączne trasy poleceń. Pierwszy skrót nadal otwiera listę sesji, natomiast drugi uruchamia dziesiąte miejsce presetu, nazywane w komunikacie bezpośrednim „Preset 0”. AMC śledzi stan modyfikatorów już od ich surowych komunikatów Windows i nie pozwala, aby chwilowe pominięcie Shift przez WPF zdegradowało skrót do `Ctrl+0`. Regresję obejmuje test całej decyzji routingu, a nie tylko mapowania klawisza `0` na numer miejsca.
 
 W sesji **Radio internetowe** `Ctrl+Shift+H` otwiera dostępny **Harmonogram nagrywania radia**. Insert dodaje plan, Enter go edytuje, Spacja włącza lub wyłącza, a Delete usuwa; każda pozycja podaje stację, najbliższy termin, długość, podział na pliki, sposób powtarzania i stan. Plan może być jednorazowy, codzienny albo ograniczony do wybranych dni, ma długość od minuty do tygodnia, zapis do jednego pliku albo części o określonej długości, własny format i bitrate, opcjonalny folder oraz trzywartościową regułę wybudzania. Nagrywanie działa w osobnym, niesłyszalnym torze i nie zmienia stacji odtwarzanej przez użytkownika; kilka planów może działać równolegle.
+
+Na liście harmonogramów Ctrl z górą lub dołem wybiera poprzedni albo następny
+widoczny plan tej samej stacji. F2 edytuje nazwę planu. Shift+F2 otwiera pole
+szablonu nazwy pliku, z bieżącą wartością gotową do edycji. Enter zapisuje,
+Escape przywraca fokus listy. Ctrl z lewą strzałką skraca plan o 5 minut,
+a Ctrl z prawą strzałką wydłuża plan o 5 minut. AMC podaje nową długość
+i godzinę końca. Start planu i dni powtarzania pozostają takie same.
+Wszystkie dostępne polecenia listy są w F1, Ctrl+F1, Shift+F10 i Ctrl+Shift+K.
 
 Plan zachowuje stabilny identyfikator stacji i migawkę jej adresu. Zmiana nazwy lub adresu własnej stacji aktualizuje powiązane plany. Gdy AMC uruchomi się wewnątrz trwającego przedziału, zapisuje tylko pozostałą część; całkowicie pominięty termin jednorazowy jest usuwany, a cykliczny przechodzi do następnego właściwego dnia. Niedostępny folder planu powoduje bezpieczny zapis w folderze ogólnym. Aktywne nagranie blokuje automatyczne uśpienie, a najbliższy plan wymagający wybudzenia korzysta z jednego czasomierza Windows. Wybudzenie działa, gdy AMC pozostaje uruchomiony podczas uśpienia; zamknięty program nie pozostawia ukrytego zadania systemowego.
 

@@ -132,7 +132,7 @@ def test_schedule_context_menu_contains_the_same_actions_as_keyboard() -> None:
     dialog = RadioSchedulesDialog.__new__(RadioSchedulesDialog)
     dialog.schedule_list = type("ScheduleList", (), {"SetFocus": lambda self: focus.append(True)})()
     dialog._selected_schedule = lambda: {
-        "id": "plan-1", "enabled": True,
+        "id": "plan-1", "enabled": True, "durationMinutes": 45,
         "nextStartUtcTicks": 999_999_999_999_999_999,
     }
     dialog._active_ids = set()
@@ -158,6 +158,10 @@ def test_schedule_context_menu_contains_the_same_actions_as_keyboard() -> None:
     assert labels == [
         ("Nowy plan (Insert)", True),
         ("Edytuj plan (Enter)", True),
+        ("Zmień nazwę harmonogramu (F2)", True),
+        ("Zmień szablon nazwy pliku (Shift+F2)", True),
+        ("Skróć plan o 5 minut (Ctrl+Lewo)", True),
+        ("Wydłuż plan o 5 minut (Ctrl+Prawo)", True),
         ("Powiel plan (Ctrl+D)", True),
         ("Włącz lub wyłącz plan (Spacja)", True),
         ("Pomiń najbliższy termin lub cofnij pominięcie (Shift+Spacja)", True),
