@@ -20,9 +20,10 @@ public sealed class RadioNowPlayingChangedEventArgs(MediaItem item, string? stre
     public string? StreamTitle { get; } = streamTitle;
 }
 
-public sealed class AudioOutputFallbackEventArgs(MediaItem item) : EventArgs
+public sealed class AudioOutputFallbackEventArgs(MediaItem item, bool paused) : EventArgs
 {
     public MediaItem Item { get; } = item;
+    public bool Paused { get; } = paused;
 }
 
 internal enum RadioAudioSampleOrigin { Playback, Capture }
@@ -49,6 +50,15 @@ public sealed class RadioMediaOutput(
     private const int MaximumReconnectAttempts = 2;
     private static readonly TimeSpan PreparationTimeout = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan YouTubePreparationTimeout = TimeSpan.FromSeconds(90);
+    internal static readonly TimeSpan StreamRecoveryTimeout = TimeSpan.FromSeconds(15);
+
+    internal Func<MediaItem, CancellationToken, Task<string?>>? FindReplacementStream { get; init; }
+    internal Action<MediaItem, string>? ReplacementStreamVerified { get; init; }
+
+    internal static TimeSpan ConnectionTimeout(string? source, bool allowRefresh) =>
+        YouTubeSourceResolver.IsYouTubeUrl(source) ? YouTubePreparationTimeout
+        : allowRefresh ? PreparationTimeout + StreamRecoveryTimeout + TimeSpan.FromSeconds(5)
+        : PreparationTimeout;
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromMilliseconds(750);
     private static readonly TimeSpan StableReceptionInterval = TimeSpan.FromSeconds(20);
     private readonly SynchronizationContext? _synchronizationContext = SynchronizationContext.Current;
@@ -497,9 +507,7 @@ public sealed class RadioMediaOutput(
             item,
             requestVersion,
             preparationCancellation,
-            YouTubeSourceResolver.IsYouTubeUrl(item.Source)
-                ? YouTubePreparationTimeout
-                : PreparationTimeout);
+            ConnectionTimeout(item.Source, FindReplacementStream is not null));
     }
 
     private async Task PrepareAndStartAsync(
@@ -510,12 +518,15 @@ public sealed class RadioMediaOutput(
         RadioPipeline? pipeline = null;
         OpenedRadioReader? openedReader = null;
         AudioOutputDeviceLease? preparedOutputLease = null;
+        var previousSource = item.Source!;
         try
         {
             var cancellationToken = preparationCancellation.Token;
-            openedReader = await OpenFirstWorkingReaderAsync(item.Source!, cancellationToken)
-                .ConfigureAwait(false);
+            var (initialReader, initialAudio, initialRead, replacement) =
+                await OpenInitialStreamAsync(item, cancellationToken).ConfigureAwait(false);
+            openedReader = initialReader;
             cancellationToken.ThrowIfCancellationRequested();
+            if (replacement is not null) item.Source = replacement;
             var reader = openedReader.Reader;
             var buffer = new RadioTimeshiftWaveProvider(
                 reader.WaveFormat,
@@ -524,20 +535,6 @@ public sealed class RadioMediaOutput(
                 RaiseRecordingFailed,
                 _timeshiftFolder,
                 recordingMonitorBuffer);
-            // Do not announce a started station while the output still holds
-            // only silence. The first decoded portion also proves that opening
-            // the URL produced audio rather than headers followed by EOF.
-            var initialAudio = new byte[Math.Max(
-                16 * 1024,
-                reader.WaveFormat.AverageBytesPerSecond / 10)];
-            var initialRead = ReadInitialAudio(
-                openedReader,
-                initialAudio,
-                cancellationToken);
-            if (initialRead <= 0)
-            {
-                throw new EndOfStreamException("Serwer nie przesłał dźwięku po otwarciu strumienia.");
-            }
             ApplyDetectedAudioMetadata(item, openedReader);
             buffer.Write(initialAudio, 0, initialRead);
             // Regulacja predkosci dziala TYLKO na buforze transmisji - na zywo
@@ -643,6 +640,7 @@ public sealed class RadioMediaOutput(
                             || _pauseRequested;
                     }
                 });
+            if (replacement is not null) ReplacementStreamVerified?.Invoke(item, previousSource);
             pipeline.CaptureTask = Task.Run(() => CaptureLoopAsync(pipeline), cancellation.Token);
             DiagnosticLog.Info(
                 "radio",
@@ -709,6 +707,84 @@ public sealed class RadioMediaOutput(
         {
             try { openedReader?.Lifetime.Dispose(); } catch (Exception) { }
             preparationCancellation.Dispose();
+        }
+    }
+
+    private async Task<(OpenedRadioReader Reader, byte[] Audio, int Read, string? Replacement)>
+        OpenInitialStreamAsync(MediaItem item, CancellationToken cancellationToken)
+    {
+        var source = item.Source!;
+        var find = FindReplacementStream;
+        if (find is null || YouTubeSourceResolver.IsYouTubeUrl(source))
+        {
+            var (reader, audio, read) = await OpenAndReadAsync(source, cancellationToken).ConfigureAwait(false);
+            return (reader, audio, read, null);
+        }
+
+        using var originalLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        originalLimit.CancelAfter(PreparationTimeout);
+        try
+        {
+            var (reader, audio, read) = await OpenAndReadAsync(source, originalLimit.Token).ConfigureAwait(false);
+            return (reader, audio, read, null);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested
+            && (IsRecoverableRadioException(error) || error is OperationCanceledException))
+        {
+            using var refreshLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            refreshLimit.CancelAfter(StreamRecoveryTimeout);
+            try
+            {
+                var replacement = await find(item, refreshLimit.Token).ConfigureAwait(false);
+                if (replacement is not null)
+                {
+                    var (reader, audio, read) = await OpenAndReadAsync(replacement, refreshLimit.Token)
+                        .ConfigureAwait(false);
+                    return (reader, audio, read, replacement);
+                }
+            }
+            catch (Exception refreshError) when (!cancellationToken.IsCancellationRequested
+                && (IsRecoverableRadioException(refreshError) || refreshError is OperationCanceledException))
+            {
+                DiagnosticLog.Warning("radio", $"Nowy adres stacji nie zadziałał: {refreshError.GetType().Name}.");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (error is TimeoutException or OperationCanceledException)
+                throw new IOException("Stacja nie odpowiedziała w bezpiecznym czasie.", error);
+            throw;
+        }
+    }
+
+    internal static async Task<bool> CanReadStreamAsync(string address, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (reader, _, _) = await OpenAndReadAsync(address, cancellationToken).ConfigureAwait(false);
+            reader.Lifetime.Dispose();
+            return true;
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && IsRecoverableRadioException(error))
+        {
+            return false;
+        }
+    }
+
+    private static async Task<(OpenedRadioReader Reader, byte[] Audio, int Read)> OpenAndReadAsync(
+        string source, CancellationToken cancellationToken)
+    {
+        var reader = await OpenFirstWorkingReaderAsync(source, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var audio = new byte[Math.Max(16 * 1024, reader.Reader.WaveFormat.AverageBytesPerSecond / 10)];
+            var read = ReadInitialAudio(reader, audio, cancellationToken);
+            if (read <= 0)
+                throw new EndOfStreamException("Serwer nie przesłał dźwięku po otwarciu strumienia.");
+            return (reader, audio, read);
+        }
+        catch
+        {
+            try { reader.Lifetime.Dispose(); } catch (Exception) { }
+            throw;
         }
     }
 
@@ -1590,7 +1666,7 @@ public sealed class RadioMediaOutput(
             {
                 RaiseOnCapturedContext(() => OutputDeviceFallback?.Invoke(
                     this,
-                    new AudioOutputFallbackEventArgs(pipeline.Item)));
+                    new AudioOutputFallbackEventArgs(pipeline.Item, remainPaused)));
             }
             return true;
         }

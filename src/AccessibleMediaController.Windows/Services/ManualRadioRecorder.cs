@@ -30,7 +30,9 @@ internal static class ManualRadioRecorder
         CancellationToken cancellationToken,
         int monitorBufferMinutes = 1,
         string? monitorBufferFolder = null,
-        bool monitorEnabled = false)
+        bool monitorEnabled = false,
+        Func<MediaItem, CancellationToken, Task<string?>>? findReplacement = null,
+        Action<MediaItem, string>? replacementVerified = null)
     {
         ArgumentNullException.ThrowIfNull(station);
         ArgumentNullException.ThrowIfNull(control);
@@ -39,7 +41,11 @@ internal static class ManualRadioRecorder
         using var output = new RadioMediaOutput(
             monitorEnabled ? monitorBufferMinutes : 1, audible: false,
             timeshiftFolder: monitorEnabled ? monitorBufferFolder : null,
-            recordingMonitorBuffer: monitorEnabled);
+            recordingMonitorBuffer: monitorEnabled)
+        {
+            FindReplacementStream = findReplacement,
+            ReplacementStreamVerified = replacementVerified
+        };
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var recordingFailed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -66,9 +72,8 @@ internal static class ManualRadioRecorder
                 started.Task,
                 failed.Task,
                 Task.Delay(
-                    YouTubeSourceResolver.IsYouTubeUrl(station.Source)
-                        ? TimeSpan.FromSeconds(90)
-                        : TimeSpan.FromSeconds(30),
+                    RadioMediaOutput.ConnectionTimeout(station.Source, findReplacement is not null)
+                        + TimeSpan.FromSeconds(5),
                     cancellationToken)).ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested)
                 return new ManualRadioRecordingResult(false, true, null, null);

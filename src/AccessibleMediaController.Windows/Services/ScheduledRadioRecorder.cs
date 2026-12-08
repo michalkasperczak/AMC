@@ -28,7 +28,9 @@ internal static class ScheduledRadioRecorder
         CancellationToken cancellationToken,
         int monitorBufferMinutes = 1,
         string? monitorBufferFolder = null,
-        bool monitorEnabled = false)
+        bool monitorEnabled = false,
+        Func<MediaItem, CancellationToken, Task<string?>>? findReplacement = null,
+        Action<MediaItem, string>? replacementVerified = null)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(control);
@@ -48,6 +50,7 @@ internal static class ScheduledRadioRecorder
             partNumber,
             planName: schedule.Name);
 
+        var source = schedule.StreamUrl;
         string? lastError = null;
         while (!cancellationToken.IsCancellationRequested
                && deadlineUtc - DateTime.UtcNow > TimeSpan.FromSeconds(3))
@@ -55,7 +58,11 @@ internal static class ScheduledRadioRecorder
             using var output = new RadioMediaOutput(
                 monitorEnabled ? monitorBufferMinutes : 1, audible: false,
                 timeshiftFolder: monitorEnabled ? monitorBufferFolder : null,
-                recordingMonitorBuffer: monitorEnabled);
+                recordingMonitorBuffer: monitorEnabled)
+            {
+                FindReplacementStream = findReplacement,
+                ReplacementStreamVerified = replacementVerified
+            };
             var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var recordingFailed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -70,7 +77,7 @@ internal static class ScheduledRadioRecorder
                     : schedule.StationId,
                 Title = schedule.StationName,
                 Kind = MediaItemKind.Station,
-                Source = schedule.StreamUrl,
+                Source = source,
                 PublicUri = schedule.StreamUrl,
                 IsAvailable = true,
                 IsInLibrary = true
@@ -78,9 +85,8 @@ internal static class ScheduledRadioRecorder
             output.Play(item, TimeSpan.Zero, 0, 1d);
 
             var connectionTimeout = deadlineUtc - DateTime.UtcNow;
-            var maximumConnectionTimeout = YouTubeSourceResolver.IsYouTubeUrl(schedule.StreamUrl)
-                ? TimeSpan.FromSeconds(90)
-                : TimeSpan.FromSeconds(30);
+            var maximumConnectionTimeout = RadioMediaOutput.ConnectionTimeout(source, findReplacement is not null)
+                + TimeSpan.FromSeconds(5);
             if (connectionTimeout > maximumConnectionTimeout)
                 connectionTimeout = maximumConnectionTimeout;
             if (connectionTimeout <= TimeSpan.Zero) break;
@@ -102,6 +108,7 @@ internal static class ScheduledRadioRecorder
                 continue;
             }
 
+            source = item.Source!;
             string? path = null;
             try
             {

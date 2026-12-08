@@ -66,8 +66,10 @@ internal sealed partial class LiteRadioRecordingCoordinator
                 .Where(active => active.ScheduleId.Length > 0
                     && (!replacements.TryGetValue(active.ScheduleId, out var replacement)
                         || replacement.Effective.NextStartUtcTicks != active.ExpectedStartUtcTicks
-                        || !string.Equals(replacement.Effective.StreamUrl, active.StreamUrl,
-                            StringComparison.Ordinal)))
+                        || (!string.Equals(replacement.Effective.StreamUrl, active.StreamUrl,
+                            StringComparison.Ordinal)
+                            && (!_schedules.TryGetValue(active.ScheduleId, out var previous)
+                                || !ReferenceEquals(replacement, previous)))))
                 .ToArray();
             _schedules.Clear();
             foreach (var pair in replacements) _schedules.Add(pair.Key, pair.Value);
@@ -79,6 +81,19 @@ internal sealed partial class LiteRadioRecordingCoordinator
         foreach (var active in cancelled) RequestStop(active);
         ProcessDueSchedules();
         return ScheduleStatus();
+    }
+
+    internal void ReplaceScheduledStream(string stationId, string expectedUrl, string replacement)
+    {
+        lock (_gate)
+        {
+            foreach (var schedule in _schedules.Values.Where(row =>
+                row.Source.StationId == stationId && row.Source.StreamUrl == expectedUrl))
+            {
+                schedule.Source.StreamUrl = replacement;
+                schedule.Effective.StreamUrl = replacement;
+            }
+        }
     }
 
     public object ScheduleStatus()
@@ -261,7 +276,9 @@ internal sealed partial class LiteRadioRecordingCoordinator
             cancellation.Token,
             _monitorBufferMinutes,
             _monitorBufferFolder,
-            _monitorEnabled));
+            _monitorEnabled,
+            findReplacement: FindReplacementStream,
+            replacementVerified: ReplacementStreamVerified));
         active.Task = task;
         _ = CompleteScheduledAsync(managed, active, task);
         managed.Events.Publish("radio.recordingScheduled", new

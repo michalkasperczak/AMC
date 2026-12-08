@@ -747,6 +747,7 @@ _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
         Action.RENAME_ACTIVE_RECORDING,
         Action.STATION_EDIT,
         Action.REFRESH_YOUTUBE_RADIO_STATION,
+        Action.REFRESH_RADIO_STREAM,
         Action.EDIT_WIIM_NETWORK_STREAM,
         Action.EDIT_SONOS_OWN_STREAM,
         Action.MOVE_LIST_ITEM_UP,
@@ -12800,6 +12801,8 @@ class LiteFrame(wx.Frame):
                 radio and selected_row is not None and selected_kind == "station"
             ):
                 enabled = False
+            if entry.action is Action.REFRESH_RADIO_STREAM:
+                enabled = enabled and self._action_available_in_active_session(entry.action)
             if entry.needs_youtube_radio_station and not (
                 radio and selected_row is not None and selected_kind == "station"
                 and is_youtube_station_url(selected_row.url or "")
@@ -16363,6 +16366,12 @@ class LiteFrame(wx.Frame):
         if name == nvda_bridge.EVENT_NAME:
             self._handle_nvda_command(data)
             return
+        if name == "radio.temporaryStream":
+            self.announcer.say(i18n.tr("radio.stream.temporary", title=str(data.get("title") or "")))
+            return
+        if name == "radio.streamUpdated":
+            self._apply_radio_stream_update(data)
+            return
         if data.get("sessionId") == "tidal" and name in {
             "playback.started", "playback.failed", "playback.ended"
         }:
@@ -16399,6 +16408,9 @@ class LiteFrame(wx.Frame):
                     else "Radio gra na urządzeniu domyślnym"
                 )
             )
+        elif name == "audio.outputRestored":
+            if self.navigator.active.value == data.get("sessionId"):
+                self.announcer.say(i18n.tr("audio.output.restored"))
         elif name == "audio.clipExportProgress":
             fragment_progress = self.__dict__.get("_radioarchiwista_fragment_progress")
             if callable(fragment_progress):
@@ -20024,6 +20036,8 @@ class LiteFrame(wx.Frame):
             self._station_edit()
         elif action is Action.RENAME_ACTIVE_RECORDING:
             self._rename_active_radio_recording()
+        elif action is Action.REFRESH_RADIO_STREAM:
+            self._refresh_selected_radio_stream()
         elif action is Action.REFRESH_YOUTUBE_RADIO_STATION:
             self._refresh_selected_youtube_radio_station()
         elif action is Action.STATION_DELETE:
@@ -25105,10 +25119,19 @@ class LiteFrame(wx.Frame):
                 self._polskie_radio_location = dialog.location
             finally:
                 dialog.closed = True
-        if episode is not None:
-            self._run(self.navigator.play_polskie_radio_episode(episode))
-        else:
+        if episode is None:
             self._restore_focus_after_dialog()
+        else:
+            wx.CallAfter(self._start_polskie_radio_episode, episode)
+
+    def _start_polskie_radio_episode(self, episode: Row) -> None:
+        if not self._window_alive() or self.navigator.active is not SessionId.PODCASTS:
+            return
+        if self.client is None:
+            self._restore_focus_after_dialog()
+            self.announcer.say("Silnik nie działa. Możesz ponownie wybrać odcinek w katalogu Polskiego Radia")
+            return
+        self._run(self.navigator.play_polskie_radio_episode(episode))
 
     def _show_radio_browser(self) -> None:
         client = self.client
@@ -43413,6 +43436,70 @@ class LiteFrame(wx.Frame):
                 "powiązanych planów nagrywania"
             )
 
+    def _apply_radio_stream_update(self, data: dict) -> None:
+        station_id, previous, url = (data.get(key) for key in ("stationId", "previousUrl", "url"))
+        if not all(isinstance(value, str) and value for value in (station_id, previous, url)):
+            return
+        session = self.navigator.sessions[SessionId.RADIO]
+        for index, row in enumerate(session.model.rows):
+            if row.kind == "station" and row.item_id == station_id and row.url == previous:
+                session.model.rows[index] = replace(row, url=url)
+        station = self.stations.find(station_id)
+        if station is not None and station.url == previous:
+            station.url = url
+        if self.navigator.active is SessionId.RADIO and session.view is View.LIST and session.library_view in (
+            None, LibraryView.FAVORITES, LibraryView.HISTORY, LibraryView.PLAYLIST_CONTENTS,
+        ):
+            self._refresh_profile_view(preferred_id=session.model.selected_id)
+        self.announcer.say(i18n.tr("radio.stream.updated", title=str(data.get("title") or "")))
+
+    def _can_refresh_selected_radio_stream(self) -> bool:
+        if (
+            self.navigator.active is not SessionId.RADIO
+            or self.navigator.view is not View.LIST
+            or self.navigator.session.library_view in {
+                LibraryView.ACTIVE_RADIO_RECORDINGS, LibraryView.RECORDED_RADIO_FILES,
+            }
+            or getattr(self, "client", None) is None
+            or self.radio.may_edit
+            or getattr(self, "_radio_stream_refresh_pending", False)
+        ):
+            return False
+        row = self.navigator.session.model.selected_row
+        return bool(
+            row and row.kind == "station" and row.url
+            and row.url.lower().startswith(("http://", "https://"))
+            and not is_youtube_station_url(row.url)
+            and self.stations.find(row.item_id) is not None
+        )
+
+    def _refresh_selected_radio_stream(self) -> None:
+        if not self._can_refresh_selected_radio_stream():
+            return
+        station = self._selected_station()
+        client = self.client
+        if station is None or client is None:
+            return
+        self._radio_stream_refresh_pending = True
+        self._refresh_menu_state()
+        self.announcer.say(i18n.tr("radio.stream.checking", title=station.name))
+
+        def finish(payload: object) -> None:
+            self._radio_stream_refresh_pending = False
+            self._refresh_menu_state()
+            status = payload.get("status") if isinstance(payload, dict) else None
+            if status != "updated":
+                self.announcer.say(i18n.tr(
+                    "radio.stream.unchanged" if status == "unchanged" else "radio.stream.unavailable",
+                    title=station.name,
+                ))
+
+        self.runner.submit(
+            "radio-stream-refresh",
+            lambda: client.refresh_radio_stream(station.id, station.name, station.url),
+            finish, lambda _error: finish(None),
+        )
+
     def _refresh_selected_youtube_radio_station(self) -> None:
         station = self._selected_station()
         if station is None or not is_youtube_station_url(station.url):
@@ -43773,6 +43860,8 @@ class LiteFrame(wx.Frame):
         )
 
     def _action_available_in_active_session(self, action: Action) -> bool:
+        if action is Action.REFRESH_RADIO_STREAM:
+            return self._can_refresh_selected_radio_stream()
         if action in RECORDING_HISTORY_SHORTCUTS.values():
             return (
                 LiteFrame._in_recording_history(self)

@@ -98,6 +98,12 @@ internal sealed class DefaultAudioOutputWatcher : IDisposable
         && !string.IsNullOrWhiteSpace(newDefaultId)
         && !string.Equals(endpointInUse, newDefaultId, StringComparison.OrdinalIgnoreCase);
 
+    internal static bool ShouldRestore(
+        string? configuredDeviceId, string? defaultEndpointInUse, bool configuredDeviceActive) =>
+        configuredDeviceActive
+        && !string.IsNullOrWhiteSpace(defaultEndpointInUse)
+        && !string.IsNullOrWhiteSpace(configuredDeviceId);
+
     private void OnDefaultDeviceChanged(DataFlow flow, Role role)
     {
         if (!IsRelevant(flow, role)) return;

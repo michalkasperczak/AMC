@@ -45,6 +45,7 @@ internal sealed class LiteEngineHandlers : IDisposable
     private readonly LiteDirectMediaPlayback _archivePlayback;
     private readonly RadioMediaOutput _radio;
     private readonly LiteRadioRecordingCoordinator _recordings;
+    private readonly LiteRadioStreamRefresh _radioStreamRefresh;
     private readonly LiteRadioRecognitionCoordinator _recognition;
     private LiteEventSink? _events;
 
@@ -140,7 +141,6 @@ internal sealed class LiteEngineHandlers : IDisposable
     private bool _filesPlaying;
     private bool _radioPlaying;
     private ResumePositionMode _podcastSessionResumeMode = ResumePositionMode.Inherit;
-    private bool _pauseRadioAfterOutputFallback;
     private PlaybackAudioSettings _configuredAudioSettings = new();
 
     public LiteEngineHandlers(int timeshiftMinutes)
@@ -183,8 +183,6 @@ internal sealed class LiteEngineHandlers : IDisposable
         string? queueStartupError = null,
         bool enableRecordingMonitor = true)
     {
-        _radio = new RadioMediaOutput(
-            timeshiftMinutes, timeshiftFolder: timeshiftBufferFolder);
         _podcastPlayback = new LiteDirectMediaPlayback("podcasts",
             (item, duration) => TrySavePodcastProgress(
                 item.Id, TimeSpan.Zero, duration, completed: true),
@@ -195,6 +193,16 @@ internal sealed class LiteEngineHandlers : IDisposable
         _recordings = new LiteRadioRecordingCoordinator(
             bookmarkStore, timeshiftMinutes, timeshiftBufferFolder, enableRecordingMonitor);
         _podcastProgressStore = podcastProgressStore;
+        _radioStreamRefresh = new LiteRadioStreamRefresh(profileMutations, _recordings, Publish);
+        Action<MediaItem, string> announceReplacement = (item, _) =>
+            Publish("radio.temporaryStream", new { title = item.Title });
+        _recordings.FindReplacementStream = profileMutations is null ? null : _radioStreamRefresh.FindAsync;
+        _recordings.ReplacementStreamVerified = announceReplacement;
+        _radio = new RadioMediaOutput(timeshiftMinutes, timeshiftFolder: timeshiftBufferFolder)
+        {
+            FindReplacementStream = _recordings.FindReplacementStream,
+            ReplacementStreamVerified = announceReplacement
+        };
         _profileMutations = profileMutations;
         _tidalCatalog = tidalCatalog;
         _spotifyCatalog = spotifyCatalog;
@@ -465,19 +473,17 @@ internal sealed class LiteEngineHandlers : IDisposable
             new { id = e.Item.Id, station = e.Item.Title, streamTitle = e.StreamTitle });
         _radio.OutputDeviceFallback += (_, e) =>
         {
-            bool paused;
-            lock (_gate)
-            {
-                paused = _pauseRadioAfterOutputFallback;
-                if (paused) _radioPaused = true;
-            }
+            lock (_gate) _radioPaused = e.Paused;
             Publish("audio.outputFallback",
-                new { engine = "radio", id = e.Item.Id, title = e.Item.Title, paused });
+                new { engine = "radio", id = e.Item.Id, title = e.Item.Title, paused = e.Paused });
         };
         // Bez tego podłączenie słuchawek nie przenosi dźwięku: stare wyjście
         // na głośnikach dalej działa, zmienia się tylko domyślne w Windows.
-        _defaultOutputWatcher = DefaultAudioOutputWatcher.TryStart(
-            FollowDefaultAudioOutput, _spotifyPlayback is null ? null : _spotifyPlayback.CheckForOutputLoss);
+        _defaultOutputWatcher = DefaultAudioOutputWatcher.TryStart(FollowDefaultAudioOutput, () =>
+        {
+            _spotifyPlayback?.CheckForOutputLoss();
+            RestorePreferredAudioOutput();
+        });
     }
 
     private void Publish(string name, object data) => _events?.Publish(name, data);
@@ -536,7 +542,10 @@ internal sealed class LiteEngineHandlers : IDisposable
             ["radio.currentBroadcastInformation"] = (_, _) =>
                 CurrentRadioBroadcastInformation(),
             ["radio.recordingToggle"] = (request, events) =>
-                _recordings.Toggle(request.Args, events),
+            {
+                _events = events;
+                return _recordings.Toggle(request.Args, events);
+            },
             ["radio.recordingPauseToggle"] = (request, _) =>
                 _recordings.TogglePause(request.Args),
             ["radio.recordingSplit"] = (request, _) =>
@@ -549,7 +558,10 @@ internal sealed class LiteEngineHandlers : IDisposable
             ["radio.recordingStatus"] = (_, _) => _recordings.Status(),
             ["radio.recordingHistory"] = (_, _) => _recordings.History(),
             ["radio.scheduleSync"] = (request, events) =>
-                _recordings.SyncSchedules(request.Args, events),
+            {
+                _events = events;
+                return _recordings.SyncSchedules(request.Args, events);
+            },
             ["radio.scheduleStatus"] = (_, _) => _recordings.ScheduleStatus(),
             ["radio.scheduleLabels"] = (request, _) => RadioScheduleLabels(request.Args),
             [LiteRadioRecognitionCoordinator.Operation] = (request, _) =>
@@ -847,6 +859,11 @@ internal sealed class LiteEngineHandlers : IDisposable
             ["podcast.renameSubscription"] = (request, _) => RenamePodcastSubscription(request.Args),
             ["radio.addStation"] = (request, _) => AddRadioStation(request.Args),
             ["radio.editStation"] = (request, _) => EditRadioStation(request.Args),
+            ["radio.refreshStream"] = (request, events) =>
+            {
+                _events = events;
+                return _radioStreamRefresh.Refresh(request.Args);
+            },
             ["radio.recordingHistoryForgetPaths"] = (request, _) =>
                 ForgetRecordingHistoryPaths(request.Args),
             ["bookmark.add"] = (request, _) => AddBookmark(request.Args),
@@ -4120,7 +4137,6 @@ internal sealed class LiteEngineHandlers : IDisposable
         lock (_gate)
         {
             _configuredAudioSettings = CloneAudioSettings(settings);
-            _pauseRadioAfterOutputFallback = pauseAfterOutputFallback;
         }
         var targetSessionId = LiteArgs.ReadText(args, "sessionId");
         if (targetSessionId is null or "files" or "listen") _files.ConfigureAudioProcessing(settings);
@@ -4317,6 +4333,29 @@ internal sealed class LiteEngineHandlers : IDisposable
     /// odzyskiwanie po jego utracie. Przenoszone jest samo wyjście, bez
     /// ponownego otwierania materiału, więc nie potrzeba blokady edycji klipów.
     /// </summary>
+    private void RestorePreferredAudioOutput()
+    {
+        string? radioDeviceId;
+        string? filesDeviceId = null;
+        string? filesSessionId;
+        lock (_gate)
+        {
+            _outputDeviceIdsBySession.TryGetValue("radio", out radioDeviceId);
+            filesSessionId = _filesSessionId;
+            if (filesSessionId is not null)
+                _outputDeviceIdsBySession.TryGetValue(filesSessionId, out filesDeviceId);
+        }
+        if (DefaultAudioOutputWatcher.ShouldRestore(radioDeviceId, _radio.DefaultOutputEndpointInUse,
+                AudioOutputDeviceCatalog.IsEndpointActive(radioDeviceId))
+            && _radio.RestartPlaybackOutput() && _radio.DefaultOutputEndpointInUse is null)
+            Publish("audio.outputRestored", new { sessionId = "radio" });
+        if (filesSessionId is not null
+            && DefaultAudioOutputWatcher.ShouldRestore(filesDeviceId, _files.DefaultOutputEndpointInUse,
+                AudioOutputDeviceCatalog.IsEndpointActive(filesDeviceId))
+            && _files.MoveOutputToConfiguredDevice() && _files.DefaultOutputEndpointInUse is null)
+            Publish("audio.outputRestored", new { sessionId = filesSessionId });
+    }
+
     private void FollowDefaultAudioOutput(string newDefaultId)
     {
         string? radioDeviceId;
@@ -4336,7 +4375,7 @@ internal sealed class LiteEngineHandlers : IDisposable
 
         var radioEndpoint = _radio.DefaultOutputEndpointInUse;
         if (DefaultAudioOutputWatcher.ShouldFollow(
-                radioDeviceId,
+                AudioOutputDeviceCatalog.IsEndpointActive(radioDeviceId) ? radioDeviceId : null,
                 radioEndpoint,
                 AudioOutputDeviceCatalog.IsEndpointActive(radioEndpoint),
                 newDefaultId))
@@ -4348,7 +4387,7 @@ internal sealed class LiteEngineHandlers : IDisposable
         var filesEndpoint = _files.DefaultOutputEndpointInUse;
         if (filesSessionId is not null
             && DefaultAudioOutputWatcher.ShouldFollow(
-                filesDeviceId,
+                AudioOutputDeviceCatalog.IsEndpointActive(filesDeviceId) ? filesDeviceId : null,
                 filesEndpoint,
                 AudioOutputDeviceCatalog.IsEndpointActive(filesEndpoint),
                 newDefaultId))
@@ -4429,6 +4468,7 @@ internal sealed class LiteEngineHandlers : IDisposable
         _podcastPlayback.Dispose();
         _archivePlayback.Dispose();
         _radio.Dispose();
+        _radioStreamRefresh.Dispose();
         // Blokada wlasnosci MUSI pasc razem z hostem. Bez tego kolejny host na
         // tej samej kopii profilu dostawalby odmowe po juz zamknietym procesie,
         // czyli trwalosc dzialalaby raz.

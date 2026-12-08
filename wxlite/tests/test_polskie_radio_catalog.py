@@ -108,6 +108,21 @@ def test_refresh_bypasses_cache_and_expiry_fetches_again(monkeypatch):
     assert catalog.load("series", "proba") == []
 
 
+def test_polskie_radio_episode_uses_standard_resume_and_playback_intent():
+    data = episode()
+    data["audioDuration"] = 4036
+    row, = source.episode_rows(flight(series(), data), "proba")
+    navigator = Navigator()
+    navigator.switch_session(SessionId.PODCASTS)
+    navigator.session.model.replace([Row("selection", "Subskrypcje", "folder")])
+    intents = navigator.play_polskie_radio_episode(row)
+    play = next(intent for intent in intents if isinstance(intent, PlayMedia))
+    assert play.duration_seconds == 4036
+    assert play.source == AUDIO_URL
+    assert navigator.session.view is View.PLAYER
+    assert navigator.session.model.selected_id == "selection"
+
+
 def test_information_menu_labels_expose_only_the_intentional_name():
     items = {item.action: item for menu in menu_model.menus_for_session(
         SessionId.PODCASTS,

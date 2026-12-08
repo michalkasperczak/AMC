@@ -904,6 +904,12 @@ Direct preset keys `Ctrl+Shift+1–0`, minus and equals are handled at the Win32
 
 Local video containers, including MP4, MKV, WebM, MOV, AVI and MPEG, are already supported as audio sources.
 
+## Radio stream and audio device fallback
+
+If the saved stream fails while starting a station or a recording, AMC checks Radio Browser for another stream from the same station. It uses a verified fallback for that playback or recording. To save a new address, select a saved station in Radio and choose **Update radio station stream** in the context menu (`Shift+F10`), the Radio menu or the command palette (`Ctrl+Shift+K`). This also updates recording schedules that use the previous address.
+
+If a selected Windows output is unavailable, AMC uses the system default temporarily and keeps the selected device in its settings. Native playback can return to the selected device when it becomes available again.
+
 ## Preset 0 and Radio scheduling in alpha 141
 
 `Ctrl+0` and `Ctrl+Shift+0` now have disjoint command routes. The former still opens the session list, while the latter invokes preset slot ten and calls it “Preset 0” in a direct-key announcement. AMC tracks modifier state from raw Windows messages and never lets a temporary WPF omission of Shift degrade the chord to `Ctrl+0`. A regression test covers the complete routing decision rather than only mapping key `0` to a slot number.

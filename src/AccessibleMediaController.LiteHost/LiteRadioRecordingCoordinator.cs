@@ -19,6 +19,8 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
     private readonly Dictionary<string, ActiveRecording> _active = new(StringComparer.Ordinal);
     private readonly List<CompletedRecording> _history = [];
     private readonly LiteBookmarkStore? _bookmarkStore;
+    internal Func<MediaItem, CancellationToken, Task<string?>>? FindReplacementStream { get; set; }
+    internal Action<MediaItem, string>? ReplacementStreamVerified { get; set; }
     private readonly int _monitorBufferMinutes;
     private readonly string? _monitorBufferFolder;
     private readonly bool _monitorEnabled;
@@ -143,7 +145,9 @@ internal sealed partial class LiteRadioRecordingCoordinator : IDisposable
             cancellation.Token,
             _monitorBufferMinutes,
             _monitorBufferFolder,
-            _monitorEnabled));
+            _monitorEnabled,
+            findReplacement: FindReplacementStream,
+            replacementVerified: ReplacementStreamVerified));
         recording.Task = task;
         _ = CompleteAsync(recording, task, events);
 

@@ -339,6 +339,7 @@ class Action(Enum):
     STATION_ADD = "radio.add"
     STATION_EDIT = "radio.edit"
     REFRESH_YOUTUBE_RADIO_STATION = "radio.refreshYouTubeBroadcast"
+    REFRESH_RADIO_STREAM = "radio.refreshStream"
     STATION_DELETE = "radio.delete"
     STATION_IMPORT = "radio.import"
     STATION_EXPORT_FAVORITES = "radio.exportFavorites"
@@ -497,6 +498,13 @@ class CommandPresentation:
 
 
 _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
+    Action.REFRESH_RADIO_STREAM: CommandPresentation(
+        Action.REFRESH_RADIO_STREAM,
+        "Aktualizuj strumień stacji radiowej",
+        "Znajdź i sprawdź nowy adres zaznaczonej stacji oraz zapisz go dla stacji i jej planów nagrywania",
+        "",
+        "Aktualizuj &strumień stacji radiowej",
+    ),
     Action.OPEN_POLSKIE_RADIO: CommandPresentation(
         Action.OPEN_POLSKIE_RADIO,
         "Podcasty Polskiego Radia",
@@ -3123,6 +3131,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.RECYCLE_SELECTED: "Przenieś zaznaczone pliki do Kosza",
         Action.STATION_ADD: "Dodaj stacje",
         Action.STATION_EDIT: "Zmień nazwę lub adres stacji i zaktualizuj powiązane plany nagrywania",
+        Action.REFRESH_RADIO_STREAM: command_presentation(Action.REFRESH_RADIO_STREAM).description,
         Action.REFRESH_YOUTUBE_RADIO_STATION: "Wybierz trwającą albo najbliższą zaplanowaną transmisję kanału YouTube i zaktualizuj stację oraz plany nagrywania",
         Action.STATION_DELETE: "Usun stacje",
         Action.STATION_IMPORT: "Importuj liste stacji",
@@ -3436,6 +3445,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.YOUTUBE_BROADCASTS,
         Action.ADD_YOUTUBE_LIVE_STATION,
         Action.REFRESH_YOUTUBE_RADIO_STATION,
+        Action.REFRESH_RADIO_STREAM,
         Action.CONFIGURE_YOUTUBE_LIVE_CHANNELS,
         Action.CHOOSE_PODCAST_INBOX_SOURCES,
         Action.SELECT_YOUTUBE_VARIANT,

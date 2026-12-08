@@ -11,6 +11,7 @@ from .async_gate import BackgroundRunner
 from .list_model import Row
 from .live_region import announce_status
 from .polskie_radio_source import PolskieRadioSource, root_rows
+from .radio_recording import format_duration
 from .shortcuts import Chord, readable_shortcut
 
 
@@ -26,6 +27,7 @@ LEVELS = {
 KEYS = {
     "Return": "Otwórz wybraną pozycję lub odtwórz odcinek",
     "Back": "Wróć o poziom wyżej",
+    "Left": "Podaj długość zaznaczonego odcinka",
     "F5": "Odśwież bieżącą listę",
     "Ctrl+C": "Skopiuj nazwę",
     "Ctrl+Shift+C": "Skopiuj link do strony",
@@ -80,6 +82,7 @@ class PolskieRadioDialog(wx.Dialog):
         self.SetEscapeId(wx.ID_CANCEL)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.items.Bind(wx.EVT_LISTBOX_DCLICK, self._activate)
+        self.items.Bind(wx.EVT_KEY_DOWN, self._on_key)
         self.items.SetFocus()
         if self.current.kind == "root":
             self._display(self.current, root_rows())
@@ -167,6 +170,14 @@ class PolskieRadioDialog(wx.Dialog):
         if level:
             self._load(Location(level, row.service_id or "", row.title), depth_change=1)
 
+    def _announce_episode_duration(self) -> None:
+        row = self._selected()
+        if row is not None and row.service_kind == "prEpisode":
+            if row.duration_ticks > 0:
+                self._announce(f"Długość: {format_duration(row.duration_ticks / 10_000_000)}")
+            else:
+                self._announce("Brak informacji o długości odcinka")
+
     def _on_key(self, event: wx.KeyEvent) -> None:
         chord = self.key_chord(event)
         key = chord.canonical
@@ -181,6 +192,8 @@ class PolskieRadioDialog(wx.Dialog):
             event.Skip()
         elif key == "Return":
             self._activate()
+        elif key == "Left":
+            self._announce_episode_duration()
         elif key == "Back" and self.history:
             self._load(self.history[-1], depth_change=-1)
         elif key == "F5":

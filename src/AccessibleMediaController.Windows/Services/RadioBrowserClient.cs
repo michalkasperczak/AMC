@@ -112,6 +112,43 @@ public sealed class RadioBrowserClient : IDisposable
             .ToArray();
     }
 
+    internal async Task<string?> FindReplacementAsync(
+        string catalogId, string name, string homepage, string previous,
+        CancellationToken cancellationToken)
+    {
+        var known = Guid.TryParse(catalogId, out var id);
+        if (!known && string.IsNullOrWhiteSpace(name)) return null;
+        var path = known
+            ? $"/json/stations/byuuid/{id:D}?hidebroken=true"
+            : $"/json/stations/bynameexact/{Uri.EscapeDataString(name)}?hidebroken=true&limit=100";
+        var rows = await ReadBrowseJsonAsync<RadioBrowserStation[]>(path, cancellationToken)
+            .ConfigureAwait(false);
+        if (!known && rows.Length >= 100) return null;
+        return SelectReplacement(rows.Where(row => row.LastCheckOk == 1
+                && (known ? Guid.TryParse(row.StationUuid, out var candidateId) && candidateId == id
+                    : string.Equals(row.Name?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Select(row => (row.Url, row.Homepage)), known ? string.Empty : homepage, previous);
+    }
+
+    internal static string? SelectReplacement(
+        IEnumerable<(string? Url, string? Homepage)> rows, string homepage, string previous)
+    {
+        Uri.TryCreate(homepage, UriKind.Absolute, out var knownHomepage);
+        var urls = rows.Where(row => knownHomepage is null ||
+                Uri.TryCreate(row.Homepage, UriKind.Absolute, out var page)
+                && string.Equals(knownHomepage.IdnHost, page.IdnHost, StringComparison.OrdinalIgnoreCase))
+            .Select(row => Uri.TryCreate(row.Url, UriKind.Absolute, out var url)
+                && url.Scheme is "http" or "https" && !url.IsLoopback && url.UserInfo.Length == 0
+                && !YouTubeSourceResolver.IsYouTubeUrl(url.AbsoluteUri) ? url.AbsoluteUri : null)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Take(2)
+            .ToArray();
+        return urls.Length == 1 && (!Uri.TryCreate(previous, UriKind.Absolute, out var oldUrl)
+            || !string.Equals(oldUrl.AbsoluteUri, urls[0], StringComparison.Ordinal))
+            ? urls[0] : null;
+    }
+
     public async Task<IReadOnlyList<RadioBrowserCountry>> BrowseCountriesAsync(
         CancellationToken cancellationToken = default)
     {

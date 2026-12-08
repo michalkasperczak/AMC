@@ -2149,6 +2149,12 @@ class LiteHostClient:
             timeout=30.0,
         )
 
+    def refresh_radio_stream(self, station_id: str, title: str, url: str) -> Any:
+        return self.call(
+            "radio.refreshStream", {"stationId": station_id, "title": title, "url": url},
+            timeout=22.0,
+        )
+
     def edit_radio_station(self, station_id: str, name: str, url: str) -> Any:
         return self.call(
             "radio.editStation",

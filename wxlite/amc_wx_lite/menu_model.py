@@ -369,6 +369,8 @@ def menus_for_session(
                 not recording_history or player_view
             ):
                 continue
+            if entry.action is Action.REFRESH_RADIO_STREAM and player_view:
+                continue
             if entry.action is Action.OPEN_POLSKIE_RADIO and not catalog_available:
                 continue
             if entry.action in {
@@ -1441,6 +1443,11 @@ def build_menus(
                           needs_youtube_radio_station=True,
                           visible_sessions=RADIO_ONLY),)
                 if youtube_broadcast_available else ()
+            ),
+            MenuItem(
+                command_presentation(Action.REFRESH_RADIO_STREAM).menu_label,
+                Action.REFRESH_RADIO_STREAM,
+                visible_sessions=RADIO_ONLY,
             ),
             MenuItem("&Usuń stację", Action.STATION_DELETE, shortcut="Delete",
                      accelerator=False, needs_radio_session=True),

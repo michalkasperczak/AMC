@@ -469,6 +469,46 @@ internal sealed class LiteProfileMutationStore
         }
     }
 
+    internal (string CatalogId, string Name, string Homepage)? ReadRadioStreamIdentity(
+        string stationId, string expectedUrl)
+    {
+        lock (_gate)
+        {
+            var station = FindRadioStationForRefresh(ReadState(), stationId, expectedUrl);
+            if (station is null) return null;
+            var catalogId = ReadJsonText(station, "externalId", "ExternalId");
+            if (!Guid.TryParse(catalogId, out _) && stationId.StartsWith("radio:", StringComparison.Ordinal))
+                catalogId = stationId["radio:".Length..];
+            return (catalogId, ReadJsonText(station, "name", "Name"),
+                ReadJsonText(station, "homepageUri", "HomepageUri"));
+        }
+    }
+
+    internal bool TryReplaceRadioStream(string stationId, string expectedUrl, string replacement)
+    {
+        EnsureMayWrite();
+        lock (_gate)
+        {
+            var root = ReadState();
+            var station = FindRadioStationForRefresh(root, stationId, expectedUrl);
+            if (station is null) return false;
+            station["streamUrl"] = replacement;
+            if (root["radio"]?["recordingSchedules"] is JsonArray schedules)
+            {
+                foreach (var schedule in schedules.OfType<JsonObject>().Where(row =>
+                    ReadJsonText(row, "stationId", "StationId") == stationId
+                    && ReadJsonText(row, "streamUrl", "StreamUrl") == expectedUrl))
+                    schedule["streamUrl"] = replacement;
+            }
+            WriteState(root);
+            return true;
+        }
+    }
+
+    private static JsonObject? FindRadioStationForRefresh(JsonObject root, string stationId, string expectedUrl) =>
+        (root["radio"]?["stations"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(row =>
+            ReadJsonText(row, "id", "Id") == stationId && ReadJsonText(row, "streamUrl", "StreamUrl") == expectedUrl);
+
     public RadioStationEditResult EditRadioStation(
         string stationId,
         string requestedName,

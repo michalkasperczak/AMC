@@ -149,6 +149,12 @@ _CATALOGS: dict[str, dict[str, str]] = {
         "radio.youtube.updatedLive": "Zapisano trwającą transmisję: {title}",
         "radio.youtube.updatedUpcoming": "Zapisano najbliższą zaplanowaną transmisję: {title}",
         "radio.youtube.failed": "Nie udało się sprawdzić transmisji YouTube",
+        "radio.stream.checking": "Sprawdzam nowy adres stacji {title}",
+        "radio.stream.updated": "Zaktualizowano strumień stacji {title}",
+        "radio.stream.temporary": "Tymczasowo używam zapasowego strumienia stacji {title}",
+        "audio.output.restored": "Ponownie używam wybranego urządzenia audio",
+        "radio.stream.unavailable": "Nie znaleziono nowego działającego strumienia stacji {title}",
+        "radio.stream.unchanged": "Adres stacji {title} nie został zmieniony",
         "session.podcasts": "Podcasty i YouTube",
         "session.tidal": "TIDAL",
         "session.spotify": "Spotify",
@@ -450,6 +456,12 @@ _CATALOGS: dict[str, dict[str, str]] = {
         "radio.youtube.updatedLive": "Saved the live broadcast: {title}",
         "radio.youtube.updatedUpcoming": "Saved the next scheduled broadcast: {title}",
         "radio.youtube.failed": "Could not check YouTube broadcasts",
+        "radio.stream.checking": "Checking for a new stream for {title}",
+        "radio.stream.updated": "Updated the radio stream for {title}",
+        "radio.stream.temporary": "Temporarily using a backup stream for {title}",
+        "audio.output.restored": "Using the selected audio device again",
+        "radio.stream.unavailable": "No new playable stream was found for {title}",
+        "radio.stream.unchanged": "The stream for {title} was not changed",
         "session.podcasts": "Podcasts and YouTube",
         "session.tidal": "TIDAL",
         "session.spotify": "Spotify",
@@ -980,6 +992,7 @@ _ACTION_NAME_OVERRIDES: dict[str, str] = {
     "youtube.broadcasts.aggregate.schedule": "Schedule a YouTube broadcast recording",
     "youtube.liveStation.add": "Add a dynamic YouTube live station",
     "radio.refreshYouTubeBroadcast": "Update the station to the current or next YouTube broadcast",
+    "radio.refreshStream": "Update radio station stream",
     "tidal.library.toggle": "Add to or remove from the TIDAL Library",
     "tidal.favorite.toggle": "Add to or remove from TIDAL favorites",
     "tidal.collection.sort.added": "Sort the TIDAL collection by date added",
@@ -1937,6 +1950,8 @@ def command_name(action_value: str, polish_text: str) -> str:
 def command_description(action_value: str, polish_text: str) -> str:
     if _active_language == POLISH:
         return polish_text
+    if action_value == "radio.refreshStream":
+        return "Find and verify a new address for the selected station and its recording schedules"
     if action_value == "view.activePlayback":
         return (
             "List playing and paused items on known sessions and devices; "

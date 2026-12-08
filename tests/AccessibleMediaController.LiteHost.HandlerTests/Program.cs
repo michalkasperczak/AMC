@@ -70,6 +70,8 @@ internal static class Program
             StaleMonitorStopCannotCloseReopenedListener();
             MonitorRequestsAreSerializedAcrossOutputSideEffects();
             CompletedScheduleDoesNotKeepUpdateProtection();
+            RadioStreamRefreshTests.Run(root);
+            RadioStreamAudioRecoveryTests.RunAsync(root).GetAwaiter().GetResult();
             Console.WriteLine("LiteHost automatic refresh dispatcher: OK");
             return 0;
         }
@@ -300,11 +302,11 @@ internal static class Program
         update.ExecuteNonQuery();
     }
 
-    private static class Assert
+    internal static class Assert
     {
-        public static void Equal(int expected, int actual, string message)
+        public static void Equal<T>(T expected, T actual, string message)
         {
-            if (expected != actual)
+            if (!EqualityComparer<T>.Default.Equals(expected, actual))
                 throw new InvalidOperationException($"{message}; oczekiwano {expected}, otrzymano {actual}.");
         }
     }
