@@ -25,6 +25,9 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
     private readonly Func<CancellationToken, Task<LiteSpotifyAccessToken>> credentials;
     private readonly string profilePath;
     private readonly SemaphoreSlim startGate = new(1, 1);
+    private readonly SemaphoreSlim outputGate = new(1, 1);
+    private readonly Func<IReadOnlyList<LiteSpotifyChromeDevice>> enumerateOutputDevices;
+    private readonly Func<string?, CancellationToken, Task<bool>> setOutputSink;
     private readonly object stateGate = new();
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly CancellationTokenSource lifetime = new();
@@ -37,7 +40,6 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
     private string? origin;
     private string? deviceId;
     private string? selectedOutputId;
-    private string? fallbackOutputName;
     private string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     private MediaItem? currentItem;
     private TimeSpan position;
@@ -53,7 +55,9 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
 
     internal LiteSpotifyChromeOutput(
         Func<CancellationToken, Task<LiteSpotifyAccessToken>> credentials,
-        string? selectedOutputId, string? releaseProfile)
+        string? selectedOutputId, string? releaseProfile,
+        Func<IReadOnlyList<LiteSpotifyChromeDevice>>? enumerateOutputDevices = null,
+        Func<string?, CancellationToken, Task<bool>>? setOutputSink = null)
     {
         this.profilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -61,6 +65,8 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
             "spotify-chrome-profile");
         this.credentials = credentials;
         this.selectedOutputId = selectedOutputId;
+        this.enumerateOutputDevices = enumerateOutputDevices ?? EnumerateOutputDevices;
+        this.setOutputSink = setOutputSink ?? SetChromeOutputSinkAsync;
     }
 
     public event EventHandler<MediaDurationAvailableEventArgs>? DurationAvailable;
@@ -68,6 +74,8 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
     public event EventHandler<MediaPlaybackEndedEventArgs>? PlaybackEnded;
     public event EventHandler<MediaPlaybackPreparingEventArgs>? PlaybackPreparing;
     public event EventHandler<MediaPlaybackStartedEventArgs>? PlaybackStarted;
+
+    public event EventHandler? DefaultOutputFallback;
 
     public TimeSpan Position
     {
@@ -79,16 +87,6 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
                 var elapsed = Stopwatch.GetElapsedTime(positionAt);
                 return position + TimeSpan.FromTicks((long)(elapsed.Ticks * rate));
             }
-        }
-    }
-
-    public string? TakeDefaultOutputFallbackNotice()
-    {
-        lock (stateGate)
-        {
-            var notice = fallbackOutputName;
-            fallbackOutputName = null;
-            return notice;
         }
     }
 
@@ -137,8 +135,7 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
                 await SetMediaRateAsync(nextRate, ct).ConfigureAwait(false);
             }
             stage = "audio output";
-            await ApplyOutputAsync(required: !string.IsNullOrWhiteSpace(selectedOutputId), ct)
-                .ConfigureAwait(false);
+            await ApplyPlaybackOutputAsync(ct).ConfigureAwait(false);
             stage = "Spotify credentials";
             var token = await credentials(ct).ConfigureAwait(false);
             if (!token.AllowsPlayback)
@@ -328,41 +325,40 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
             .ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<LiteSpotifyChromeDevice>> GetOutputDevicesAsync()
+    public Task<IReadOnlyList<LiteSpotifyChromeDevice>> GetOutputDevicesAsync() =>
+        Task.FromResult(enumerateOutputDevices());
+
+    private static IReadOnlyList<LiteSpotifyChromeDevice> EnumerateOutputDevices()
     {
         using var enumerator = new MMDeviceEnumerator();
         var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
             .Select(d => new LiteSpotifyChromeDevice(d.ID, d.FriendlyName))
             .Where(d => !string.IsNullOrWhiteSpace(d.Name))
             .ToArray();
-        return Task.FromResult<IReadOnlyList<LiteSpotifyChromeDevice>>(devices);
-    }
-
-    internal async Task<string?> PrepareConfiguredOutputAsync()
-    {
-        var wanted = selectedOutputId;
-        if (string.IsNullOrWhiteSpace(wanted)) return null;
-        var devices = await GetOutputDevicesAsync().ConfigureAwait(false);
-        return ResolveDevice(devices, wanted) is null ? wanted : null;
+        return devices;
     }
 
     public async Task<bool> TrySetOutputDeviceAsync(string? wanted)
     {
-        var devices = await GetOutputDevicesAsync().ConfigureAwait(false);
-        var resolved = string.IsNullOrWhiteSpace(wanted) ? null : ResolveDevice(devices, wanted);
-        if (!string.IsNullOrWhiteSpace(wanted) && resolved is null) return false;
-        var previous = selectedOutputId;
-        selectedOutputId = resolved?.Id;
+        var ct = lifetime.Token;
+        await outputGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (page is not null)
-                await ApplyOutputAsync(required: true, lifetime.Token).ConfigureAwait(false);
+            var device = string.IsNullOrWhiteSpace(wanted)
+                ? null : ResolveDevice(enumerateOutputDevices(), wanted);
+            if (!string.IsNullOrWhiteSpace(wanted) && device is null) return false;
+            if (page is not null && !await setOutputSink(device?.Name, ct).ConfigureAwait(false))
+                return false;
+            selectedOutputId = device?.Id;
             return true;
         }
-        catch
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            selectedOutputId = previous;
             return false;
+        }
+        finally
+        {
+            outputGate.Release();
         }
     }
 
@@ -371,38 +367,76 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
         devices.FirstOrDefault(d => string.Equals(d.Id, wanted, StringComparison.OrdinalIgnoreCase))
         ?? devices.FirstOrDefault(d => string.Equals(d.Name, wanted, StringComparison.OrdinalIgnoreCase));
 
-    private async Task ApplyOutputAsync(bool required, CancellationToken ct)
+    internal async Task ApplyPlaybackOutputAsync(CancellationToken ct, bool checkOnlyForLoss = false)
     {
-        var selected = selectedOutputId;
-        var devices = await GetOutputDevicesAsync().ConfigureAwait(false);
-        var device = string.IsNullOrWhiteSpace(selected) ? null : ResolveDevice(devices, selected);
-        if (selected is not null && device is null)
+        await outputGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            lock (stateGate) fallbackOutputName = selected;
-            if (required) throw new IOException("Wybrane urządzenie Spotify jest niedostępne.");
+            var selected = selectedOutputId;
+            if (string.IsNullOrWhiteSpace(selected))
+            {
+                if (!checkOnlyForLoss) await setOutputSink(null, ct).ConfigureAwait(false);
+                return;
+            }
+            var device = ResolveDevice(enumerateOutputDevices(), selected);
+            if (device is not null
+                && (checkOnlyForLoss || await setOutputSink(device.Name, ct).ConfigureAwait(false)))
+            {
+                return;
+            }
+            if (!await setOutputSink(null, ct).ConfigureAwait(false))
+                throw new IOException("Chrome nie potwierdził domyślnego wyjścia audio Spotify.");
             selectedOutputId = null;
         }
+        finally
+        {
+            outputGate.Release();
+        }
+        DefaultOutputFallback?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal async Task CheckForOutputLossAsync()
+    {
+        if (page is null) return;
+        try
+        {
+            await ApplyPlaybackOutputAsync(lifetime.Token, checkOnlyForLoss: true).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"[spotify-chrome] output fallback: {exception.GetType().Name}");
+        }
+    }
+
+    private async Task<bool> SetChromeOutputSinkAsync(string? name, CancellationToken ct)
+    {
         var script = """
             async function(name){
               const outputs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput');
               const wanted=name ? outputs.find(d=>d.label===name) ||
                 outputs.find(d=>!d.label.startsWith('Domyślny') && d.label.startsWith(name)) : null;
               if(name && !wanted)return {ok:false,reason:'device'};
-              let count=0;
               for(const e of this){
                 if(!(e instanceof HTMLMediaElement) ||
                    Object.prototype.hasOwnProperty.call(e,'constructor'))continue;
-                await e.setSinkId(wanted?.deviceId || '');
-                if(e.sinkId!==(wanted?.deviceId || ''))return {ok:false,reason:'sink'};
-                count++;
+                try {
+                  await e.setSinkId(wanted?.deviceId || '');
+                } catch(error) {
+                  if(['NotFoundError','NotAllowedError','AbortError'].includes(error.name))
+                    return {ok:false};
+                  throw error;
+                }
+                if(e.sinkId!==(wanted?.deviceId || ''))return {ok:false};
               }
-              return {ok:count>0,count};
+              // The SDK may create the first element only after playback starts.
+              return {ok:true};
             }
             """;
-        var result = await ForMediaElementsAsync(script, device?.Name ?? "", ct)
-            .ConfigureAwait(false);
-        if (required && (!result.TryGetProperty("ok", out var ok) || !ok.GetBoolean()))
-            throw new IOException("Chrome nie potwierdził zmiany wyjścia Spotify.");
+        var result = await ForMediaElementsAsync(script, name ?? "", ct).ConfigureAwait(false);
+        return result.ValueKind == JsonValueKind.Object
+            && result.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True;
     }
 
     private async Task<JsonElement> ForMediaElementsAsync(
@@ -729,7 +763,7 @@ internal sealed class LiteSpotifyChromeOutput : ILiteSpotifyOutput
         try
         {
             if (selectedOutputId is not null)
-                await ApplyOutputAsync(required: true, lifetime.Token).ConfigureAwait(false);
+                await ApplyPlaybackOutputAsync(lifetime.Token).ConfigureAwait(false);
             if (rate != 1d)
                 await SetMediaRateAsync(rate, lifetime.Token).ConfigureAwait(false);
         }

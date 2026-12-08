@@ -90,7 +90,6 @@ internal sealed class LiteSpotifySoloistOutput : ILiteSpotifyOutput
         }
     }
 
-    public string? TakeDefaultOutputFallbackNotice() => null;
 
     internal bool IsReady()
     {

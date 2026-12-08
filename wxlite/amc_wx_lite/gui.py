@@ -16375,6 +16375,12 @@ class LiteFrame(wx.Frame):
                 )
             return
         if name == "audio.outputFallback":
+            if data.get("sessionId") == SessionId.SPOTIFY.value:
+                self.announcer.say(
+                    "Wybrane urządzenie Spotify jest niedostępne. "
+                    "Spotify przełącza na domyślne urządzenie audio Windows"
+                )
+                return
             paused = bool(data.get("paused"))
             previous = self._transport_status_by_session.get(SessionId.RADIO, {})
             self._transport_status_by_session[SessionId.RADIO] = {

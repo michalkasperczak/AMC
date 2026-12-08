@@ -476,7 +476,8 @@ internal sealed class LiteEngineHandlers : IDisposable
         };
         // Bez tego podłączenie słuchawek nie przenosi dźwięku: stare wyjście
         // na głośnikach dalej działa, zmienia się tylko domyślne w Windows.
-        _defaultOutputWatcher = DefaultAudioOutputWatcher.TryStart(FollowDefaultAudioOutput);
+        _defaultOutputWatcher = DefaultAudioOutputWatcher.TryStart(
+            FollowDefaultAudioOutput, _spotifyPlayback is null ? null : _spotifyPlayback.CheckForOutputLoss);
     }
 
     private void Publish(string name, object data) => _events?.Publish(name, data);

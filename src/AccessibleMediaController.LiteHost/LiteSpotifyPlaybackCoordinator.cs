@@ -461,6 +461,30 @@ internal sealed class LiteSpotifyPlaybackCoordinator(
         output.DurationAvailable += OnDurationAvailable;
         output.PlaybackEnded += OnPlaybackEnded;
         output.PlaybackFailed += OnPlaybackFailed;
+        if (selected is LiteSpotifyChromeOutput chrome)
+            chrome.DefaultOutputFallback += OnDefaultOutputFallback;
+    }
+
+    internal void CheckForOutputLoss()
+    {
+        LiteSpotifyChromeOutput? chrome;
+        lock (gate)
+        {
+            if (disposed || (!playing && !paused)) return;
+            chrome = output as LiteSpotifyChromeOutput;
+        }
+        if (chrome is not null) _ = chrome.CheckForOutputLossAsync();
+    }
+
+    private void OnDefaultOutputFallback(object? sender, EventArgs e)
+    {
+        LiteEventSink? sink;
+        lock (gate)
+        {
+            if (disposed || currentItem is null || !ReferenceEquals(sender, output)) return;
+            sink = events;
+        }
+        sink?.Publish("audio.outputFallback", new { sessionId = SessionId });
     }
 
     private ILiteSpotifyOutput RequireCurrentOutputLocked()
@@ -491,15 +515,12 @@ internal sealed class LiteSpotifyPlaybackCoordinator(
             playing = !paused;
             sink = events;
         }
-        var fallbackDeviceName = (sender as ILiteSpotifyOutput)?
-            .TakeDefaultOutputFallbackNotice();
         sink?.Publish("playback.started", new
         {
             engine = SessionId,
             sessionId = SessionId,
             id = e.Item.Id,
-            title = e.Item.Title,
-            audioOutputFallbackDeviceName = fallbackDeviceName
+            title = e.Item.Title
         });
     }
 

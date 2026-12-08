@@ -15,7 +15,6 @@ internal interface ILiteSpotifyOutput : IDisposable
     event EventHandler<MediaPlaybackStartedEventArgs>? PlaybackStarted;
 
     TimeSpan Position { get; }
-    string? TakeDefaultOutputFallbackNotice();
     void Play(MediaItem item, TimeSpan start, int volume, double rate);
     void Pause();
     void Resume();

@@ -22,15 +22,18 @@ internal sealed class DefaultAudioOutputWatcher : IDisposable
     private readonly object _gate = new();
     private readonly object _callbackGate = new();
     private readonly Action<string> _changed;
+    private readonly Action? _devicesChanged;
     private readonly MMDeviceEnumerator _enumerator;
     private readonly NotificationClient _client;
     private readonly Timer _timer;
     private string? _lastReportedId;
     private bool _disposed;
+    private bool _deviceListChanged;
 
-    private DefaultAudioOutputWatcher(Action<string> changed)
+    private DefaultAudioOutputWatcher(Action<string> changed, Action? devicesChanged)
     {
         _changed = changed;
+        _devicesChanged = devicesChanged;
         _timer = new Timer(_ => OnSettled(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _enumerator = new MMDeviceEnumerator();
         _lastReportedId = TryReadDefaultId(_enumerator);
@@ -51,12 +54,12 @@ internal sealed class DefaultAudioOutputWatcher : IDisposable
     /// Uruchamia śledzenie. Gdy Windows go nie udostępnia, AMC działa jak
     /// dotąd: zmiana nastąpi przy następnym otwarciu odtwarzania.
     /// </summary>
-    public static DefaultAudioOutputWatcher? TryStart(Action<string> changed)
+    public static DefaultAudioOutputWatcher? TryStart(Action<string> changed, Action? devicesChanged = null)
     {
         ArgumentNullException.ThrowIfNull(changed);
         try
         {
-            return new DefaultAudioOutputWatcher(changed);
+            return new DefaultAudioOutputWatcher(changed, devicesChanged);
         }
         catch (Exception exception) when (AudioOutputDeviceCatalog.IsDevicePlaybackFailure(exception)
             || exception is InvalidCastException)
@@ -107,15 +110,36 @@ internal sealed class DefaultAudioOutputWatcher : IDisposable
         }
     }
 
+    private void OnDeviceListChanged()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _devicesChanged is null) return;
+            _deviceListChanged = true;
+            _timer.Change(SettleDelay, Timeout.InfiniteTimeSpan);
+        }
+    }
+
     private void OnSettled()
     {
         // Jedno zgłoszenie naraz: przełączanie wyjścia może potrwać, a drugie
         // powiadomienie w tym czasie ma tylko sprawdzić stan po nim.
         lock (_callbackGate)
         {
+            bool deviceListChanged;
             lock (_gate)
             {
                 if (_disposed) return;
+                deviceListChanged = _deviceListChanged;
+                _deviceListChanged = false;
+            }
+            if (deviceListChanged)
+            {
+                try { _devicesChanged?.Invoke(); }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    DiagnosticLog.Error("audio-device", "Nie udało się sprawdzić dostępności urządzeń audio.", exception);
+                }
             }
             // Odczyt poza blokadą i na własnym enumeratorze: wątek powiadomień
             // Windows może w tym czasie czekać na _gate w OnDefaultDeviceChanged.
@@ -211,17 +235,14 @@ internal sealed class DefaultAudioOutputWatcher : IDisposable
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId) =>
             owner.OnDefaultDeviceChanged(flow, role);
 
-        public void OnDeviceStateChanged(string deviceId, DeviceState newState)
-        {
-        }
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) =>
+            owner.OnDeviceListChanged();
 
-        public void OnDeviceAdded(string pwstrDeviceId)
-        {
-        }
+        public void OnDeviceAdded(string pwstrDeviceId) =>
+            owner.OnDeviceListChanged();
 
-        public void OnDeviceRemoved(string deviceId)
-        {
-        }
+        public void OnDeviceRemoved(string deviceId) =>
+            owner.OnDeviceListChanged();
 
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key)
         {

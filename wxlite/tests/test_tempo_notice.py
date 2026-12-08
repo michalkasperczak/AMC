@@ -120,3 +120,21 @@ def test_radio_title_updates_status_without_speech_in_other_session():
     assert labels == ["Wykonawca — Utwór"]
     assert refreshes == [True]
     assert messages == []
+
+
+def test_spotify_output_fallback_announces_without_touching_radio_state():
+    from types import SimpleNamespace
+
+    spoken = []
+    radio_state = {SessionId.RADIO: {"playing": True, "paused": False}}
+    frame = SimpleNamespace(
+        announcer=SimpleNamespace(say=spoken.append),
+        _transport_status_by_session=radio_state,
+        _window_alive=lambda: True,
+    )
+    LiteFrame._handle_engine_event(frame, "audio.outputFallback", {"sessionId": "spotify"})
+    assert spoken == [
+        "Wybrane urządzenie Spotify jest niedostępne. "
+        "Spotify przełącza na domyślne urządzenie audio Windows"
+    ]
+    assert radio_state == {SessionId.RADIO: {"playing": True, "paused": False}}

@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**Spotify / 08.12.2026, alpha.556.** Automatyczne przejście na domyślne wyjście Windows po utracie urządzenia. [Zachowanie i weryfikacja](SPOTIFY-WYJSCIE-DOMYSLNE-20261208.md).
+
 **Interfejs list / 08.12.2026, alpha.555.** Kosz, skok po nazwie nagrania i szybkie zmiany harmonogramu. [Zachowanie i szkic zmian](AMC-INTERFEJS-LIST-20261208.md).
 
 **Harmonogramy / 7.12.2026: poprawka alpha.554.** Dodano oddzielny widok minionych terminów jednorazowych, widok według stacji, skoki w obrębie stacji, domyślną nazwę pliku z nazwą planu oraz natywne etykiety pól. [Zachowanie i weryfikacja](HARMONOGRAMY-20261207-alpha554.md).
