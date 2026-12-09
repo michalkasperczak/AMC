@@ -10,16 +10,47 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from .list_model import Row
 from .radio_activity import join_spoken_prefix, normalize_state_position
 from .playback_activity import row_matches_material
 
 
+if TYPE_CHECKING:
+    from .heos_source import HeosStatus
+
+
 MAX_ITEMS_PER_SESSION = 500
-SUPPORTED_SESSIONS = frozenset({
-    "wiim", "sonos", "frontierSmart", "tidal", "radioarchiwista",
-})
+_HISTORY_UNAVAILABLE = {
+    "wiim": (
+        "Ten wpis pokazuje materiał zaobserwowany przez WiiM. "
+        "Urządzenie nie udostępniło danych potrzebnych do ponownego "
+        "uruchomienia go z Historii"
+    ),
+    "sonos": (
+        "Ten wpis pokazuje materiał zaobserwowany przez Sonos. "
+        "Sonos nie udostępnił danych potrzebnych do ponownego "
+        "uruchomienia go z Historii"
+    ),
+    "frontierSmart": (
+        "Ten wpis pokazuje materiał zaobserwowany przez Frontier Smart. "
+        "Urządzenie nie udostępniło celu potrzebnego do ponownego "
+        "uruchomienia go z Historii"
+    ),
+    "tidal": (
+        "Ten wpis nie zawiera danych potrzebnych do ponownego "
+        "uruchomienia go w TIDALu"
+    ),
+    "radioarchiwista": (
+        "To nagranie nie ma już adresu potrzebnego do ponownego odtworzenia"
+    ),
+    "heos": (
+        "HEOS udostępnił informacje o odtwarzaniu. "
+        "Ponowne odtworzenie tego wpisu z Historii jest niedostępne"
+    ),
+}
+SUPPORTED_SESSIONS = frozenset(_HISTORY_UNAVAILABLE)
 
 _KINDS = frozenset({
     "track",
@@ -147,30 +178,7 @@ def history_rows(session_id: str, raw: object) -> tuple[Row, ...]:
 
     if session_id not in SUPPORTED_SESSIONS:
         return ()
-    unavailable = {
-        "wiim": (
-            "Ten wpis pokazuje materiał zaobserwowany przez WiiM. "
-            "Urządzenie nie udostępniło danych potrzebnych do ponownego "
-            "uruchomienia go z Historii"
-        ),
-        "sonos": (
-            "Ten wpis pokazuje materiał zaobserwowany przez Sonos. "
-            "Sonos nie udostępnił danych potrzebnych do ponownego "
-            "uruchomienia go z Historii"
-        ),
-        "frontierSmart": (
-            "Ten wpis pokazuje materiał zaobserwowany przez Frontier Smart. "
-            "Urządzenie nie udostępniło celu potrzebnego do ponownego "
-            "uruchomienia go z Historii"
-        ),
-        "tidal": (
-            "Ten wpis nie zawiera danych potrzebnych do ponownego "
-            "uruchomienia go w TIDALu"
-        ),
-        "radioarchiwista": (
-            "To nagranie nie ma już adresu potrzebnego do ponownego odtworzenia"
-        ),
-    }[session_id]
+    unavailable = _HISTORY_UNAVAILABLE[session_id]
     return tuple(
         Row(
             item_id=item["itemId"],
@@ -179,7 +187,7 @@ def history_rows(session_id: str, raw: object) -> tuple[Row, ...]:
             url=item["publicUri"] or None,
             detail=_detail(item),
             activation_message=(
-                None if item["replaySupported"] else unavailable
+                None if item["replaySupported"] and session_id != "heos" else unavailable
             ),
             parent_id=item["parentId"] or None,
             service_id=item["externalId"] or None,
@@ -341,6 +349,25 @@ def observed_sonos_row(state: dict) -> Row | None:
         kind="track" if duration > 0 else "station",
         detail=source,
         duration_ticks=int(duration * 10_000_000),
+    )
+
+
+def observed_heos_row(status: HeosStatus) -> Row | None:
+    title = status.title.strip()
+    if status.play_state not in {"play", "pause"} or title in {
+        "", "Nic nie jest odtwarzane",
+    }:
+        return None
+    return Row(
+        item_id=_observed_id(
+            "heos", status.source_id, status.media_id, title, status.artist,
+            status.album, status.source,
+        ),
+        title=title,
+        kind="station" if status.media_type.casefold() == "station" else "track",
+        detail=status.source,
+        artist_name=status.artist,
+        related_album_title=status.album,
     )
 
 

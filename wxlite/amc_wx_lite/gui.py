@@ -202,9 +202,11 @@ from .service_playlist_dialog import (
 )
 _RELEASE_PROFILE = current_profile()
 from .playback_history import (
+    SUPPORTED_SESSIONS as SERVICE_HISTORY_SESSIONS,
     activity_rows as streamer_activity_rows,
     history_rows as streamer_history_rows,
     observed_frontier_smart_row,
+    observed_heos_row,
     observed_sonos_row,
     observed_wiim_row,
     record_row as record_streamer_history_row,
@@ -392,7 +394,9 @@ from .heos_rows import queue_rows as heos_queue_rows
 from .heos_rows import source_rows as heos_source_rows
 from .heos_rows import target_rows as heos_target_rows
 from .heos_service import HeosPresetUnavailable, HeosService
-from .heos_source import HeosItem, HeosQueueItem, HeosSource, HeosStatus, HeosTarget
+from .heos_source import (
+    HEOS_BITRATE_UNAVAILABLE, HeosItem, HeosQueueItem, HeosSource, HeosStatus, HeosTarget,
+)
 from .profile_layout import common_data_snapshot_path, resolve_layout
 from .full_backup import (
     ALL_SECTIONS,
@@ -21692,7 +21696,7 @@ class LiteFrame(wx.Frame):
                     bar.show(self._nvda_now_playing_message())
         elif self.navigator.active is SessionId.HEOS:
             self.status_bar.show(
-                self._heos_status.spoken_label() if self._heos_status is not None
+                self._heos_status.playback_details() if self._heos_status is not None
                 else "Wybierz głośnik HEOS"
             )
 
@@ -27578,6 +27582,8 @@ class LiteFrame(wx.Frame):
     def _heos_render(self) -> None:
         state = self._heos_state
         session = self.navigator.sessions[SessionId.HEOS]
+        if session.library_view is LibraryView.SERVICE_HISTORY:
+            return
         session.library_view = {
             "targets": LibraryView.HEOS_TARGETS,
             "sources": LibraryView.HEOS_SOURCES,
@@ -27645,7 +27651,11 @@ class LiteFrame(wx.Frame):
             self._heos_catalog_more = more
             self._heos_catalog_cursor = cursor
             self._heos_render()
-            if self.navigator.active is SessionId.HEOS and self.navigator.view is View.LIST and announce:
+            if (
+                announce and self.navigator.active is SessionId.HEOS
+                and self.navigator.view is View.LIST
+                and self.navigator.session.library_view is not LibraryView.SERVICE_HISTORY
+            ):
                 self.announcer.say(
                     f"{location.title}, {len(items)} pozycji"
                     if items else f"{location.title}, lista jest pusta"
@@ -27702,8 +27712,13 @@ class LiteFrame(wx.Frame):
         if state is None:
             return
         status = self._heos_status if state.selected_target is not None else None
-        model = self.navigator.sessions[SessionId.HEOS].model
-        item_id = heos_playing_item_id(state.items, status)
+        session = self.navigator.sessions[SessionId.HEOS]
+        model = session.model
+        if session.library_view is LibraryView.SERVICE_HISTORY:
+            row = observed_heos_row(status) if status is not None else None
+            item_id = row.item_id if row is not None else ""
+        else:
+            item_id = heos_playing_item_id(state.items, status)
         rows = playback_activity_rows(
             model.rows, current_item_id=item_id, playing=bool(item_id),
             paused=status is not None and status.play_state == "pause",
@@ -27718,6 +27733,17 @@ class LiteFrame(wx.Frame):
             return
         self._heos_status = status
         session = self.navigator.sessions[SessionId.HEOS]
+        row = observed_heos_row(status)
+        if session.now_playing_id != target.item_id or status.play_state == "stop":
+            session.current_material_id = ""
+        if (
+            row is not None and status.play_state == "play"
+            and session.current_material_id != row.item_id
+        ):
+            session.current_material_id = row.item_id
+            self._record_streamer_history_row(
+                SessionId.HEOS, row, replay_supported=False,
+            )
         session.now_playing_id = target.item_id
         session.now_playing_title = status.title
         if self.navigator.active is SessionId.HEOS:
@@ -27727,7 +27753,7 @@ class LiteFrame(wx.Frame):
             self._set_transport_label(playing=status.play_state == "play")
             if status.volume is not None:
                 self.volume_slider.SetValue(status.volume)
-            self.status_bar.show(status.spoken_label())
+            self.status_bar.show(status.playback_details())
             self._update_window_title()
 
     def _heos_refresh_status(self, *, force: bool = False) -> None:
@@ -27833,6 +27859,9 @@ class LiteFrame(wx.Frame):
         return message
 
     def _heos_activate(self) -> None:
+        if self.navigator.session.library_view is LibraryView.SERVICE_HISTORY:
+            self._run(self.navigator.activate_selected())
+            return
         state = self._heos_state
         row = self.navigator.sessions[SessionId.HEOS].model.selected_row
         if row is None:
@@ -27948,9 +27977,7 @@ class LiteFrame(wx.Frame):
         if self.navigator.sessions[SessionId.HEOS].view is View.PLAYER:
             status = self._heos_status
             self.announcer.say(
-                (status.spoken_label() + ", Parametry strumienia niedostępne w HEOS")
-                if status is not None and getattr(status, "media_type", "") == "station"
-                else status.spoken_label() if status is not None
+                status.playback_details() if status is not None
                 else "Brak informacji o odtwarzaniu HEOS"
             )
             return
@@ -27970,10 +27997,12 @@ class LiteFrame(wx.Frame):
             parts.append(entry.kind_label)
             if entry.detail:
                 parts.append(entry.detail)
-            if entry.media_type == "station":
-                parts.append("Parametry strumienia niedostępne w HEOS")
-        elif isinstance(entry, HeosQueueItem) and entry.detail:
-            parts.append(entry.detail)
+            if entry.can_play:
+                parts.append(HEOS_BITRATE_UNAVAILABLE)
+        elif isinstance(entry, HeosQueueItem):
+            parts.extend((entry.detail, HEOS_BITRATE_UNAVAILABLE))
+        elif self.navigator.sessions[SessionId.HEOS].library_view is LibraryView.SERVICE_HISTORY:
+            parts.extend((row.detail, HEOS_BITRATE_UNAVAILABLE))
         self.announcer.say(", ".join(dict.fromkeys(
             part for part in parts if part
         )))
@@ -28001,11 +28030,19 @@ class LiteFrame(wx.Frame):
 
     def _dispatch_heos(self, action: Action) -> None:
         state = self._heos_state
+        if action in {
+            Action.VIEW_LIBRARY, Action.VIEW_FAVORITES,
+            Action.VIEW_PLAYLISTS, Action.VIEW_SAVED_QUEUE,
+        } and self.navigator.session.library_view is LibraryView.SERVICE_HISTORY:
+            self._restore_transient_preview(announce=False)
         if action is Action.ACTIVATE:
             self._heos_activate()
         elif action is Action.HEOS_OPEN_LOCAL_FILE:
             self._heos_choose_local_file()
         elif action in (Action.PARENT_FOLDER, Action.CLOSE_LIST_PREVIEW):
+            if self._restore_transient_preview(announce=False):
+                self._heos_render()
+                return
             if state.back():
                 self._heos_load_location()
             elif state.location.kind != "targets":
@@ -32351,10 +32388,7 @@ class LiteFrame(wx.Frame):
             )
             return
 
-        if origin in (
-            SessionId.WIIM, SessionId.SONOS, SessionId.FRONTIER_SMART,
-            SessionId.TIDAL, SessionId.RADIOARCHIWISTA,
-        ):
+        if origin.value in SERVICE_HISTORY_SESSIONS:
             rows = list(streamer_history_rows(
                 origin.value,
                 self.state.playback_history_by_session.get(origin.value, ()),
@@ -32590,7 +32624,9 @@ class LiteFrame(wx.Frame):
             "engine": "youtube",
             "id": self._youtube_active_item_id,
             "title": self._youtube_active_title,
-            "currentPlaybackText": f"{self._youtube_active_title}, YouTube online",
+            "currentPlaybackText": (
+                f"Bitrate niedostępny w YouTube online, {self._youtube_active_title}"
+            ),
             "positionSeconds": self._youtube_status.get("positionSeconds", 0),
             "durationSeconds": self._youtube_status.get("durationSeconds", 0),
             "volume": self._youtube_status.get("volume", self.options.volume),
@@ -33380,13 +33416,31 @@ class LiteFrame(wx.Frame):
                 return
             self._announce_speaker_item_information(row)
             return
-        client = self.client
         library_view = getattr(self.navigator.session, "library_view", None)
         folder_detail = local_media_folder_detail(
             row,
             session=self.navigator.active.value,
             library_view=getattr(library_view, "value", None),
         )
+        video_page = (
+            external_video_page_url(row)
+            if row is not None and not row.path and self.navigator.active is SessionId.PODCASTS
+            else None
+        )
+        if video_page:
+            from .youtube_embedded import youtube_video_id
+
+            if youtube_video_id(video_page):
+                values = {
+                    "duration": list_reading.duration_text(row.duration_ticks)
+                    if row.duration_ticks > 0 else "",
+                    "bitrate": "Bitrate niedostępny w YouTube online",
+                    "artist": row.artist_name,
+                }
+                parts = [values[field] for field in left_fields if values.get(field)]
+                if parts:
+                    self.announcer.say(", ".join(parts))
+                return
         plan = quick_info_plan(
             row,
             session=self.navigator.active.value,
@@ -33406,6 +33460,7 @@ class LiteFrame(wx.Frame):
             return
         if plan.request is None or plan.guard is None:
             return
+        client = self.client
         if client is None:
             # Bez hosta nie ma POMIARU. Jedno uczciwe zdanie zamiast ciszy,
             # ktora wygladalaby jak ten sam martwy klawisz.
@@ -41862,10 +41917,7 @@ class LiteFrame(wx.Frame):
             self._remove_tidal_playlist_items()
             return
         if (
-            self.navigator.active in (
-                SessionId.WIIM, SessionId.SONOS, SessionId.FRONTIER_SMART,
-                SessionId.TIDAL, SessionId.RADIOARCHIWISTA,
-            )
+            self.navigator.active.value in SERVICE_HISTORY_SESSIONS
             and self.navigator.session.library_view
             is LibraryView.SERVICE_HISTORY
         ):
@@ -42248,10 +42300,7 @@ class LiteFrame(wx.Frame):
         """Delete usuwa tylko wpisy historii bieżącej sesji."""
 
         session_id = self.navigator.active
-        if session_id not in (
-            SessionId.WIIM, SessionId.SONOS, SessionId.FRONTIER_SMART,
-            SessionId.TIDAL, SessionId.RADIOARCHIWISTA,
-        ):
+        if session_id.value not in SERVICE_HISTORY_SESSIONS:
             return
         selected = self._selected_action_rows()
         if not selected:
@@ -44659,10 +44708,7 @@ class LiteFrame(wx.Frame):
                 LibraryView.RADIOARCHIWISTA_QUEUE,
             )
         if (
-            self.navigator.active in (
-                SessionId.WIIM, SessionId.SONOS, SessionId.FRONTIER_SMART,
-                SessionId.TIDAL, SessionId.RADIOARCHIWISTA,
-            )
+            self.navigator.active.value in SERVICE_HISTORY_SESSIONS
             and action is Action.REMOVE_SELECTED
         ):
             return (

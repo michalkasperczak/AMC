@@ -110,6 +110,16 @@ class HeosStatus:
             parts.append(f"głośność {self.volume}")
         return ", ".join(parts)
 
+    def playback_details(self) -> str:
+        label = self.spoken_label()
+        return (
+            f"{HEOS_BITRATE_UNAVAILABLE}, {label}"
+            if self.play_state in {"play", "pause"} else label
+        )
+
+
+HEOS_BITRATE_UNAVAILABLE = "Bitrate niedostępny w HEOS"
+
 
 def _message_value(response: object, key: str) -> str:
     if not isinstance(response, dict) or not isinstance(response.get("heos"), dict):

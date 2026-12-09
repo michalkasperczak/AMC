@@ -2527,6 +2527,17 @@ internal sealed class LiteEngineHandlers : IDisposable
     {
         if (!LiteQuickInformation.IsLocalSource(request.Source))
         {
+            if (request.Session == "podcasts"
+                && request.Kind is "episode" or "podcastEpisode"
+                && request.DurationTicks > 0
+                && request.PodcastMediaLength is not > 0 && request.BitrateKbps is null
+                && (request.Fields is null || request.Fields.Contains("bitrate")))
+            {
+                var bitrate = LiteRemoteMediaBitrate.TryReadAsync(
+                    request.Source, TimeSpan.FromTicks(request.DurationTicks), StreamMetadataTimeout)
+                    .GetAwaiter().GetResult();
+                return new LiteQuickInfoProbe { BitrateKbps = bitrate, IsBitrateEstimated = bitrate.HasValue };
+            }
             // Stacja radiowa. Pomiar strumienia TYLKO wtedy, gdy brakuje
             // bitrate albo kodeka -- warunek z cs:5513-5518. Inaczej kazde
             // nacisniecie klawisza siegalo by do sieci bez potrzeby.
@@ -3915,8 +3926,7 @@ internal sealed class LiteEngineHandlers : IDisposable
             : null;
         var currentPlaybackText = item is null
             ? "Nic nie jest odtwarzane"
-            : currentBroadcastText ?? LitePlaybackStatusText.Format(
-                item.Title, AudioParametersFormatter.FormatCompact(item));
+            : currentBroadcastText ?? LitePlaybackStatusText.FormatAudio(item);
         if (item is not null && tidalSourceQualityLabel is not null)
             currentPlaybackText = LiteTidalNativePlayRequest.FormatPlaybackText(
                 item.Title, tidalSourceQualityLabel, item.BitrateKbps,

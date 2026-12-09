@@ -31,6 +31,7 @@ from typing import Mapping
 from . import i18n
 from .list_model import Row
 from .navigation import SessionId
+from .playback_history import SUPPORTED_SESSIONS as SERVICE_HISTORY_SESSIONS
 from . import session_order as session_order_model
 from .profile_layout import common_data_commands_available
 from .release_profile import (
@@ -1269,9 +1270,10 @@ def build_menus(
             MenuItem("Usuń z Histor&ii odtwarzania", Action.REMOVE_SELECTED,
                      shortcut="Delete", accelerator=False, needs_selection=True,
                      needs_service_history_item=True,
-                     visible_sessions=(SessionId.TIDAL, SessionId.WIIM,
-                                       SessionId.SONOS, SessionId.FRONTIER_SMART,
-                                       SessionId.RADIOARCHIWISTA)),
+                     visible_sessions=tuple(
+                         session for session in SessionId
+                         if session.value in SERVICE_HISTORY_SESSIONS
+                     )),
             MenuItem(
                 "Usuń &z bieżącego widoku Spotify",
                 Action.REMOVE_SELECTED,

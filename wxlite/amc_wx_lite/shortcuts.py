@@ -1456,7 +1456,7 @@ SONOS_SUPPORTED_ACTIONS = frozenset({
 # paletę i pomoc; polecenia lokalnego silnika nie przechodzą do HEOS.
 HEOS_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
-    Action.HEOS_OPEN_LOCAL_FILE,
+    Action.HEOS_OPEN_LOCAL_FILE, Action.VIEW_HISTORY, Action.REMOVE_SELECTED,
     Action.SESSION_FILES, Action.SESSION_LISTEN, Action.SESSION_RADIO, Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL, Action.SESSION_WIIM, Action.SESSION_SONOS,
     Action.SESSION_SPOTIFY, Action.SESSION_FRONTIER_SMART,
@@ -3545,6 +3545,7 @@ def describe_action(
             Action.VIEW_FAVORITES: "Otwórz Ulubione udostępnione przez HEOS",
             Action.VIEW_PLAYLISTS: "Otwórz Playlisty udostępnione przez HEOS",
             Action.VIEW_SAVED_QUEUE: "Pokaż kolejkę wybranego głośnika HEOS",
+            Action.VIEW_HISTORY: "Pokaż historię odtwarzania HEOS zapisaną przez AMC",
             Action.ADD_TO_QUEUE: "Dodaj odtwarzalną pozycję na koniec kolejki HEOS",
             Action.ACTIVATE: "Wybierz głośnik, otwórz katalog albo uruchom pozycję HEOS",
             Action.PARENT_FOLDER: "Wróć o poziom wyżej w katalogu HEOS",

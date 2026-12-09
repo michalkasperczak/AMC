@@ -22,7 +22,7 @@ from amc_wx_lite.playback_history import (
 )
 from amc_wx_lite.shortcuts import (
     Action, Chord, resolve, FRONTIER_SMART_SUPPORTED_ACTIONS,
-    RADIOARCHIWISTA_SUPPORTED_ACTIONS, TIDAL_SUPPORTED_ACTIONS,
+    RADIOARCHIWISTA_SUPPORTED_ACTIONS, TIDAL_SUPPORTED_ACTIONS, HEOS_SUPPORTED_ACTIONS,
 )
 from amc_wx_lite.state_store import LiteState, Options
 
@@ -401,8 +401,8 @@ def test_ctrl_h_keeps_each_streamer_in_its_own_session() -> None:
         assert "Historia odtwarzania" in events[0][0].text
 
 
-def test_ctrl_h_reaches_wiim_and_frontier_history_from_list_and_player() -> None:
-    for session_id in (SessionId.WIIM, SessionId.FRONTIER_SMART):
+def test_ctrl_h_reaches_streamer_history_from_list_and_player() -> None:
+    for session_id in (SessionId.WIIM, SessionId.FRONTIER_SMART, SessionId.HEOS):
         for view in (View.LIST, View.PLAYER):
             navigator = Navigator()
             navigator.active = session_id
@@ -434,6 +434,7 @@ def test_ctrl_h_reaches_wiim_and_frontier_history_from_list_and_player() -> None
                 radio_session=False,
                 wiim_session=session_id is SessionId.WIIM,
                 frontier_smart_session=session_id is SessionId.FRONTIER_SMART,
+                heos_session=session_id is SessionId.HEOS,
             )
             assert action is Action.VIEW_HISTORY
             LiteFrame._dispatch(frame, action)
@@ -445,7 +446,7 @@ def test_ctrl_h_reaches_wiim_and_frontier_history_from_list_and_player() -> None
 def test_new_session_history_contract_and_persistence() -> None:
     for supported in (
         TIDAL_SUPPORTED_ACTIONS, FRONTIER_SMART_SUPPORTED_ACTIONS,
-        RADIOARCHIWISTA_SUPPORTED_ACTIONS,
+        RADIOARCHIWISTA_SUPPORTED_ACTIONS, HEOS_SUPPORTED_ACTIONS,
     ):
         assert Action.VIEW_HISTORY in supported
         assert Action.REMOVE_SELECTED in supported
@@ -499,7 +500,7 @@ def test_frontier_history_only_records_confirmed_playback() -> None:
 def test_escape_returns_from_new_session_history_to_same_selection() -> None:
     for session_id in (
         SessionId.FRONTIER_SMART, SessionId.TIDAL,
-        SessionId.RADIOARCHIWISTA,
+        SessionId.RADIOARCHIWISTA, SessionId.HEOS,
     ):
         navigator = Navigator()
         navigator.active = session_id
@@ -602,3 +603,56 @@ def test_history_delete_is_owned_but_page_keys_remain_native() -> None:
         assert resolve(Chord("Delete"), **kwargs) is Action.REMOVE_SELECTED
         assert resolve(Chord("Prior"), **kwargs) is None
         assert resolve(Chord("Next"), **kwargs) is None
+
+
+def test_heos_records_confirmed_media_once_and_ctrl_h_has_consistent_surfaces() -> None:
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from amc_wx_lite.command_palette import entries_for_session
+    from amc_wx_lite.heos_source import HeosStatus, HeosTarget
+    from amc_wx_lite.menu_model import menus_for_session
+    from amc_wx_lite.shortcuts import describe
+
+    for profile in ("test", "public"):
+        order = ["files", "heos"]
+        with patch.dict("os.environ", {"AMC_RELEASE_PROFILE": profile}):
+            menu = [item for section in menus_for_session(SessionId.HEOS, order)
+                    for item in section.items]
+            assert any(item.action is Action.VIEW_HISTORY and item.shortcut == "Ctrl+H" for item in menu)
+    palette = entries_for_session(SessionId.HEOS, ["files", "heos"])
+    assert any(entry.action is Action.VIEW_HISTORY for entry in palette)
+    assert ("Ctrl+H", "Pokaż historię odtwarzania HEOS zapisaną przez AMC") in describe(
+        "HEOS", {Action.VIEW_HISTORY}
+    )
+
+    target = HeosTarget("speaker", "Salon", "10")
+    navigator = Navigator()
+    saves = []
+    frame = SimpleNamespace(
+        navigator=navigator, _heos_state=SimpleNamespace(selected_target=target),
+        state=LiteState(), _queue_streamer_history_save=lambda: saves.append(True),
+    )
+    frame._record_streamer_history_row = lambda *args, **kwargs: (
+        LiteFrame._record_streamer_history_row(frame, *args, **kwargs)
+    )
+    status = HeosStatus(
+        "Utwór", "Stacja", "Wykonawca", "Album", "odtwarzanie", "play",
+        None, None, "song", "1028", "opaque-media", "3",
+    )
+    LiteFrame._heos_apply_status(frame, replace(status, play_state="pause"), target)
+    assert saves == []
+    LiteFrame._heos_apply_status(frame, status, target)
+    LiteFrame._heos_apply_status(frame, status, target)
+    assert saves == [True]
+
+    restored = normalize_histories(frame.state.playback_history_by_session)
+    rows = list(history_rows("heos", restored["heos"]))
+    assert len(rows) == 1
+    assert (rows[0].title, rows[0].detail) == ("Utwór", "Wykonawca, Album, Stacja")
+    assert not rows[0].service_id and not rows[0].url
+    navigator.active = SessionId.HEOS
+    navigator.apply_service_history(SessionId.HEOS, rows)
+    events = navigator.activate_selected()
+    assert len(events) == 1 and isinstance(events[0], Announce)
+    assert "niedostępne" in events[0].text

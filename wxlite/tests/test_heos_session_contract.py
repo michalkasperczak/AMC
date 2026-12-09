@@ -13,7 +13,7 @@ from amc_wx_lite import gui
 from amc_wx_lite.gui import LiteFrame
 from amc_wx_lite.heos_client import HeosCommandError, HeosListUnavailable, HeosTimeout
 from amc_wx_lite.heos_navigation import HeosBrowseState, HeosLocation
-from amc_wx_lite.heos_source import HeosItem
+from amc_wx_lite.heos_source import HeosItem, HeosStatus
 from amc_wx_lite.menu_model import menus_for_session
 from amc_wx_lite.navigation import SessionId
 from amc_wx_lite.release_profile import PUBLIC_PROFILE, TEST_PROFILE
@@ -130,7 +130,11 @@ def test_backspace_and_escape_in_heos_catalog_restore_parent_selection():
     frame = SimpleNamespace(
         _heos_state=state,
         _heos_load_location=lambda: loaded.append(state.location.title),
-        navigator=SimpleNamespace(sessions={SessionId.HEOS: SimpleNamespace()}),
+        navigator=SimpleNamespace(
+            sessions={SessionId.HEOS: SimpleNamespace()},
+            session=SimpleNamespace(library_view=None),
+        ),
+        _restore_transient_preview=lambda **kwargs: False,
     )
     LiteFrame._dispatch_heos(frame, Action.PARENT_FOLDER)
     assert state.location.title == "Favorites"
@@ -164,9 +168,9 @@ def test_left_in_heos_catalog_speaks_information_without_ids():
     LiteFrame._dispatch_heos(frame, Action.QUICK_INFORMATION)
     assert spoken == ["Favorites, źródło HEOS"]
     session.view = View.PLAYER
-    frame._heos_status = SimpleNamespace(spoken_label=lambda: "Utwór, odtwarzanie")
+    frame._heos_status = HeosStatus("Utwór", "", "", "", "odtwarzanie", "play", None, None, "song")
     LiteFrame._dispatch_heos(frame, Action.QUICK_INFORMATION)
-    assert spoken[-1] == "Utwór, odtwarzanie"
+    assert spoken[-1] == "Bitrate niedostępny w HEOS, Utwór, odtwarzanie"
 
     station = HeosItem(
         "station", "Stacja", "stacja", "sid", "", "mid", False, True,
@@ -176,13 +180,11 @@ def test_left_in_heos_catalog_speaks_information_without_ids():
     session.view = View.LIST
     session.model.selected_row = SimpleNamespace(item_id="station", title="Stacja")
     LiteFrame._dispatch_heos(frame, Action.QUICK_INFORMATION)
-    assert spoken[-1] == "Stacja, stacja, Parametry strumienia niedostępne w HEOS"
+    assert spoken[-1] == "Stacja, stacja, Bitrate niedostępny w HEOS"
     session.view = View.PLAYER
-    frame._heos_status = SimpleNamespace(
-        spoken_label=lambda: "Stacja, odtwarzanie", media_type="station"
-    )
+    frame._heos_status = HeosStatus("Stacja", "", "", "", "wstrzymane", "pause", None, None, "station")
     LiteFrame._dispatch_heos(frame, Action.QUICK_INFORMATION)
-    assert spoken[-1] == "Stacja, odtwarzanie, Parametry strumienia niedostępne w HEOS"
+    assert spoken[-1] == "Bitrate niedostępny w HEOS, Stacja, wstrzymane"
 
 
 def test_heos_volume_reports_read_back_level_and_separates_later_read_failure():
@@ -287,7 +289,7 @@ def test_favorites_from_heos_player_opens_speaker_source_list():
     state = HeosBrowseState()
     state.set_targets((HeosTarget("speaker", "Głośnik", "1"),))
     state.choose_target("speaker")
-    session = SimpleNamespace(view=View.PLAYER)
+    session = SimpleNamespace(view=View.PLAYER, library_view=None)
     loaded = []
 
     class Runner:
@@ -300,7 +302,7 @@ def test_favorites_from_heos_player_opens_speaker_source_list():
         _heos_render=lambda: None,
         _heos_load_location=lambda: loaded.append(state.location.title),
         _heos_failure=lambda error: (_ for _ in ()).throw(error),
-        navigator=SimpleNamespace(sessions={SessionId.HEOS: session}),
+        navigator=SimpleNamespace(sessions={SessionId.HEOS: session}, session=session),
         runner=Runner(),
     )
     frame._heos_open_named_source = lambda kind: LiteFrame._heos_open_named_source(frame, kind)

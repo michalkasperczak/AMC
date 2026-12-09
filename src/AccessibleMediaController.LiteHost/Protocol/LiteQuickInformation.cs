@@ -54,6 +54,7 @@ public sealed class LiteQuickInfoProbe
 
     public int? BitrateKbps { get; init; }
     public int? SampleRateHz { get; init; }
+    public bool IsBitrateEstimated { get; init; }
     public string? Codec { get; init; }
 
     /// <summary>
@@ -97,6 +98,9 @@ public static class LiteQuickInformation
             var text = Build(request with { Fields = [field] }, probe, culture);
             if (!string.IsNullOrWhiteSpace(text))
                 parts.Add((field, text));
+            else if (field == "bitrate" && request.Session == "podcasts"
+                && request.Kind is "episode" or "podcastEpisode")
+                parts.Add((field, "Bitrate niedostępny dla tego odcinka"));
         }
         return parts;
     }
@@ -177,7 +181,8 @@ public static class LiteQuickInformation
                     : TimeSpan.Zero,
             BitrateKbps = request.BitrateKbps ?? probe.BitrateKbps,
             SampleRateHz = request.SampleRateHz ?? probe.SampleRateHz,
-            IsBitrateEstimated = request.BitrateKbps.HasValue && request.IsBitrateEstimated,
+            IsBitrateEstimated = request.BitrateKbps.HasValue
+                ? request.IsBitrateEstimated : probe.IsBitrateEstimated,
             Codec = string.IsNullOrWhiteSpace(request.Codec) ? probe.Codec : request.Codec,
             Artist = request.Artist ?? string.Empty,
             Country = request.Country,
@@ -217,10 +222,12 @@ public static class LiteQuickInformation
             // cs:5468-5471 -- odcinek podcastu podaje rozmiar z kanalu.
             sizeBytes = request.PodcastMediaLength;
             item.Codec ??= FormatPodcastCodec(request.PodcastMediaType);
-            item.BitrateKbps ??= EstimatePodcastBitrateKbps(
-                request.PodcastMediaLength.Value,
-                item.Duration);
-            item.IsBitrateEstimated = item.BitrateKbps.HasValue && probe.BitrateKbps is null;
+            if (item.BitrateKbps is null)
+            {
+                item.BitrateKbps = EstimatePodcastBitrateKbps(
+                    request.PodcastMediaLength.Value, item.Duration);
+                item.IsBitrateEstimated = item.BitrateKbps.HasValue;
+            }
         }
 
         return QuickMediaInformationFormatter.FormatSelected(

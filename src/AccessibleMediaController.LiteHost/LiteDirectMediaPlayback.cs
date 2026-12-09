@@ -74,9 +74,13 @@ internal sealed class LiteDirectMediaPlayback : IDisposable
         };
         _output.DurationAvailable += (_, e) =>
         {
+            bool readRemoteBitrate;
             lock (_gate)
             {
                 if (!ReferenceEquals(_item, e.Item)) return;
+                readRemoteBitrate = _duration <= TimeSpan.Zero
+                    && e.Duration > TimeSpan.Zero && e.Item.BitrateKbps is null
+                    && !LiteQuickInformation.IsLocalSource(e.Item.Source);
                 _duration = e.Duration;
                 if (e.SampleRateHz > 0) e.Item.SampleRateHz = e.SampleRateHz;
                 if (e.Duration > TimeSpan.Zero && File.Exists(e.Item.Source))
@@ -91,6 +95,7 @@ internal sealed class LiteDirectMediaPlayback : IDisposable
                     catch (UnauthorizedAccessException) { }
                 }
             }
+            if (readRemoteBitrate) _ = ReadRemoteBitrateAsync(e.Item, e.Duration);
             Publish("playback.duration", new { engine = "files", sessionId = _sessionId,
                 id = e.Item.Id, seconds = e.Duration.TotalSeconds,
                 sampleRateHz = e.SampleRateHz });
@@ -196,6 +201,13 @@ internal sealed class LiteDirectMediaPlayback : IDisposable
         _output.ConfigureAudioProcessing(audio);
         _output.SetPlaybackRate(rate);
         lock (_gate) _rate = rate;
+    }
+
+    private async Task ReadRemoteBitrateAsync(MediaItem item, TimeSpan duration)
+    {
+        var bitrate = await LiteRemoteMediaBitrate.TryReadAsync(
+            item.Source, duration, TimeSpan.FromSeconds(6)).ConfigureAwait(false);
+        if (bitrate is > 0) ApplyBitrate(item, bitrate.Value);
     }
 
     internal bool ApplyBitrate(MediaItem item, int bitrate)
@@ -311,7 +323,7 @@ internal sealed class LiteDirectMediaPlayback : IDisposable
             muted = _muted; playing = _playing; paused = _paused;
         }
         var text = item is null ? "Nic nie jest odtwarzane" :
-            LitePlaybackStatusText.Format(item.Title, AudioParametersFormatter.FormatCompact(item));
+            LitePlaybackStatusText.FormatAudio(item);
         return new
         {
             engine = "files", sessionId = _sessionId, playing, paused,
@@ -322,7 +334,8 @@ internal sealed class LiteDirectMediaPlayback : IDisposable
             volume, rate, bufferedSeconds = 0d, behindLiveSeconds = 0d,
             loadedId = item is null ? null : _output.LoadedItemId,
             currentBroadcastText = (string?)null, currentPlaybackText = text,
-            bitrateKbps = (int?)null, streamTitle = (string?)null
+            bitrateKbps = item?.BitrateKbps, sampleRateHz = item?.SampleRateHz,
+            streamTitle = (string?)null
         };
     }
 

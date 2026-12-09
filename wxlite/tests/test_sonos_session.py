@@ -1145,6 +1145,7 @@ def test_sonos_play_restarts_last_amc_material_after_stop() -> None:
     )
     frame = SimpleNamespace(
         client=object(),
+        _youtube_playback_active=lambda: False,
         navigator=SimpleNamespace(active=SessionId.SONOS),
         announcer=SimpleNamespace(say=lambda _text: None),
         _sonos_snapshot={"playbackState": "idle"},
@@ -1165,6 +1166,7 @@ def test_sonos_play_asks_device_to_resume_unknown_stopped_material() -> None:
     transported: list[str] = []
     frame = SimpleNamespace(
         client=object(),
+        _youtube_playback_active=lambda: False,
         navigator=SimpleNamespace(active=SessionId.SONOS),
         announcer=SimpleNamespace(say=lambda _text: None),
         _sonos_snapshot={"playbackState": "idle"},

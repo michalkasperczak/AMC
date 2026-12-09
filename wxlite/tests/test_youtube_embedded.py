@@ -102,6 +102,7 @@ class YouTubeEmbeddedContracts(unittest.TestCase):
         frame = SimpleNamespace(
             _youtube_playback_active=lambda: True,
             announcer=SimpleNamespace(say=spoken.append),
+            navigator=SimpleNamespace(active=SessionId.PODCASTS),
         )
         for action in (
             Action.ADD_BOOKMARK, Action.NEXT_BOOKMARK,
@@ -115,6 +116,36 @@ class YouTubeEmbeddedContracts(unittest.TestCase):
                 LiteFrame._dispatch(frame, action)
         self.assertEqual(len(spoken), 6)
         self.assertTrue(all("YouTube online" in message for message in spoken))
+
+
+    def test_youtube_quick_information_and_status_explain_missing_audio_bitrate(self):
+        from amc_wx_lite.list_model import Row
+        from amc_wx_lite.navigation import View
+        from amc_wx_lite.state_store import Options
+
+        navigator = Navigator()
+        navigator.active = SessionId.PODCASTS
+        row = Row(
+            "episode", "Film testowy", "episode", url="https://youtu.be/dQw4w9WgXcQ",
+            duration_ticks=600_000_000, artist_name="Autor",
+        )
+        navigator.session.model.replace([row])
+        spoken, published = [], []
+        frame = SimpleNamespace(
+            navigator=navigator, options=Options(), state=SimpleNamespace(),
+            announcer=SimpleNamespace(say=spoken.append),
+            _youtube_playback_active=lambda: True, _youtube_status={"state": 1},
+            _youtube_active_item_id=row.item_id, _youtube_active_title=row.title,
+            _playing_sessions=set(), _transport_status_by_session={},
+            _update_native_playback_status=published.append, _update_window_title=lambda: None,
+        )
+        LiteFrame._announce_quick_information(frame)
+        self.assertIn("Bitrate niedostępny w YouTube online", spoken[0])
+        self.assertIn("1:00", spoken[0])
+        self.assertEqual(navigator.view, View.LIST)
+        LiteFrame._youtube_video_status(frame, {"state": 1})
+        self.assertEqual(published[0]["currentPlaybackText"],
+                         "Bitrate niedostępny w YouTube online, Film testowy")
 
 
 if __name__ == "__main__":

@@ -32,7 +32,24 @@ internal static class QuickInformationTests
         UnknownPodcastMimeGivesNoCodec();
         EmptyProbeGivesHonestShortMessage();
         CloudPlaceholderIsAnnouncedNotDownloaded();
+        ReportsKnownAndMissingBitrateSeparatelyFromSampleRate();
         Console.WriteLine("QuickInformationTests: OK");
+    }
+
+    private static void ReportsKnownAndMissingBitrateSeparatelyFromSampleRate()
+    {
+        var request = new LiteQuickInfoRequest(
+            "podcasts", "ep", "Odcinek", "episode", "https://example.test/episode.mp3",
+            TimeSpan.FromMinutes(10).Ticks, null, null) { Fields = ["bitrate", "sampleRate"] };
+        var probe = new LiteQuickInfoProbe { SampleRateHz = 44100 };
+        var missing = LiteQuickInformation.BuildFieldParts(request, probe, Polish);
+        Assert.True(missing.Any(part => part.Field == "bitrate"
+            && part.Text == "Bitrate niedostępny dla tego odcinka"), "missing bitrate is explicit");
+        var known = LiteQuickInformation.BuildFieldParts(request,
+            new LiteQuickInfoProbe { BitrateKbps = 128, IsBitrateEstimated = true, SampleRateHz = 44100 },
+            Polish);
+        Assert.True(known.Any(part => part.Field == "bitrate" && part.Text.Contains("128 kb/s")),
+            "estimated podcast bitrate survives alongside its sample rate");
     }
 
     private static readonly CultureInfo Polish = CultureInfo.GetCultureInfo("pl-PL");
