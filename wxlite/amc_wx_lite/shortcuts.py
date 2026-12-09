@@ -354,8 +354,7 @@ class Action(Enum):
     RECORDING_OUTPUT_INFORMATION = "radio.recording.outputInformation"
     RENAME_ACTIVE_RECORDING = "radio.recording.renameActive"
     VIEW_RECORDED_RADIO_FILES = "radio.recording.completedView"
-    PREVIOUS_RECORDING_WITH_SAME_FIRST_WORD = "radio.recording.previousSameFirstWord"
-    NEXT_RECORDING_WITH_SAME_FIRST_WORD = "radio.recording.nextSameFirstWord"
+
     VIEW_DOWNLOADED_FILES = "downloads.history"
     ADD_RADIO_SCHEDULE = "radio.recording.schedule.add"
     MANAGE_RADIO_SCHEDULES = "radio.recording.schedules"
@@ -683,20 +682,6 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
         "Ctrl+I",
         "&Nowe odcinki i materiały",
     ),
-    Action.PREVIOUS_RECORDING_WITH_SAME_FIRST_WORD: CommandPresentation(
-        Action.PREVIOUS_RECORDING_WITH_SAME_FIRST_WORD,
-        "Poprzednie nagranie o tym samym pierwszym słowie",
-        "Przejdź do poprzedniego widocznego nagrania z tym samym pierwszym słowem w nazwie pliku",
-        "Ctrl+Up",
-        "Poprzednie nagranie o tym samym pierwszym słowie",
-    ),
-    Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD: CommandPresentation(
-        Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD,
-        "Następne nagranie o tym samym pierwszym słowie",
-        "Przejdź do następnego widocznego nagrania z tym samym pierwszym słowem w nazwie pliku",
-        "Ctrl+Down",
-        "Następne nagranie o tym samym pierwszym słowie",
-    ),
     Action.REPORT_PROBLEM: CommandPresentation(
         Action.REPORT_PROBLEM,
         "Zgłoś błąd lub sugestię…",
@@ -711,16 +696,6 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
         "F11",
         "Sprawdź &aktualizację AMC…",
     ),
-}
-
-
-RECORDING_HISTORY_SHORTCUTS = {
-    presentation.shortcut: action
-    for action, presentation in _STATIC_COMMAND_PRESENTATIONS.items()
-    if action in (
-        Action.PREVIOUS_RECORDING_WITH_SAME_FIRST_WORD,
-        Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD,
-    )
 }
 
 
@@ -1820,6 +1795,10 @@ LIST_VIEW: dict[str, Action] = {
 PRESET_ACTIONS: dict[int, Action] = {
     slot: Action[f"PRESET_{slot}"] for slot in range(1, 13)
 }
+ASSIGN_PRESET_SESSIONS = (
+    SessionId.FILES, SessionId.RADIO, SessionId.PODCASTS, SessionId.TIDAL,
+    SessionId.SPOTIFY, SessionId.SONOS, SessionId.RADIOARCHIWISTA,
+)
 ASSIGN_PRESET_ACTIONS: dict[int, Action] = {
     slot: Action[f"ASSIGN_PRESET_{slot}"] for slot in range(1, 11)
 }
@@ -2868,7 +2847,6 @@ def resolve(
     player_view: bool,
     radio_session: bool,
     shortcut_overrides: Mapping[Action, str] | None = None,
-    recording_history: bool = False,
     **context: bool,
 ) -> Action | None:
     """Rozstrzygnij skrót, nakładając zapis użytkownika na wspólny model.
@@ -2877,10 +2855,6 @@ def resolve(
     zachowuje dostępność polecenia: działa tylko w kontekście, w którym co
     najmniej jeden skrót domyślny prowadziłby do tej samej akcji.
     """
-    if recording_history and context.get("files_session") and not player_view:
-        history_action = RECORDING_HISTORY_SHORTCUTS.get(chord.canonical)
-        if history_action is not None:
-            return history_action
     effective = normalize_shortcut_overrides(shortcut_overrides)
     arguments = {
         "player_view": player_view,
@@ -3319,7 +3293,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.IMPORT_BACKUP: "Importuj dane AMC",
     }
     labels.update({
-        action: f"Przypisz zaznaczony element do presetu {slot % 10}"
+        action: f"Przypisz zaznaczony element do presetu {slot}"
         for slot, action in ASSIGN_PRESET_ACTIONS.items()
     })
     labels.update({
@@ -3339,7 +3313,6 @@ def _help_entries() -> list[tuple[str, str, Action]]:
     seen: set[Action] = set()
     out: list[tuple[str, str, Action]] = []
     for table in (
-        RECORDING_HISTORY_SHORTCUTS,
         MUSIC_CATEGORY_SHORTCUTS,
         FILES_SESSION_VIEW,
         PODCAST_LIBRARY_LIST_VIEW,
@@ -3382,9 +3355,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
             # pomocy wygladalyby jak sprzecznosc i ``dict(describe())``
             # zgubilby pierwszy. Dopowiadamy sesje tylko przy imporcie Radia;
             # zwykle Ctrl+O nadal brzmi po prostu jak wybor pliku.
-            if action in RECORDING_HISTORY_SHORTCUTS.values():
-                label = readable_shortcut(chord)
-            elif action is Action.STATION_IMPORT:
+            if action is Action.STATION_IMPORT:
                 label = f"{label} (Radio)"
             elif action is Action.RADIO_JUMP_LIVE:
                 label = f"{label} (Radio)"
@@ -3490,7 +3461,6 @@ def describe(
     *,
     downloaded_files: bool = False,
     player_view: bool = False,
-    recording_history: bool = False,
 ) -> list[tuple[str, str]]:
     """Tekst spisu F1 bez technicznych identyfikatorów poleceń.
 
@@ -3524,8 +3494,6 @@ def describe(
         for chord, _label, action in _help_entries()
         if (available_actions is None or action in available_actions)
         and (action is not Action.OPEN_POLSKIE_RADIO or catalog_available)
-        and (action not in RECORDING_HISTORY_SHORTCUTS.values()
-             or (recording_history and not player_view))
         and (
             action not in {
                 Action.OPEN_RECORDING_MONITOR,
@@ -3740,9 +3708,7 @@ def keyboard_help_announcement(
     downloaded_files: bool = False,
 ) -> str:
     """Zwięzły opis Ctrl+F1: skrót, polecenie i kontekst sesji."""
-    shortcut = (readable_shortcut(chord.canonical)
-                if action in RECORDING_HISTORY_SHORTCUTS.values()
-                else readable_chord(chord))
+    shortcut = readable_chord(chord)
     if action is None:
         return i18n.tr(
             "keyboardHelp.noCommand",

@@ -819,33 +819,6 @@ def recent_recording_history(
     return tuple(merged)
 
 
-def recording_history_first_word(row: Row | None) -> str:
-    if row is None or not row.path:
-        return ""
-    words = _file_name(row.path).split(maxsplit=1)
-    return words[0].casefold() if words else ""
-
-
-def matching_recording_history_id(
-    rows: Sequence[Row], selected: Row, direction: int
-) -> str | None:
-    word = recording_history_first_word(selected)
-    if not word:
-        return None
-    current = next(
-        (index for index, row in enumerate(rows) if row.item_id == selected.item_id),
-        None,
-    )
-    if current is None:
-        return None
-    end = len(rows) if direction > 0 else -1
-    return next(
-        (rows[index].item_id for index in range(current + direction, end, direction)
-         if recording_history_first_word(rows[index]) == word),
-        None,
-    )
-
-
 def recording_history_rows(
     entries: tuple[RadioRecordingHistoryEntry, ...] | list[RadioRecordingHistoryEntry],
     *,
@@ -934,5 +907,6 @@ def recording_history_rows(
             detail="",
             show_kind=False,
             activation_message=activation_message,
+            prefix_title=file_name or station_name,
         ))
     return rows

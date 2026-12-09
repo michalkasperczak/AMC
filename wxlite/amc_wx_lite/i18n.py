@@ -873,7 +873,7 @@ _ACTION_NAME_OVERRIDES: dict[str, str] = {
     "library.folderSources.refresh": "Refresh all Library folders",
     "presets.view": "Show presets",
     "presets.assign": "Create or assign a preset",
-    **{f"presets.assign.{slot}": f"Assign selected item to preset {slot % 10}"
+    **{f"presets.assign.{slot}": f"Assign selected item to preset {slot}"
        for slot in range(1, 11)},
     "library.itemBookmarks": "Item bookmarks",
     "library.allBookmarks": "All bookmarks",

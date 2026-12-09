@@ -39,13 +39,15 @@ from .release_profile import (
 )
 from .shortcuts import (
     Action,
+    ASSIGN_PRESET_ACTIONS,
+    ASSIGN_PRESET_SESSIONS,
+    ASSIGN_PRESET_SHORTCUTS,
     polskie_radio_catalog_available,
     APPLE_MUSIC_SUPPORTED_ACTIONS,
     FRONTIER_SMART_SUPPORTED_ACTIONS,
     HEOS_SUPPORTED_ACTIONS,
     RADIOARCHIWISTA_SUPPORTED_ACTIONS,
     RECOGNITION_HISTORY_SESSIONS,
-    RECORDING_HISTORY_SHORTCUTS,
     SONOS_SUPPORTED_ACTIONS,
     SPOTIFY_SUPPORTED_ACTIONS,
     TIDAL_SUPPORTED_ACTIONS,
@@ -332,7 +334,6 @@ def menus_for_session(
     youtube_broadcast_available: bool | None = None,
     shortcut_overrides: Mapping[Action, str] | None = None,
     player_view: bool = False,
-    recording_history: bool = False,
 ) -> tuple[Menu, ...]:
     """Menu bez polecen nalezacych do innej sesji.
 
@@ -364,10 +365,6 @@ def menus_for_session(
         items: list[MenuItem] = []
         for entry in described.items:
             if entry.visible_sessions and session_id not in entry.visible_sessions:
-                continue
-            if entry.action in RECORDING_HISTORY_SHORTCUTS.values() and (
-                not recording_history or player_view
-            ):
                 continue
             if entry.action is Action.REFRESH_RADIO_STREAM and player_view:
                 continue
@@ -555,18 +552,6 @@ def build_menus(
     """Pelny opis paska menu. Kolejnosc jak w pelnym AMC: Pliki, Radio, Widok."""
     if youtube_broadcast_available is None:
         youtube_broadcast_available = youtube_account_available
-    recording_history_items = tuple(
-        MenuItem(
-            presentation.menu_label or presentation.name,
-            presentation.action,
-            shortcut=shortcut,
-            accelerator=False,
-            needs_selection=True,
-            visible_sessions=FILES_ONLY,
-        )
-        for shortcut, action in RECORDING_HISTORY_SHORTCUTS.items()
-        if (presentation := command_presentation(action)) is not None
-    )
     podcast_inbox = command_presentation(Action.VIEW_PODCAST_INBOX)
     if podcast_inbox is None or podcast_inbox.menu_label is None:
         raise RuntimeError("Brak prezentacji polecenia nowych odcinków")
@@ -1296,7 +1281,6 @@ def build_menus(
             MenuItem("Przenieś do Kosza, operac&ja plikowa", Action.RECYCLE_SELECTED,
                      shortcut="Shift+Delete", accelerator=False, needs_selection=True,
                      visible_sessions=FILES_ONLY),
-            *recording_history_items,
             MenuItem(
                 "Zmień nazwę lub adres strumienia WiiM (&X)…",
                 Action.EDIT_WIIM_NETWORK_STREAM,
@@ -2383,7 +2367,7 @@ def build_menus(
     def preset_assignment_label(slot: int) -> str:
         # Każda pozycja ma własny klawisz dostępu bez dodatkowej litery
         # w nazwie wypowiadanej przez czytnik.
-        label = f"Przypisz do presetu {slot % 10}"
+        label = f"Przypisz do presetu {slot}"
         letter = "przysdoetu"[slot - 1]
         index = label.casefold().index(letter)
         return label[:index] + "&" + label[index:]
@@ -2413,16 +2397,12 @@ def build_menus(
         ) + (SEPARATOR,) + tuple(
             MenuItem(
                 preset_assignment_label(slot),
-                Action[f"ASSIGN_PRESET_{slot}"],
-                shortcut=f"Ctrl+Alt+Shift+{slot % 10}",
-                visible_sessions=(
-                    SessionId.FILES, SessionId.RADIO, SessionId.PODCASTS,
-                    SessionId.TIDAL, SessionId.SPOTIFY, SessionId.SONOS,
-                    SessionId.RADIOARCHIWISTA,
-                ),
+                ASSIGN_PRESET_ACTIONS[slot],
+                shortcut=shortcut,
+                visible_sessions=ASSIGN_PRESET_SESSIONS,
                 needs_preset_target=True,
             )
-            for slot in range(1, 11)
+            for shortcut, slot in ASSIGN_PRESET_SHORTCUTS.items()
         ),
     )
     return (files, library, preset_assignments, search, radio, playback, view, audio, settings, help_menu)

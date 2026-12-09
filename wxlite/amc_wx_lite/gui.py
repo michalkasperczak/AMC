@@ -272,7 +272,6 @@ from .navigation import (
     view_context,
 )
 from .shortcuts import (
-    RECORDING_HISTORY_SHORTCUTS,
     Action,
     command_presentation,
     describe_action,
@@ -285,6 +284,7 @@ from .shortcuts import (
     GLOBAL_VIEW_SHORTCUTS,
     MUSIC_CATEGORY_SHORTCUTS,
     PRESET_SHORTCUTS,
+    ASSIGN_PRESET_SESSIONS,
     ASSIGN_PRESET_SHORTCUTS,
     assign_preset_slot,
     RECOGNITION_HISTORY_SESSIONS,
@@ -553,8 +553,6 @@ from .radio_recording import (
     current_station_recording_label,
     format_duration,
     preferences_with_overrides,
-    matching_recording_history_id,
-    recording_history_first_word,
     recording_history_from_amc_state,
     recording_history_payload_from_event,
     recording_history_rows,
@@ -777,7 +775,6 @@ _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
         Action.REMOVE_WIIM_NETWORK_STREAMS,
         Action.REMOVE_SONOS_OWN_STREAMS,
         Action.RECYCLE_SELECTED,
-        *RECORDING_HISTORY_SHORTCUTS.values(),
     ),
     (
         Action.PARENT_FOLDER,
@@ -1363,30 +1360,22 @@ def chord_from_event(event: wx.KeyEvent) -> Chord:
     ctrl = bool(event.ControlDown())
     shift = bool(event.ShiftDown())
     alt = bool(event.AltDown())
-    # ``EVT_CHAR_HOOK`` bywa na MSW tłumaczony jak zdarzenie znakowe:
-    # Shift+0 dociera wtedy jako ``)`` (albo WXK_NONE), chociaż użytkownik
-    # nacisnął fizyczny klawisz 0. To rozbija wyłącznie preset 10, bo jego
-    # skrót wymaga dokładnie Ctrl+Shift+0. Surowy kod MSW jest wParam
-    # komunikatu klawiatury, więc VK_0 (0x30) pozostaje zerem niezależnie od
-    # układu i stanu Shift. Bramka jest celowo wąska: nie zmieniamy zwykłego
-    # wpisywania znaków ani innych kombinacji klawiatury.
     if os.name == "nt":
         raw_key_code = getattr(event, "GetRawKeyCode", None)
         try:
             raw_code = int(raw_key_code()) if callable(raw_key_code) else -1
         except (TypeError, ValueError, OverflowError):
             raw_code = -1
-        if raw_code == 0x30:
-            # To ten sam bezpiecznik co ReadEffectiveModifierKeys w starym
-            # AMC. Dla tej kombinacji Windows/wx potrafi zgubić Shift w
-            # obiekcie zdarzenia, mimo że klawisz nadal jest fizycznie
-            # wciśnięty. Nie rozszerzamy odczytu fizycznego stanu na litery,
-            # więc AltGr i pisanie polskich znaków pozostają nietknięte.
-            ctrl = ctrl or _windows_virtual_key_down(0x11)  # VK_CONTROL
-            shift = shift or _windows_virtual_key_down(0x10)  # VK_SHIFT
-            alt = alt or _windows_virtual_key_down(0x12)  # VK_MENU
-            if ctrl and shift and not alt:
-                name = "0"
+        if 0x30 <= raw_code <= 0x39:
+            # wx/MSW może zgłosić symbol po Shift i zgubić modyfikator.
+            # Odtwarzamy fizyczny skrót tylko dla przypisania presetu oraz
+            # dla wyjątkowego Ctrl+Shift+0, który otwiera miejsce dziesiąte.
+            physical_ctrl = ctrl or _windows_virtual_key_down(0x11)
+            physical_shift = shift or _windows_virtual_key_down(0x10)
+            physical_alt = alt or _windows_virtual_key_down(0x12)
+            if physical_ctrl and physical_shift and (physical_alt or raw_code == 0x30):
+                ctrl, shift, alt = physical_ctrl, physical_shift, physical_alt
+                name = chr(raw_code)
         elif raw_code in (0xBD, 0xBB) and ctrl and not alt and not shift:
             # Ctrl potrafi zamienić kod znakowy OEM na znak sterujący;
             # fizyczne klawisze minus i równość pozostają jednoznaczne.
@@ -1932,6 +1921,57 @@ class MediaListCtrl(wx.ListCtrl):
         self._base_accessible_label = label
         self._accessible_label_source = label
         self._accessible_label = localized_label
+        self._typed_prefix = ""
+        self._prefix_typed_at = 0.0
+        self._prefix_focus = -1
+        self._prefix_view = None
+        self.Bind(wx.EVT_CHAR, self._on_prefix_char)
+        self.Bind(wx.EVT_KILL_FOCUS, self._on_prefix_focus_lost)
+
+    def _on_prefix_focus_lost(self, event: wx.FocusEvent) -> None:
+        self._typed_prefix = ""
+        event.Skip()
+
+    def _on_prefix_char(self, event: wx.KeyEvent) -> None:
+        """Wpisywanie na liście szuka tytułu, również przy znaczniku stanu."""
+        code = event.GetUnicodeKey()
+        character = chr(code) if 0 < code <= 0x10FFFF else ""
+        altgr = code > 127 and event.ControlDown() and event.AltDown()
+        if not character.isalnum() or ((event.ControlDown() or event.AltDown()) and not altgr):
+            self._typed_prefix = ""
+            event.Skip()
+            return
+
+        now = time.monotonic()
+        focus = self.GetFocusedItem()
+        view = (self._shown_context, self.filter_query)
+        continued = (
+            now - self._prefix_typed_at <= 1.2
+            and focus == self._prefix_focus
+            and view == self._prefix_view
+            and bool(self._typed_prefix)
+        )
+        prefix = self._typed_prefix + character if continued else character
+        start = focus - 1 if continued else focus
+        index = self.model.find_prefix(prefix, start, visible=self._shown)
+        if index < 0 and continued and prefix.casefold() == character.casefold() * len(prefix):
+            # Powtarzana litera pozwala przechodzić do kolejnych pozycji.
+            prefix = character
+            index = self.model.find_prefix(prefix, focus, visible=self._shown)
+
+        self._typed_prefix = prefix
+        self._prefix_typed_at = now
+        self._prefix_view = view
+        if index >= 0:
+            previous = self.GetFirstSelected()
+            while previous >= 0:
+                following = self.GetNextSelected(previous)
+                if previous != index:
+                    self.Select(previous, False)
+                previous = following
+            self.model.select_id(self._shown[index].item_id)
+            self._move_cursor(index)
+        self._prefix_focus = self.GetFocusedItem()
 
     def set_accessible_label(self, label: str) -> None:
         """Ustaw nazwę bieżącego widoku bez wymiany natywnej listy.
@@ -12588,7 +12628,6 @@ class LiteFrame(wx.Frame):
         self._menu_items: list[tuple[wx.MenuItem, menu_model.MenuItem]] = []
         self._menu_handler_ids: list[int] = []
 
-        recording_history = LiteFrame._in_recording_history(self)
         for described in menu_model.menus_for_session(
             self.navigator.active,
             self.options.session_order,
@@ -12600,7 +12639,6 @@ class LiteFrame(wx.Frame):
             ),
             shortcut_overrides=getattr(self, "shortcut_overrides", {}),
             player_view=self.navigator.view is View.PLAYER,
-            recording_history=recording_history,
         ):
             native = wx.Menu()
             for entry in described.items:
@@ -12642,7 +12680,6 @@ class LiteFrame(wx.Frame):
             wx.CallAfter(old_bar.Destroy)
         self._menu_session = self.navigator.active
         self._menu_view = self.navigator.view
-        self._menu_recording_history = recording_history
         self._refresh_menu_state()
 
     def _build_tempo_menu(self) -> wx.Menu:
@@ -13124,8 +13161,6 @@ class LiteFrame(wx.Frame):
                      or not os.path.isfile(selected_row.path))
             ):
                 enabled = False
-            if entry.action in RECORDING_HISTORY_SHORTCUTS.values():
-                enabled = enabled and self._action_available_in_active_session(entry.action)
             if entry.action is Action.COPY_DOWNLOAD_NAME and not self._in_download_history():
                 enabled = False
             if entry.action is Action.RELINK_DOWNLOAD and not (
@@ -13185,7 +13220,7 @@ class LiteFrame(wx.Frame):
                 self.navigator.active, set()
             ):
                 enabled = False
-            if entry.needs_preset_target and self._current_preset_target() is None:
+            if entry.needs_preset_target and not self._action_available_in_active_session(entry.action):
                 enabled = False
             if entry.needs_radioarchiwista_preset_folder and not (
                 self.navigator.active is SessionId.RADIOARCHIWISTA
@@ -13877,12 +13912,6 @@ class LiteFrame(wx.Frame):
         # Presety przechwytujemy jako caly kontrakt. Szczegolnie kombinacja
         # Ctrl+Shift+0 ginie w natywnej liscie Windows przed EVT_KEY_DOWN,
         # choc minus i znak rownosci przechodza ta sama droga poprawnie.
-        if (
-            canonical in RECORDING_HISTORY_SHORTCUTS
-            and LiteFrame._in_recording_history(self)
-        ):
-            self._on_key(event)
-            return
         if canonical in {
             "Space",
             "F2",
@@ -19343,10 +19372,7 @@ class LiteFrame(wx.Frame):
             # We wszystkich sesjach jest to polecenie transportu bieżącej
             # sesji, także przy przeglądaniu listy. Ctrl+Spacja pozostaje
             # natywnym wyborem wielu elementów.
-            if canonical == "Space" or (
-                canonical in RECORDING_HISTORY_SHORTCUTS
-                and LiteFrame._in_recording_history(self)
-            ):
+            if canonical == "Space":
                 self._on_key(event)
                 return
             if (
@@ -19609,7 +19635,6 @@ class LiteFrame(wx.Frame):
                 self.navigator.active is SessionId.PODCASTS
                 and is_supported_video_row(self.navigator.session.model.selected_row)
             ),
-            recording_history=LiteFrame._in_recording_history(self),
             files_session=self.navigator.active is SessionId.FILES,
             tidal_session=self.navigator.active is SessionId.TIDAL,
             tidal_collection=tidal_collection,
@@ -20261,10 +20286,6 @@ class LiteFrame(wx.Frame):
             self._remove_selected_items()
         elif action is Action.RECYCLE_SELECTED:
             self._recycle_selected_files()
-        elif action in RECORDING_HISTORY_SHORTCUTS.values():
-            self._jump_to_matching_recording(
-                1 if action is Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD else -1
-            )
         elif action in (Action.SEARCH_CURRENT, Action.SEARCH_ALL):
             self._show_search(all_services=action is Action.SEARCH_ALL)
         elif action is Action.FOCUS_FILTER:
@@ -21466,8 +21487,6 @@ class LiteFrame(wx.Frame):
                 getattr(self, "_menu_session", self.navigator.active) is not self.navigator.active
                 or self.navigator.active is SessionId.PODCASTS
                 and getattr(self, "_menu_view", None) is not session.view
-                or getattr(self, "_menu_recording_history", False)
-                != LiteFrame._in_recording_history(self)
             )
         ):
             self._build_menu()
@@ -26716,7 +26735,6 @@ class LiteFrame(wx.Frame):
             youtube_broadcast_available=getattr(self, "_youtube_broadcast_available", False),
             shortcut_overrides=getattr(self, "shortcut_overrides", {}),
             player_view=self.navigator.view is View.PLAYER,
-            recording_history=LiteFrame._in_recording_history(self),
         )
         entries = available_command_entries(entries, available_actions)
         if self.navigator.view is View.LIST:
@@ -32702,36 +32720,6 @@ class LiteFrame(wx.Frame):
             done,
             failed,
         )
-
-    def _in_recording_history(self) -> bool:
-        navigator = self.navigator
-        session = getattr(navigator, "session", None)
-        return (
-            navigator.active is SessionId.FILES
-            and getattr(session, "view", None) is View.LIST
-            and getattr(session, "library_view", None) is LibraryView.RECORDED_RADIO_FILES
-        )
-
-    def _jump_to_matching_recording(self, direction: int) -> None:
-        if not self._action_available_in_active_session(
-            Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD
-        ):
-            self.announcer.say("Wybierz plik w Historii nagrywania")
-            return
-        model = self.navigator.session.model
-        control = self._active_list()
-        target = matching_recording_history_id(
-            control.visible_rows(), model.selected_row, direction
-        )
-        if target is None:
-            self.announcer.say(
-                "Brak następnego nagrania o tym samym pierwszym słowie"
-                if direction > 0 else "Brak poprzedniego nagrania o tym samym pierwszym słowie"
-            )
-            return
-        model.select_id(target)
-        control.select_item_ids([])
-        control.sync_cursor()
 
     def _in_download_history(self) -> bool:
         """Czy bieżąca lista jest historią pobranych plików."""
@@ -44338,7 +44326,6 @@ class LiteFrame(wx.Frame):
                 self.navigator.active is SessionId.PODCASTS
                 and is_supported_video_row(selected_row)
             ),
-            recording_history=LiteFrame._in_recording_history(self),
             files_session=self.navigator.active is SessionId.FILES,
             tidal_session=self.navigator.active is SessionId.TIDAL,
             tidal_collection=(
@@ -44383,6 +44370,11 @@ class LiteFrame(wx.Frame):
         )
 
     def _action_available_in_active_session(self, action: Action) -> bool:
+        if assign_preset_slot(action) is not None:
+            return (
+                self.navigator.active in ASSIGN_PRESET_SESSIONS
+                and self._current_preset_target() is not None
+            )
         if action is Action.MANAGE_PLAYLIST_MEMBERSHIP and self.navigator.active is SessionId.APPLE_MUSIC:
             row = self.navigator.session.model.selected_row
             return bool(
@@ -44391,11 +44383,6 @@ class LiteFrame(wx.Frame):
             )
         if action is Action.REFRESH_RADIO_STREAM:
             return self._can_refresh_selected_radio_stream()
-        if action in RECORDING_HISTORY_SHORTCUTS.values():
-            return (
-                LiteFrame._in_recording_history(self)
-                and bool(recording_history_first_word(self.navigator.session.model.selected_row))
-            )
         if action is Action.OPEN_POLSKIE_RADIO:
             return polskie_radio_catalog_available(
                 podcast_session=self.navigator.active is SessionId.PODCASTS,
@@ -44695,8 +44682,7 @@ class LiteFrame(wx.Frame):
                 shortcut_overrides,
                 downloaded_files=self._in_download_history(),
                 player_view=self.navigator.view is View.PLAYER,
-                recording_history=LiteFrame._in_recording_history(self),
-            )
+                )
         ]
         if (self.navigator.active is SessionId.RADIO
                 and self.navigator.view is View.LIST

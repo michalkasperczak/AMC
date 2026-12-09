@@ -14,7 +14,10 @@ Kod celowo bez importu wx: dzieki temu da sie go przetestowac w WSL bez pulpitu.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable, Sequence
+from typing import TYPE_CHECKING, Iterable, Sequence
+
+if TYPE_CHECKING:
+    from .list_sync import RowText
 
 
 #: Slowa rodzaju przeniesione ZE ZRODEL pelnego AMC, nie wymyslone:
@@ -150,6 +153,8 @@ class Row:
     podcast_media_length: int | None = None
     podcast_media_type: str | None = None
     description: str = ""
+    # Nazwa używana przy wpisywaniu na liście, gdy wiersz ma stan w tytule.
+    prefix_title: str = ""
 
     @property
     def is_openable(self) -> bool:
@@ -306,16 +311,19 @@ class ListModel:
         if self.rows:
             self._selected_id = self.rows[0].item_id
 
-    def find_prefix(self, prefix: str, start_index: int = 0) -> int:
-        """Szukanie po pierwszej literze, zawijane. Natywny ListCtrl robi to sam
-        dla zwyklych list, ale w trybie wirtualnym musimy podac wynik sami."""
-        if not prefix or not self.rows:
+    def find_prefix(
+        self, prefix: str, start_index: int = 0, *,
+        visible: Sequence[RowText] | None = None,
+    ) -> int:
+        """Zwróć indeks pasującego tytułu, z zawinięciem na początek."""
+        rows = self.rows if visible is None else visible
+        if not prefix or not rows:
             return -1
         needle = prefix.casefold()
-        count = len(self.rows)
+        count = len(rows)
         for offset in range(1, count + 1):
             index = (start_index + offset) % count
-            if self.rows[index].title.casefold().startswith(needle):
+            if rows[index].title.casefold().startswith(needle):
                 return index
         return -1
 

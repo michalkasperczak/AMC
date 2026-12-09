@@ -342,6 +342,55 @@ def test_ctrl_shift_zero_uses_physical_windows_key_for_preset_10(monkeypatch) ->
     assert resolve(chord, player_view=False, radio_session=False) is Action.PRESET_10
 
 
+def test_ctrl_alt_shift_physical_digits_assign_presets_in_both_views(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "amc_wx_lite.gui._windows_virtual_key_down", lambda _key: False
+    )
+    shifted = ")!@#$%^&*("
+    for digit in range(10):
+        chord = chord_from_event(FakeKeyEvent(
+            ord(shifted[digit]), ctrl=True, alt=True, shift=True,
+            raw_code=0x30 + digit,
+        ))
+        slot = 10 if digit == 0 else digit
+        assert chord.canonical == f"Ctrl+Alt+Shift+{digit}"
+        for player in (False, True):
+            assert resolve(
+                chord, player_view=player, radio_session=False
+            ) is Action[f"ASSIGN_PRESET_{slot}"]
+
+
+def test_preset_digit_uses_physically_held_modifiers_missing_from_wx(monkeypatch) -> None:
+    monkeypatch.setattr("amc_wx_lite.gui.os.name", "nt")
+    for digit in range(10):
+        for ctrl, shift, alt in ((False, True, True), (True, False, True),
+                                 (True, True, False), (False, False, False)):
+            monkeypatch.setattr(
+                "amc_wx_lite.gui._windows_virtual_key_down",
+                lambda key: key in {0x10, 0x11, 0x12},
+            )
+            event = FakeKeyEvent(
+                ord(")!@#$%^&*("[digit]), ctrl=ctrl, shift=shift, alt=alt,
+                raw_code=ord(str(digit)),
+            )
+            assert chord_from_event(event).canonical == f"Ctrl+Alt+Shift+{digit}"
+
+
+def test_physical_digit_normalization_preserves_ordinary_keys(monkeypatch) -> None:
+    monkeypatch.setattr("amc_wx_lite.gui.os.name", "nt")
+    for keys, event, expected in (
+        ({0x10}, FakeKeyEvent(ord("!"), shift=True, raw_code=0x31), "Shift+!"),
+        ({0x11, 0x12}, FakeKeyEvent(ord("1"), ctrl=True, alt=True), "Ctrl+Alt+1"),
+        ({0x11}, FakeKeyEvent(ord("0"), ctrl=True), "Ctrl+0"),
+        ({0x10, 0x11}, FakeKeyEvent(ord(")"), ctrl=True, shift=True, raw_code=0x30),
+         "Ctrl+Shift+0"),
+    ):
+        monkeypatch.setattr(
+            "amc_wx_lite.gui._windows_virtual_key_down", lambda key: key in keys
+        )
+        assert chord_from_event(event).canonical == expected
+
+
 def test_ctrl_i_control_character_uses_physical_i_for_both_inbox_shortcuts() -> None:
     for shifted, expected in (
         (False, Action.VIEW_PODCAST_INBOX),

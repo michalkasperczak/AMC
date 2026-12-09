@@ -29,7 +29,7 @@ Modul jest czystym Pythonem (bez ``wx``), wiec jego kontrakt mierzymy w WSL.
 from __future__ import annotations
 
 import difflib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Sequence
 
 from .list_model import ListModel, Row
@@ -49,6 +49,7 @@ class RowText:
 
     item_id: str
     texts: tuple[str, ...]
+    title: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +136,7 @@ def model_row_texts(
             row_text = RowText(
                 item_id=row.item_id,
                 texts=texts,
+                title=row.prefix_title or row.title,
             )
         fresh[id(row)] = (row, row_text)
         result.append(row_text)

@@ -1018,6 +1018,7 @@ def test_missing_recording_is_visible_but_enter_refuses_honestly() -> None:
     })
     row = recording_history_rows(entries, path_probe=lambda path: "missing")[0]
     assert row.title == "Brak pliku nagrania, brak"
+    assert row.prefix_title == "brak"
     assert row.path is None
     nav = Navigator()
     nav.apply_library_view(LibraryView.RECORDED_RADIO_FILES, "Historia nagrywania", [row])

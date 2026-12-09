@@ -5,136 +5,105 @@ from types import SimpleNamespace
 
 import pytest
 
-from test_gui_logic import install_wx_stub
+from test_gui_logic import FakeKeyEvent, install_wx_stub
 
 install_wx_stub()
 
-from amc_wx_lite import command_palette, gui, menu_model
+from amc_wx_lite import command_palette, gui, list_sync, menu_model, radio_schedule_dialogs
 from amc_wx_lite.list_model import Row
-from amc_wx_lite.navigation import LibraryView, Navigator, SessionId, View
-from amc_wx_lite.shortcuts import (
-    Action, Chord, command_presentation, describe, keyboard_help_announcement,
-    readable_shortcut, resolve,
-)
+from amc_wx_lite.navigation import LibraryView, Navigator, SessionId
+from amc_wx_lite.shortcuts import Action, Chord, describe, resolve
 from amc_wx_lite.state_store import StateStore
 
 
-@pytest.mark.parametrize("profile", ["test", "public"])
-@pytest.mark.parametrize("key, action, direction", [
-    ("Up", Action.PREVIOUS_RECORDING_WITH_SAME_FIRST_WORD, -1),
-    ("Down", Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD, 1),
+@pytest.mark.parametrize("library_view", [
+    LibraryView.RECORDED_RADIO_FILES, LibraryView.DOWNLOADED_FILES, None,
 ])
-def test_recording_history_command_across_surfaces(monkeypatch, profile, key, action, direction):
-    monkeypatch.setenv("AMC_RELEASE_PROFILE", profile)
-    navigator = Navigator()
-    navigator.session.library_view = LibraryView.RECORDED_RADIO_FILES
-    navigator.session.model.replace([Row("1", "Wylęgała", "track", path="Wylęgała.mp3")])
-    invoked = []
-    frame = SimpleNamespace(
-        navigator=navigator,
-        _jump_to_matching_recording=invoked.append,
-        messages=SimpleNamespace(custom_seek_seconds=30),
-    )
-    chord = Chord(key, ctrl=True)
-    presentation = command_presentation(action)
-    assert presentation.shortcut == chord.canonical
-    menu = next(
-        item for branch in menu_model.menus_for_session(
-            SessionId.FILES, recording_history=True,
-        )
-        for item in branch.items if item.action is action
-    )
-    assert menu.label == presentation.name
-    assert menu.shortcut == presentation.shortcut
-    assert menu.needs_selection and not menu.accelerator
-    entry = next(
-        item for item in command_palette.entries_for_session(
-            SessionId.FILES, recording_history=True,
-        ) if item.action is action
-    )
-    assert entry.name == presentation.name
-    assert entry.shortcut == readable_shortcut(chord.canonical)
-    active = dict(
-        player_view=False, radio_session=False, files_session=True, recording_history=True
-    )
-    assert resolve(chord, **active) is action
-    assert gui.LiteFrame._shortcut_action_for_help(frame, chord) is action
-    assert gui.LiteFrame._action_available_in_active_session(frame, action)
-    assert presentation.description in keyboard_help_announcement(chord, action, "Pliki lokalne")
-    assert (entry.shortcut, presentation.description) in describe(
-        "Pliki lokalne", recording_history=True
-    )
-    gui.LiteFrame._dispatch(frame, action)
-    assert invoked == [direction]
+def test_file_lists_leave_selection_gestures_to_windows(library_view):
+    import wx
 
-    navigator.session.model.replace([Row("failed", "Nieudane", "track")])
-    assert not gui.LiteFrame._action_available_in_active_session(frame, action)
-    for session, player, history in (
-        (SessionId.FILES, False, False),
-        (SessionId.FILES, True, True),
-        (SessionId.RADIO, False, True),
+    navigator = Navigator()
+    navigator.session.library_view = library_view
+    calls = []
+    frame = SimpleNamespace(navigator=navigator, _on_key=lambda event: calls.append("AMC"))
+    for key, shift in (
+        (wx.WXK_UP, False), (wx.WXK_DOWN, False), (wx.WXK_SPACE, False),
+        (wx.WXK_UP, True), (wx.WXK_DOWN, True),
     ):
-        assert action not in {
-            entry.action for entry in command_palette.entries_for_session(
-                session, player_view=player, recording_history=history,
-            )
-        }
+        event = FakeKeyEvent(key, ctrl=True, shift=shift)
+        event.Skip = lambda: calls.append("Windows")
+        gui.LiteFrame._on_list_shortcut_hook(frame, event)
+        chord = gui.chord_from_event(event)
         assert resolve(
-            chord, player_view=player, radio_session=session is SessionId.RADIO,
-            files_session=session is SessionId.FILES, recording_history=history,
+            chord, player_view=False, radio_session=False, files_session=True,
         ) is None
+    assert calls == ["Windows"] * 5
 
 
-def test_existing_custom_key_survives_outside_recording_history():
-    chord = Chord("Up", ctrl=True)
-    options = dict(
-        player_view=False, radio_session=False, files_session=True,
-        shortcut_overrides={Action.REPORT_PROBLEM: chord.canonical},
+@pytest.mark.parametrize("profile", ["test", "public"])
+def test_removed_recording_jumps_are_absent_from_command_surfaces(monkeypatch, profile):
+    monkeypatch.setenv("AMC_RELEASE_PROFILE", profile)
+    for arrow in ("Up", "Down"):
+        chord = Chord(arrow, alt=True, shift=True)
+        assert resolve(
+            chord, player_view=False, radio_session=False, files_session=True,
+        ) is None
+    assert all(
+        "SameFirstWord" not in item.action.value
+        for branch in menu_model.menus_for_session(SessionId.FILES)
+        for item in branch.items if item.action is not None
     )
-    assert resolve(chord, **options) is Action.REPORT_PROBLEM
-    assert resolve(chord, recording_history=True, **options) is Action.PREVIOUS_RECORDING_WITH_SAME_FIRST_WORD
+    assert all(
+        "SameFirstWord" not in entry.action.value
+        for entry in command_palette.entries_for_session(SessionId.FILES)
+    )
+    assert all("pierwszym słowem" not in label for _, label in describe("Pliki lokalne"))
 
 
-def test_history_jump_respects_visible_order_and_first_word_in_the_real_filename():
+def test_incremental_search_uses_visible_titles_and_preserves_spoken_status(monkeypatch):
     navigator = Navigator()
-    navigator.session.library_view = LibraryView.RECORDED_RADIO_FILES
-    rows = [
-        Row("1", "Zatrzymane, Wylęgała poranek", "track", path=r"D:\a\Wylęgała poranek.mp3"),
-        Row("2", "Nieudane, Wylęgała", "track"),
-        Row("3", "Wylęgała", "track", path=r"D:\b\Wylęgałami noc.mp3"),
-        Row("4", "Ukryty przez filtr", "track", path=r"D:\c\Wylęgała ukryta.mp3"),
-        Row("5", "Inna etykieta", "track", path=r"D:\c\WYLĘGAŁA wieczór.mp3"),
-        Row("6", "Nagranie bez drugiego słowa", "track", path=r"D:\c\Wylęgała.flac"),
-    ]
     model = navigator.session.model
-    model.replace(rows)
-    actions = []
-    spoken = []
-    visible = SimpleNamespace(
-        visible_rows=lambda: [row for row in rows if row.item_id != "4"],
-        select_item_ids=lambda ids: actions.append(ids),
-        sync_cursor=lambda: actions.append(model.selected_id),
+    model.replace([
+        Row("a", "Adagio, koncert", "track"),
+        Row("p", "Piosenka, koncert", "track"),
+        Row("hidden", "Presto", "track"),
+        Row("pr", "Preludium, koncert", "track", playback_state="Odtwarzanie"),
+        Row("pro", "Zatrzymane, Program, koncert", "track", prefix_title="Program, koncert"),
+        Row("r", "Rondo, koncert", "track"),
+    ])
+    shown = list_sync.model_row_texts(model, "koncert")
+    assert shown[2].texts[0] == "Odtwarzanie, Preludium, koncert"
+    cursor = [0]
+    selected = {0, 3}
+    timestamp = [10.0]
+    monkeypatch.setattr(gui.time, "monotonic", lambda: timestamp[0])
+
+    def move(index):
+        cursor[0] = index
+        selected.add(index)
+
+    control = SimpleNamespace(
+        model=model, _shown=shown, _shown_context=None, filter_query="koncert",
+        _typed_prefix="", _prefix_typed_at=0.0, _prefix_view=None, _prefix_focus=-1,
+        GetFocusedItem=lambda: cursor[0],
+        GetFirstSelected=lambda: min(selected, default=-1),
+        GetNextSelected=lambda index: min((item for item in selected if item > index), default=-1),
+        Select=lambda index, value: selected.discard(index),
+        _move_cursor=move,
     )
-    frame = SimpleNamespace(
-        navigator=navigator,
-        _active_list=lambda: visible,
-        announcer=SimpleNamespace(say=spoken.append),
-    )
-    frame._action_available_in_active_session = (
-        lambda action: gui.LiteFrame._action_available_in_active_session(frame, action)
-    )
-    for direction, expected in ((1, "5"), (1, "6"), (1, "6"), (-1, "5"), (-1, "1"), (-1, "1")):
-        gui.LiteFrame._jump_to_matching_recording(frame, direction)
-        assert model.selected_id == expected
-    assert actions == [[], "5", [], "6", [], "5", [], "1"]
-    assert spoken == [
-        "Brak następnego nagrania o tym samym pierwszym słowie",
-        "Brak poprzedniego nagrania o tym samym pierwszym słowie",
-    ]
-    navigator.session.view = View.PLAYER
-    assert not gui.LiteFrame._action_available_in_active_session(
-        frame, Action.NEXT_RECORDING_WITH_SAME_FIRST_WORD
-    )
+    for character, expected_id in (("P", "p"), ("r", "pr"), ("o", "pro"), ("z", "pro")):
+        event = FakeKeyEvent(ord(character))
+        event.GetUnicodeKey = lambda: ord(character)
+        gui.MediaListCtrl._on_prefix_char(control, event)
+        assert model.selected_id == expected_id
+        assert selected == {cursor[0]}
+        timestamp[0] += 0.4
+
+    timestamp[0] += 1.3
+    event = FakeKeyEvent(ord("R"))
+    event.GetUnicodeKey = lambda: ord("R")
+    gui.MediaListCtrl._on_prefix_char(control, event)
+    assert model.selected_id == "r"
 
 
 def test_recycle_option_round_trip_and_default_for_existing_profiles(tmp_path):

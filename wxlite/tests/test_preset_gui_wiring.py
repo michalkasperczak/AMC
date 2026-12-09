@@ -5,7 +5,15 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
+
+from amc_wx_lite import command_palette, menu_model
 from amc_wx_lite.gui import LiteFrame
+from amc_wx_lite.shortcuts import (
+    Action, Chord, describe, describe_action, keyboard_help_announcement,
+)
+from amc_wx_lite.state_store import StateStore
+from test_gui_logic import FakeKeyEvent
 from amc_wx_lite.navigation import Navigator, OpenTidalContainer, PlayTidalContainer, PlayTidalTrack, SessionId
 from amc_wx_lite.list_model import Row
 from amc_wx_lite.profile_presets import PresetTarget, ResolvedPreset
@@ -34,6 +42,62 @@ def _frame(tmp_path):
     )
     frame._play_tidal_native_container = lambda intent: LiteFrame._play_tidal_native_container(frame, intent)
     return frame, spoken, intents
+
+
+@pytest.mark.parametrize("profile", ["test", "public"])
+@pytest.mark.parametrize("digit, slot", [(1, 1), (0, 10)])
+def test_local_folder_preset_routes_through_help_menu_palette_and_keyboard(
+    monkeypatch, tmp_path, profile, digit, slot,
+):
+    monkeypatch.setenv("AMC_RELEASE_PROFILE", profile)
+    monkeypatch.setattr("amc_wx_lite.gui._windows_virtual_key_down", lambda key: key == 0x12)
+    frame, spoken, _intents = _frame(tmp_path)
+    frame.navigator.switch_session(SessionId.FILES)
+    frame.navigator.session.model.replace([
+        Row("dir:music", "Muzyka do pracy", "folder", path=str(tmp_path / "Muzyka")),
+    ])
+    store = StateStore(tmp_path / "private")
+    frame.store = store
+    frame.state = store.load()
+    frame._preset_inputs = lambda _session: (frame.state.preset_overrides, [])
+    frame._current_preset_target = lambda: LiteFrame._current_preset_target(frame)
+    frame._on_key = lambda event: LiteFrame._on_key(frame, event)
+    frame._dispatch = lambda action: LiteFrame._dispatch(frame, action)
+    frame._assign_preset = lambda slot: LiteFrame._assign_preset(frame, slot)
+    frame._activate_preset = lambda slot: LiteFrame._activate_preset(frame, slot)
+    frame.filter_box = SimpleNamespace(GetValue=lambda: "")
+    opened = []
+    frame._open_library = opened.append
+    chord = Chord(str(digit), ctrl=True, alt=True, shift=True)
+    action = Action[f"ASSIGN_PRESET_{slot}"]
+    menu = next(item for branch in menu_model.menus_for_session(SessionId.FILES)
+                for item in branch.items if item.action is action)
+    palette = next(item for item in command_palette.entries_for_session(SessionId.FILES)
+                   if item.action is action)
+    assert menu.shortcut == palette.shortcut == chord.canonical
+    assert menu.needs_preset_target
+    assert palette.name == f"Przypisz do presetu {slot}"
+    assert LiteFrame._shortcut_action_for_help(frame, chord) is action
+    assert LiteFrame._action_available_in_active_session(frame, action)
+    description = describe_action(action, "Pliki lokalne")
+    assert description in keyboard_help_announcement(chord, action, "Pliki lokalne")
+    assert (chord.canonical, description) in describe("Pliki lokalne")
+
+    assign = FakeKeyEvent(ord("!" if digit else ")"), ctrl=True, shift=True,
+                          raw_code=ord(str(digit)))
+    LiteFrame._on_list_shortcut_hook(frame, assign)
+    assert spoken[-1] == f"Zapisano preset {digit}: Muzyka do pracy"
+
+    # Read a fresh store, as AMC does after a restart.
+    frame.state = store.load()
+    monkeypatch.setattr("amc_wx_lite.gui._windows_virtual_key_down", lambda key: False)
+    assert frame.state.preset_overrides[SessionId.FILES.value][0]["slot"] == slot
+    LiteFrame._on_list_shortcut_hook(
+        frame, FakeKeyEvent(ord(str(digit)), ctrl=True, shift=True),
+    )
+    assert opened == [str(tmp_path / "Muzyka")]
+    frame.navigator.session.model.replace([Row("parent", "Wyżej", "parent")])
+    assert not LiteFrame._action_available_in_active_session(frame, action)
 
 
 def test_free_tidal_slot_saves_immediately_and_plays_selected_track(tmp_path) -> None:
@@ -135,7 +199,7 @@ def test_english_preset_labels_menu_and_missing_target(tmp_path) -> None:
         assert menu.items[0].label == "&Run preset 1"
         assert menu.items[9].label == "&Run preset 0"
         assert menu.items[13].label == "Assign selected item to preset 1 (&1)"
-        assert menu.items[22].label == "Assign selected item to preset 0 (&0)"
+        assert menu.items[22].label == "Assign selected item to preset 10 (&0)"
         frame, spoken, _intents = _frame(tmp_path)
         frame._current_preset_target = lambda: None
         LiteFrame._assign_preset(frame, 3)
