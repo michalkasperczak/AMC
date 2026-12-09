@@ -319,6 +319,7 @@ class Action(Enum):
     EXPORT_SONOS_OWN_STREAMS = "sonos.ownStreams.export"
     OPEN_FOLDER_DIALOG = "files.openFolder"
     OPEN_FILE_DIALOG = "files.openFile"
+    HEOS_OPEN_LOCAL_FILE = "heos.openLocalFile"
     PLAY_LOCAL_VIDEO = "files.playVideo"
     PLAY_LOCAL_AUDIO = "files.playAudioOnly"
     OPEN_CONTAINING_FOLDER = "files.openContainingFolder"
@@ -648,15 +649,23 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
         (
             "Pokaż rozpoznane utwory. Fokus zaczyna na liście; Tab przechodzi "
             "do filtra stacji, Shift+Tab wraca do utworów. Enter otwiera utwór, "
-            "Ctrl+Enter album, a prawa strzałka pokazuje nazwany utwór najpierw "
-            "w usłudze domyślnej, potem w drugiej oraz kopiowanie linku Apple Music. "
+            "Ctrl+Enter otwiera album. Prawa strzałka pokazuje propozycje "
+            "Spotify i TIDAL. Otwórz propozycję utworu, aby zaznaczyć go na "
+            "liście albumu. Możesz też skopiować link Apple Music. "
             "W AMC Test Ctrl+Shift+L zmienia Bibliotekę albumu, Ctrl+Shift+U Ulubione utworu "
             "Spotify lub TIDAL; Ctrl+Shift+C kopiuje dokładny albo nazwany link wyszukiwania. "
-            "Po prawej strzałce menu propozycji pozwala zapisać utwór w Bibliotece "
-            "Spotify lub TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
+            "Menu propozycji pozwala zapisać utwór w Bibliotece lub dodać go "
+            "do playlisty Spotify albo TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
         ),
         "Ctrl+Alt+S",
         "Rozpoznan&e utwory…",
+    ),
+    Action.HEOS_OPEN_LOCAL_FILE: CommandPresentation(
+        Action.HEOS_OPEN_LOCAL_FILE,
+        "Odtwórz plik na głośniku HEOS…",
+        "Wybierz plik audio z komputera i otwórz go na wybranym głośniku lub grupie HEOS",
+        "Ctrl+O",
+        "Odtwórz &plik na głośniku HEOS…",
     ),
     Action.ADD_PLAYLIST_TRACKS_FROM_FILE: CommandPresentation(
         Action.ADD_PLAYLIST_TRACKS_FROM_FILE,
@@ -1447,6 +1456,7 @@ SONOS_SUPPORTED_ACTIONS = frozenset({
 # paletę i pomoc; polecenia lokalnego silnika nie przechodzą do HEOS.
 HEOS_SUPPORTED_ACTIONS = frozenset({
     *SESSION_INDEPENDENT_ACTIONS,
+    Action.HEOS_OPEN_LOCAL_FILE,
     Action.SESSION_FILES, Action.SESSION_LISTEN, Action.SESSION_RADIO, Action.SESSION_PODCASTS,
     Action.SESSION_TIDAL, Action.SESSION_WIIM, Action.SESSION_SONOS,
     Action.SESSION_SPOTIFY, Action.SESSION_FRONTIER_SMART,
@@ -2306,6 +2316,7 @@ SONOS_SESSION_VIEW: dict[str, Action] = {
 
 
 HEOS_SESSION_VIEW: dict[str, Action] = {
+    _STATIC_COMMAND_PRESENTATIONS[Action.HEOS_OPEN_LOCAL_FILE].shortcut: Action.HEOS_OPEN_LOCAL_FILE,
     "Ctrl+F5": Action.SESSION_CONFIGURE_CURRENT,
     "Left": Action.QUICK_INFORMATION,
     "Ctrl+U": Action.VIEW_FAVORITES,
@@ -3057,12 +3068,13 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.VIEW_RADIO_RECOGNITION_HISTORY: (
             "Pokaż rozpoznane utwory. Fokus zaczyna na liście; Tab przechodzi "
             "do filtra stacji, Shift+Tab wraca do utworów. Enter otwiera utwór, "
-            "Ctrl+Enter album, a prawa strzałka pokazuje nazwany utwór najpierw "
-            "w usłudze domyślnej, potem w drugiej oraz kopiowanie linku Apple Music. "
+            "Ctrl+Enter otwiera album. Prawa strzałka pokazuje propozycje "
+            "Spotify i TIDAL. Otwórz propozycję utworu, aby zaznaczyć go na "
+            "liście albumu. Możesz też skopiować link Apple Music. "
             "W AMC Test Ctrl+Shift+L zmienia Bibliotekę albumu, Ctrl+Shift+U Ulubione utworu "
             "Spotify lub TIDAL; Ctrl+Shift+C kopiuje dokładny albo nazwany link wyszukiwania. "
-            "Po prawej strzałce menu propozycji pozwala zapisać utwór w Bibliotece "
-            "Spotify lub TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
+            "Menu propozycji pozwala zapisać utwór w Bibliotece lub dodać go "
+            "do playlisty Spotify albo TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
         ),
         Action.GO_TO_RELATED_PODCAST: (
             "Pokaż podcast lub kanał wybranego odcinka. Enter otwiera cel"
@@ -3355,7 +3367,9 @@ def _help_entries() -> list[tuple[str, str, Action]]:
             # pomocy wygladalyby jak sprzecznosc i ``dict(describe())``
             # zgubilby pierwszy. Dopowiadamy sesje tylko przy imporcie Radia;
             # zwykle Ctrl+O nadal brzmi po prostu jak wybor pliku.
-            if action is Action.STATION_IMPORT:
+            if action is Action.HEOS_OPEN_LOCAL_FILE:
+                label = f"{label} (HEOS)"
+            elif action is Action.STATION_IMPORT:
                 label = f"{label} (Radio)"
             elif action is Action.RADIO_JUMP_LIVE:
                 label = f"{label} (Radio)"

@@ -112,3 +112,42 @@ def test_queue_item_passes_snapshot_token_for_recheck():
     item = queue_items([{"qid": 1, "song": "Utwór", "mid": "m"}])[0]
     service.play_queue_item("1", item)
     assert fake.calls == [("play-queue", ("1", "1", item.fingerprint))]
+
+
+def test_local_file_is_shared_only_to_selected_leader_and_closed_on_replacement(
+    monkeypatch, tmp_path,
+):
+    from amc_wx_lite import heos_service
+    from amc_wx_lite.heos_source import HeosTarget
+
+    first = tmp_path / "pierwszy.mp3"
+    second = tmp_path / "drugi.flac"
+    for path in (first, second):
+        path.write_bytes(b"fixture")
+    log = []
+    fake = FakeClient()
+    target = HeosTarget("group", "Salon", "101", "group-1", ("101", "102"), "192.168.1.20")
+
+    class Share:
+        def __init__(self, path, receiver, mime, **settings):
+            log.append(("share", path, receiver, mime, settings))
+            self.path = path
+            self.url = "http://192.168.1.10:3456/token" + path.suffix
+
+        def close(self):
+            log.append(("close", self.path))
+
+    monkeypatch.setattr(heos_service, "CastFileShare", Share)
+    fake.play_local_url = lambda player, url: log.append(("play", player, url))
+    service = HeosService(fake)
+    service.play_local_file(target, str(first))
+    service.play_local_file(target, str(second))
+    service.close()
+    assert log[0] == (
+        "share", first, "192.168.1.20", "audio/mpeg",
+        {"receiver_port": 1255, "include_suffix": True},
+    )
+    assert log[1] == ("play", "101", "http://192.168.1.10:3456/token.mp3")
+    assert log[-2:] == [("close", first), ("close", second)]
+    with pytest.raises(ValueError, match="lokalnej"):
+        service.play_local_file(HeosTarget("missing", "Nieznany", "1"), str(first))

@@ -216,3 +216,19 @@ def test_ambiguous_proposal_keeps_focus_and_only_executes_an_explicit_choice():
     assert window._track_choice is None
     assert selected[-1] == 1
     assert len(focuses) == 4
+
+
+def test_recognition_opens_the_existing_playlist_picker_from_context():
+    chosen = track("known")
+    calls = []
+    window = SimpleNamespace(
+        _add_track_to_playlist_action=lambda *args, **kwargs: calls.append((args, kwargs)),
+        actions=SimpleNamespace(SetFocus=lambda: None),
+        _membership_status=lambda _message: None,
+    )
+    action = save_track_action("tidal")
+    proposal = TrackProposal(TrackRequest("Kowalska Lights"), (chosen,), chosen)
+    gui.RecognitionActionsWindow._choose_track_to_save(window, action, proposal, playlist=True)
+    assert calls == [(("tidal", (chosen,)), {
+        "origin": window, "focus": window.actions.SetFocus, "announce": window._membership_status,
+    })]

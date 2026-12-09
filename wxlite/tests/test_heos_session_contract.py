@@ -64,6 +64,7 @@ def test_heos_public_command_surfaces_match_execution():
 def test_heos_shortcuts_match_visible_menu_palette_help_and_dispatch():
     cases = {
         "Ctrl+F5": Action.SESSION_CONFIGURE_CURRENT,
+        "Ctrl+O": Action.HEOS_OPEN_LOCAL_FILE,
         "Ctrl+L": Action.VIEW_LIBRARY,
         "Ctrl+U": Action.VIEW_FAVORITES,
         "Ctrl+P": Action.VIEW_PLAYLISTS,
@@ -101,7 +102,7 @@ def test_heos_shortcuts_match_visible_menu_palette_help_and_dispatch():
             assert action in palette_actions
         assert {
             "Return": "Enter", "Back": "Backspace",
-            "Left": "Strzałka w lewo (HEOS)",
+            "Left": "Strzałka w lewo (HEOS)", "Ctrl+O": "Ctrl+O (HEOS)",
         }.get(chord, chord) in help_labels
         if action is not Action.SESSION_CONFIGURE_CURRENT:
             LiteFrame._dispatch(frame, action)
@@ -403,3 +404,19 @@ def test_heos_unavailable_list_speaks_user_label_without_command_id():
     )
     LiteFrame._heos_failure(frame, HeosListUnavailable("browse/browse"))
     assert spoken == ["To źródło HEOS nie udostępnia teraz listy"]
+
+
+def test_heos_local_file_capability_requires_a_connected_target():
+    state = HeosBrowseState()
+    frame = SimpleNamespace(
+        navigator=SimpleNamespace(active=SessionId.HEOS),
+        _heos_state=state, _heos_service=object(), _heos_control_pending=False,
+    )
+    action = Action.HEOS_OPEN_LOCAL_FILE
+    assert not LiteFrame._action_available_in_active_session(frame, action)
+    state.selected_target = gui.HeosTarget(
+        "speaker", "Denon", "1", address="192.168.1.12",
+    )
+    assert LiteFrame._action_available_in_active_session(frame, action)
+    frame._heos_control_pending = True
+    assert not LiteFrame._action_available_in_active_session(frame, action)

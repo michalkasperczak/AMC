@@ -64,8 +64,8 @@ def test_shared_action_model_keeps_right_arrow_short_and_context_complete() -> N
     assert [action.action_id for action in quick[:3]] == [
         "tidal.amc.track", "spotify.amc.track", "apple.copy.track"
     ]
-    assert quick[0].label == "Kto Dał Nam Deszcz (1980), Krystyna Prońko, utwór — znajdź w TIDAL"
-    assert quick[1].label == "Kto Dał Nam Deszcz (1980), Krystyna Prońko, utwór — znajdź w Spotify"
+    assert quick[0].label == "Kto Dał Nam Deszcz (1980), Krystyna Prońko, utwór — pokaż w albumie TIDAL"
+    assert quick[1].label == "Kto Dał Nam Deszcz (1980), Krystyna Prońko, utwór — pokaż w albumie Spotify"
     assert quick[2].label == "Kto Dał Nam Deszcz (1980), Krystyna Prońko, utwór — kopiuj link Apple Music"
     assert any("Osobista Kolekcja 2, album" in action.label for action in quick)
     labels = {action.label for action in complete}
@@ -407,26 +407,44 @@ def test_apple_music_context_action_uses_same_copy_and_search_fallback() -> None
     assert spoken == ["Skopiowano link wyszukiwania Apple Music"]
 
 
-def test_named_track_action_opens_track_in_selected_amc_service_not_album() -> None:
+def test_named_track_action_selects_exact_track_in_album_without_playing() -> None:
     for service, session in ((SPOTIFY, SessionId.SPOTIFY), (TIDAL, SessionId.TIDAL)):
         match = match_from_row(service, _spotify_row())
         action = next(item for item in quick_actions(_entry(), service)
                       if item.service == service and item.entity == "track")
         calls = []
+        navigator = Navigator()
+        state = navigator.sessions[session]
+        state.model.replace([Row("library", "Moja biblioteka", "folder")])
+        exact = Row("album-track", "Kto Dał Nam Deszcz (1980)", "track",
+                    service_id="track-1", service_kind="track")
+        other = Row("other", exact.title, "track", service_id="track-2", service_kind="track")
+        apply_container = (
+            navigator.apply_spotify_container if service == SPOTIFY
+            else navigator.apply_tidal_container
+        )
+
+        def opened(intent):
+            calls.append(intent)
+            apply_container(intent, "Pasujący album", [other, exact],
+                            preferred_id=intent.preferred_id)
+
         frame = SimpleNamespace(
+            navigator=navigator,
             options=SimpleNamespace(session_order=(SessionId.FILES, session)),
-            announcer=SimpleNamespace(say=lambda message: calls.append(("say", message))),
-            _open_spotify_search_result=lambda entry, *, relations: calls.append(
-                (SPOTIFY, entry.row.title, relations)
+            announcer=SimpleNamespace(say=lambda message: calls.append(message)),
+            _switch_session=lambda value, *, initialize_if_empty: (
+                calls.append((value, initialize_if_empty)), navigator.switch_session(value)
             ),
-            _open_tidal_search_result=lambda entry, *, relations: calls.append(
-                (TIDAL, entry.row.title, relations)
-            ),
-            _restore_focus_after_dialog=lambda: calls.append(("focus",)),
+            _open_spotify_container=opened,
+            _open_tidal_container=opened,
         )
         LiteFrame._show_recognition_match_in_amc(frame, action, match)
-        assert calls == [(service, "Kto Dał Nam Deszcz (1980)", False)]
-
+        assert calls[0] == (session, False)
+        assert len(calls) == 2 and calls[1].service_id == "album-1"
+        assert calls[1].preferred_track_service_id == "track-1"
+        assert state.model.selected_row is exact
+        assert not state.now_playing_id
 
 def test_direct_album_handoff_does_not_start_competing_root_load() -> None:
     action = next(

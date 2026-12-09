@@ -387,6 +387,7 @@ from .heos_client import (
 from .heos_presets import reference_for_entry, target_for_station
 from .heos_navigation import HeosBrowseState
 from .heos_rows import catalog_rows as heos_catalog_rows
+from .heos_rows import playing_item_id as heos_playing_item_id
 from .heos_rows import queue_rows as heos_queue_rows
 from .heos_rows import source_rows as heos_source_rows
 from .heos_rows import target_rows as heos_target_rows
@@ -689,6 +690,7 @@ class _ContextMenuCommand:
 _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
     (
         Action.ACTIVATE,
+        Action.HEOS_OPEN_LOCAL_FILE,
         Action.OPEN_POLSKIE_RADIO,
         Action.OPEN_RECORDING_MONITOR,
         Action.OPEN_RECORDING_MONITOR_ALTERNATE,
@@ -707,6 +709,7 @@ _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
         Action.SPOTIFY_TOGGLE_LIBRARY,
         Action.SPOTIFY_TOGGLE_FAVORITE,
         Action.MANAGE_PLAYLIST_MEMBERSHIP,
+        Action.ADD_PLAYLIST_TRACKS_FROM_FILE,
         Action.ASSIGN_PRESET,
     ),
     (
@@ -786,6 +789,7 @@ _LIST_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
 _PLAYER_CONTEXT_ACTION_GROUPS: tuple[tuple[Action, ...], ...] = (
     (
         Action.PLAY_PAUSE,
+        Action.HEOS_OPEN_LOCAL_FILE,
         Action.PLAY_LOCAL_VIDEO,
         Action.PLAY_LOCAL_AUDIO,
         Action.QUEUE_PREVIOUS,
@@ -8439,6 +8443,7 @@ class RecognitionActionsWindow(wx.Frame):
         playlist_proposal=None,
         submit_proposal=None,
         save_track=None,
+        add_track_to_playlist=None,
     ) -> None:
         style = (
             wx.DEFAULT_FRAME_STYLE
@@ -8459,6 +8464,7 @@ class RecognitionActionsWindow(wx.Frame):
         self._playlist_proposal = playlist_proposal
         self._submit_proposal = submit_proposal
         self._save_track_action = save_track
+        self._add_track_to_playlist_action = add_track_to_playlist
         self._playlist_proposals = {}
         self._action_labels = [action.label for action in actions]
         self._track_choice = None
@@ -8478,8 +8484,9 @@ class RecognitionActionsWindow(wx.Frame):
             "Ctrl+C kopiuje nazwę działania, "
             "Ctrl+Shift+C kopiuje jego łącze. "
             + membership_hint
-            + ("Menu kontekstowe na utworze pozwala zapisać go w Bibliotece usługi. "
-               if save_track is not None else "")
+            + ("Menu kontekstowe na propozycji pozwala zapisać utwór w Bibliotece "
+               "lub dodać do playlisty usługi. "
+               if save_track is not None or add_track_to_playlist is not None else "")
             + "Strzałka w lewo lub Escape wraca."
         )
         self.actions = wx.ListBox(panel, choices=self._action_labels)
@@ -8500,7 +8507,7 @@ class RecognitionActionsWindow(wx.Frame):
             self.actions.SetSelection(0)
         self.actions.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.actions.Bind(wx.EVT_LISTBOX_DCLICK, self._on_activate)
-        self.actions.Bind(wx.EVT_CONTEXT_MENU, self._show_track_save_menu)
+        self.actions.Bind(wx.EVT_CONTEXT_MENU, self._show_track_context_menu)
         self.Bind(wx.EVT_CLOSE, self._on_close)
 
     def show_for_keyboard(self) -> None:
@@ -8525,7 +8532,7 @@ class RecognitionActionsWindow(wx.Frame):
                 track = proposal.exact
                 if action.entity == "track":
                     if track is not None:
-                        label = f"{track_label(track)}, proponowany utwór w {recognition_service_label(service)}"
+                        label = f"{track_label(track)}, pokaż w albumie {recognition_service_label(service)}"
                     else:
                         label = f"{action.label}, " + (
                             "kilka propozycji do sprawdzenia" if proposal.candidates else "brak propozycji"
@@ -8544,39 +8551,48 @@ class RecognitionActionsWindow(wx.Frame):
             loaded, lambda _error: None,
         )
 
-    def _show_track_save_menu(self, _event) -> None:
+    def _show_track_context_menu(self, _event) -> None:
         if self._track_choice is not None:
             return
         action = self._selected_action()
-        if self._save_track_action is None or action is None or action.operation != "show_amc":
+        if action is None or action.operation != "show_amc" or action.entity != "track":
             return
-        command = recognition_save_track_action(action.service) if action.entity == "track" else None
+        command = recognition_save_track_action(action.service)
         proposal = self._playlist_proposals.get(action.service)
         if command is None or proposal is None or not proposal.candidates:
             return
-        track = proposal.exact
+        provider = recognition_service_label(action.service)
         menu = wx.Menu()
         try:
-            label = command.label if track is not None else "Wybierz nagranie do zapisania…"
-            item = menu.Append(wx.ID_ANY, label)
-            menu.Bind(wx.EVT_MENU, lambda _event: self._choose_track_to_save(command, proposal), item)
-            self.actions.PopupMenu(menu)
+            if self._save_track_action is not None:
+                item = menu.Append(wx.ID_ANY, command.label)
+                menu.Bind(wx.EVT_MENU, lambda _event:
+                          self._choose_track_to_save(command, proposal), item)
+            if self._add_track_to_playlist_action is not None:
+                item = menu.Append(wx.ID_ANY, f"Dodaj utwór do playlisty {provider}…")
+                menu.Bind(wx.EVT_MENU, lambda _event:
+                          self._choose_track_to_save(command, proposal, playlist=True), item)
+            if menu.GetMenuItemCount():
+                self.actions.PopupMenu(menu)
         finally:
             menu.Destroy()
 
-    def _choose_track_to_save(self, action, proposal) -> None:
+    def _choose_track_to_save(self, action, proposal, *, playlist: bool = False) -> None:
         if proposal.exact is None:
-            self._track_choice = (action, proposal.candidates, self.actions.GetSelection())
+            self._track_choice = (action, proposal.candidates, self.actions.GetSelection(), playlist)
             self.actions.Set([track_label(row) for row in proposal.candidates])
-            self.actions.SetName("Wybierz nagranie do zapisania w Bibliotece")
+            self.actions.SetName(
+                "Wybierz nagranie do dodania do playlisty" if playlist
+                else "Wybierz nagranie do zapisania w Bibliotece"
+            )
             self.actions.SetSelection(0)
             self.actions.SetFocus()
             self._set_status("Enter wybiera nagranie, Escape wraca do propozycji.")
             return
-        self._save_proposed_track(action, proposal.exact)
+        RecognitionActionsWindow._save_chosen_track(self, action, proposal.exact, playlist)
 
     def _finish_track_choice(self, *, append: bool) -> None:
-        action, candidates, original_index = self._track_choice
+        action, candidates, original_index, playlist = self._track_choice
         index = self.actions.GetSelection()
         self._track_choice = None
         self.actions.Set(self._action_labels)
@@ -8584,7 +8600,16 @@ class RecognitionActionsWindow(wx.Frame):
         self.actions.SetSelection(original_index)
         self.actions.SetFocus()
         if append and 0 <= index < len(candidates):
-            self._save_proposed_track(action, candidates[index])
+            RecognitionActionsWindow._save_chosen_track(self, action, candidates[index], playlist)
+
+    def _save_chosen_track(self, action, track: Row, playlist: bool) -> None:
+        if playlist:
+            self._add_track_to_playlist_action(
+                action.service, (track,), origin=self,
+                focus=self.actions.SetFocus, announce=self._membership_status,
+            )
+        else:
+            self._save_proposed_track(action, track)
 
     def _save_proposed_track(self, action, track: Row) -> None:
         self._save_track_action(action.service, track, announce=self._membership_status)
@@ -8961,6 +8986,7 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         internal_services: tuple[str, ...] = DEFAULT_SERVICES,
         playlist_proposal=None,
         save_track=None,
+        add_track_to_playlist=None,
     ) -> None:
         super().__init__(parent, title="Rozpoznane utwory", size=(760, 540))
         self._entries = entries
@@ -8971,6 +8997,7 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         self._change_membership_action = change_membership
         self._playlist_proposal = playlist_proposal
         self._save_track_action = save_track
+        self._add_track_to_playlist_action = add_track_to_playlist
         self._clip_info = clip_info
         self._clip_save = clip_save
         self._clip_preview = clip_preview
@@ -9411,6 +9438,7 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
             playlist_proposal=getattr(self, "_playlist_proposal", None),
             submit_proposal=self._submit,
             save_track=getattr(self, "_save_track_action", None),
+            add_track_to_playlist=getattr(self, "_add_track_to_playlist_action", None),
             copy_to_clipboard=self._copy_to_clipboard,
             resolve_action=self._resolve_action,
             execute_action=execute,
@@ -13254,6 +13282,8 @@ class LiteFrame(wx.Frame):
                 selected_row is None or not LiteFrame._apple_playlist_records(self, (selected_row,))
             ):
                 enabled = False
+            if entry.action is Action.HEOS_OPEN_LOCAL_FILE:
+                enabled = enabled and self._action_available_in_active_session(entry.action)
             if entry.action is Action.ADD_PLAYLIST_TRACKS_FROM_FILE and (
                 getattr(self, "client", None) is None or getattr(self, "_playlist_file_pending", False)
             ):
@@ -19809,7 +19839,7 @@ class LiteFrame(wx.Frame):
                 return
             if action in {
                 Action.ACTIVATE, Action.PARENT_FOLDER, Action.CLOSE_LIST_PREVIEW,
-                Action.QUICK_INFORMATION,
+                Action.QUICK_INFORMATION, Action.HEOS_OPEN_LOCAL_FILE,
                 Action.SHOW_PLAYER, Action.SHOW_LIST,
                 Action.VIEW_LIBRARY, Action.VIEW_FAVORITES,
                 Action.VIEW_PLAYLISTS, Action.VIEW_SAVED_QUEUE,
@@ -26595,7 +26625,7 @@ class LiteFrame(wx.Frame):
                         if payload.play_state in {"play", "pause"} else None
                     )
                     if heos_target == self._heos_state.selected_target:
-                        self._heos_status = payload
+                        self._heos_apply_status(payload, heos_target)
                 else:
                     if not isinstance(payload, dict) or "isPlaying" not in payload:
                         completed(item, "Nie można potwierdzić stanu odtwarzania")
@@ -27667,6 +27697,22 @@ class LiteFrame(wx.Frame):
             ), done, failed,
         )
 
+    def _apply_heos_playback_activity(self) -> None:
+        state = getattr(self, "_heos_state", None)
+        if state is None:
+            return
+        status = self._heos_status if state.selected_target is not None else None
+        model = self.navigator.sessions[SessionId.HEOS].model
+        item_id = heos_playing_item_id(state.items, status)
+        rows = playback_activity_rows(
+            model.rows, current_item_id=item_id, playing=bool(item_id),
+            paused=status is not None and status.play_state == "pause",
+            session_id=SessionId.HEOS.value,
+            position=self.options.radio_playback_state_position,
+        )
+        if rows != model.rows:
+            model.replace(rows, preferred_id=model.selected_id)
+
     def _heos_apply_status(self, status, target: HeosTarget) -> None:
         if self._heos_state.selected_target != target:
             return
@@ -27706,6 +27752,10 @@ class LiteFrame(wx.Frame):
 
         def failed(error):
             self._heos_status_pending = False
+            if self._heos_service is service and self._heos_state.selected_target == target:
+                self._heos_status = None
+                if self.navigator.active is SessionId.HEOS:
+                    self._sync_views()
             if not self._heos_status_error_reported:
                 self._heos_status_error_reported = True
                 self._heos_failure(error)
@@ -27759,6 +27809,8 @@ class LiteFrame(wx.Frame):
             if self.navigator.active is SessionId.HEOS:
                 if isinstance(error, HeosPresetUnavailable):
                     self.announcer.say("Zapisanej stacji nie ma już w źródle HEOS")
+                elif isinstance(error, ValueError):
+                    self.announcer.say(str(error))
                 elif isinstance(error, HeosCommandError):
                     self.announcer.say("HEOS odrzucił polecenie. Odczytuję stan")
                 elif isinstance(error, HeosTimeout):
@@ -27926,10 +27978,33 @@ class LiteFrame(wx.Frame):
             part for part in parts if part
         )))
 
+    def _heos_choose_local_file(self) -> None:
+        if not self._action_available_in_active_session(Action.HEOS_OPEN_LOCAL_FILE):
+            self.announcer.say(
+                "Wybierz głośnik HEOS z adresem w sieci lokalnej i poczekaj na jego odpowiedź"
+            )
+            return
+        target = self._heos_state.selected_target
+        with wx.FileDialog(
+            self, f"Wybierz plik audio dla {target.title}",
+            wildcard="Pliki audio|*.mp3;*.m4a;*.aac;*.wav;*.flac;*.ogg;*.opus",
+            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+        ) as dialog:
+            path = dialog.GetPath() if dialog.ShowModal() == wx.ID_OK else None
+        self._restore_focus_after_dialog()
+        if path is None or self._heos_state.selected_target != target:
+            return
+        self._heos_control(
+            lambda service, _pid: service.play_local_file(target, path),
+            lambda status: self._heos_play_confirmation(Path(path).name, status),
+        )
+
     def _dispatch_heos(self, action: Action) -> None:
         state = self._heos_state
         if action is Action.ACTIVATE:
             self._heos_activate()
+        elif action is Action.HEOS_OPEN_LOCAL_FILE:
+            self._heos_choose_local_file()
         elif action in (Action.PARENT_FOLDER, Action.CLOSE_LIST_PREVIEW):
             if state.back():
                 self._heos_load_location()
@@ -41100,6 +41175,9 @@ class LiteFrame(wx.Frame):
     def _apply_native_playback_activity_status(self, session_id: SessionId) -> None:
         """Odśwież napis Odtwarzane/Wstrzymane bez zmiany wyboru i fokusu."""
 
+        if session_id is SessionId.HEOS:
+            LiteFrame._apply_heos_playback_activity(self)
+            return
         if session_id not in (
             SessionId.FILES,
             SessionId.LISTEN,
@@ -41183,6 +41261,7 @@ class LiteFrame(wx.Frame):
             SessionId.SPOTIFY,
             SessionId.TIDAL,
             SessionId.RADIOARCHIWISTA,
+            SessionId.HEOS,
         ):
             LiteFrame._apply_native_playback_activity_status(self, session_id)
         for session_id in (SessionId.WIIM, SessionId.SONOS):
@@ -42704,6 +42783,7 @@ class LiteFrame(wx.Frame):
             change_membership=self._change_recognition_membership,
             playlist_proposal=self._recognition_track_proposal if can_resolve_playlists else None,
             save_track=self._save_recognized_track if can_resolve_playlists else None,
+            add_track_to_playlist=self._choose_matched_playlist if can_resolve_playlists else None,
             clip_info=lambda token: self.client.radio_recognition_clip_info(token),
             clip_save=lambda token, first, last, path, save_format:
                 self.client.save_radio_recognition_clip(token, first, last, path, save_format),
@@ -42833,13 +42913,6 @@ class LiteFrame(wx.Frame):
             )
             self._restore_focus_after_dialog()
             return
-        if action.entity == "track":
-            result = SearchEntry(session_id, track)
-            if service == SPOTIFY:
-                self._open_spotify_search_result(result, relations=False)
-            else:
-                self._open_tidal_search_result(result, relations=False)
-            return
         if action.entity == "artist":
             artist = self._recognition_artist_row(match)
             if artist is None:
@@ -42858,6 +42931,7 @@ class LiteFrame(wx.Frame):
             self.announcer.say("Usługa nie podała albumu tego utworu")
             self._restore_focus_after_dialog()
             return
+        self._transient_preview_return = None
         self._switch_session(session_id, initialize_if_empty=False)
         album_item_id = f"{track.item_id}:recognized-album"
         artist_id = str(match.get("artistServiceId") or "").strip()
@@ -42902,9 +42976,10 @@ class LiteFrame(wx.Frame):
                 artist=track.artist_name,
                 public_uri=str(match.get("albumUrl") or "") or None,
                 preferred_id=track.item_id,
+                preferred_track_service_id=track.service_id,
             )
             open_album = lambda: self._open_spotify_container(album_intent)
-            if artist_id and artist_name:
+            if action.entity == "album" and artist_id and artist_name:
                 self._open_spotify_container(OpenSpotifyContainer(
                     item_id=f"recognition:spotify:artist:{artist_id}:albums",
                     service_id=artist_id,
@@ -42923,9 +42998,10 @@ class LiteFrame(wx.Frame):
                 artist=track.artist_name,
                 public_uri=str(match.get("albumUrl") or "") or None,
                 preferred_id=track.item_id,
+                preferred_track_service_id=track.service_id,
             )
             open_album = lambda: self._open_tidal_container(album_intent)
-            if artist_id and artist_name:
+            if action.entity == "album" and artist_id and artist_name:
                 self._open_tidal_container(OpenTidalContainer(
                     item_id=f"recognition:tidal:artist:{artist_id}:albums",
                     service_id=artist_id,
@@ -44370,6 +44446,15 @@ class LiteFrame(wx.Frame):
         )
 
     def _action_available_in_active_session(self, action: Action) -> bool:
+        if action is Action.HEOS_OPEN_LOCAL_FILE:
+            state = getattr(self, "_heos_state", None)
+            target = state.selected_target if state is not None else None
+            return bool(
+                self.navigator.active is SessionId.HEOS
+                and getattr(self, "_heos_service", None) is not None
+                and target is not None and target.address
+                and not getattr(self, "_heos_control_pending", False)
+            )
         if assign_preset_slot(action) is not None:
             return (
                 self.navigator.active in ASSIGN_PRESET_SESSIONS
@@ -44951,6 +45036,9 @@ class LiteFrame(wx.Frame):
                     # okna nie blokujemy osobnym komunikatem podczas wyjscia.
                     pass
         self.gate.cancel_all()
+        heos_service = getattr(self, "_heos_service", None)
+        if heos_service is not None:
+            heos_service.close()
         self._capture_playback_before_close()
         self._save_state()
         native_adapter = self._tidal_native_adapter

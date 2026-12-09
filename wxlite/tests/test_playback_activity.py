@@ -64,7 +64,7 @@ def test_real_activity_setting_renders_before_after_and_off_without_losing_cue()
 
 def test_shared_setting_refreshes_each_loaded_native_and_streamer_list() -> None:
     native = (
-        SessionId.FILES, SessionId.PODCASTS, SessionId.SPOTIFY,
+        SessionId.FILES, SessionId.LISTEN, SessionId.PODCASTS, SessionId.SPOTIFY,
         SessionId.TIDAL, SessionId.RADIOARCHIWISTA,
     )
     sessions = {

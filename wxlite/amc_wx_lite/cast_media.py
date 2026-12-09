@@ -39,14 +39,18 @@ def cast_source(source: str) -> tuple[str, str, Path | None]:
 
 
 class CastFileShare:
-    def __init__(self, path: Path, receiver_host: str, mime: str) -> None:
+    def __init__(
+        self, path: Path, receiver_host: str, mime: str, *,
+        receiver_port: int = 8009, include_suffix: bool = False,
+    ) -> None:
         self.path = path
         self._receiver = receiver_host
-        self._token = "/" + secrets.token_urlsafe(32)
+        suffix = path.suffix.casefold() if include_suffix else ""
+        self._token = "/" + secrets.token_urlsafe(32) + suffix
         self._clients: set[socket.socket] = set()
         self._clients_lock = threading.Lock()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect((receiver_host, 8009))
+            probe.connect((receiver_host, receiver_port))
             host = probe.getsockname()[0]
         owner = self
 

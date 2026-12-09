@@ -485,6 +485,7 @@ class OpenTidalContainer:
     public_uri: str | None = None
     artist_section: str | None = None
     preferred_id: str | None = None
+    preferred_track_service_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -616,6 +617,7 @@ class OpenSpotifyContainer:
     section: str | None = None
     load_more: bool = False
     preferred_id: str | None = None
+    preferred_track_service_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4166,6 +4168,17 @@ class Navigator:
             else f"{heading}, brak odtworzonych elementów"
         )]
 
+    @staticmethod
+    def _container_track_selection(
+        rows: list[Row], service_id: str | None, fallback_id: str | None,
+    ) -> str | None:
+        if service_id:
+            return next((
+                row.item_id for row in rows
+                if row.kind == "track" and row.service_id == service_id
+            ), fallback_id)
+        return fallback_id
+
     def apply_spotify_container(
         self,
         intent: OpenSpotifyContainer,
@@ -4184,7 +4197,10 @@ class Navigator:
         state.library_return_view = heading
         state.spotify_heading = heading
         state.spotify_context = replace(intent, load_more=False)
-        state.model.replace(rows, preferred_id=preferred_id)
+        selected_id = self._container_track_selection(
+            rows, intent.preferred_track_service_id, preferred_id,
+        )
+        state.model.replace(rows, preferred_id=selected_id)
         state.view = View.LIST
         count = sum(row.kind != "loadMore" for row in rows)
         message = (
@@ -4572,7 +4588,10 @@ class Navigator:
         state.library_return_view = heading
         state.tidal_heading = heading
         state.tidal_context = intent
-        state.model.replace(rows, preferred_id=preferred_id)
+        selected_id = self._container_track_selection(
+            rows, intent.preferred_track_service_id, preferred_id,
+        )
+        state.model.replace(rows, preferred_id=selected_id)
         state.view = View.LIST
         message = (
             f"{heading}, {len(rows)} {_items_word(len(rows))}"

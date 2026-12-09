@@ -193,11 +193,13 @@ def test_recognition_history_has_one_contract_in_every_session() -> None:
     expected = (
         "Pokaż rozpoznane utwory. Fokus zaczyna na liście; Tab przechodzi "
         "do filtra stacji, Shift+Tab wraca do utworów. Enter otwiera utwór, "
-        "Ctrl+Enter album, a prawa strzałka pokazuje nazwany utwór najpierw "
-        "w usłudze domyślnej, potem w drugiej oraz kopiowanie linku Apple Music. "
+        "Ctrl+Enter otwiera album. Prawa strzałka pokazuje propozycje "
+        "Spotify i TIDAL. Otwórz propozycję utworu, aby zaznaczyć go na "
+        "liście albumu. Możesz też skopiować link Apple Music. "
         "W AMC Test Ctrl+Shift+L zmienia Bibliotekę albumu, Ctrl+Shift+U Ulubione utworu "
         "Spotify lub TIDAL; Ctrl+Shift+C kopiuje dokładny albo nazwany link wyszukiwania. "
-        "Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
+        "Menu propozycji pozwala zapisać utwór w Bibliotece lub dodać go "
+        "do playlisty Spotify albo TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
     )
     chord = Chord("S", ctrl=True, alt=True)
     for session in SessionId:
@@ -527,7 +529,7 @@ def test_spotify_playlist_command_matches_palette_and_contextual_keyboard_help()
     assert "Dodaj do playlist Spotify lub utwórz playlistę" in message
     assert "Ctrl+Shift+P" in message
     assert dict(describe("Spotify"))["Ctrl+Shift+P"] == (
-        "Dodaj do playlist Spotify lub utwórz playlistę. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
+        "Dodaj do playlist Spotify lub utwórz playlistę. Polecenie działa także na pasujących wynikach wyszukiwania. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
     )
 
 

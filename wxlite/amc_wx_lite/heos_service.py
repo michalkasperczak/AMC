@@ -8,7 +8,11 @@ called by a read operation or retried automatically after an uncertain reply.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+from threading import Lock
 
+from .cast_media import CastFileShare, cast_source
+from .cast_protocol import CastError
 from .heos_client import HeosControlClient, HeosError, HeosPage
 from .heos_presets import HeosPresetReference
 from .heos_source import (
@@ -34,9 +38,44 @@ class HeosService:
 
     def __init__(self, client: HeosControlClient) -> None:
         self.client = client
+        self._file_share: CastFileShare | None = None
+        self._file_lock = Lock()
+        self._closed = False
 
     def close(self) -> None:
-        self.client.close()
+        with self._file_lock:
+            self._closed = True
+            self._replace_file_share(None)
+            self.client.close()
+
+    def _replace_file_share(self, share: CastFileShare | None) -> None:
+        previous, self._file_share = self._file_share, share
+        if previous is not None:
+            previous.close()
+
+    def play_local_file(self, target: HeosTarget, path: str) -> None:
+        """Share only the chosen audio file with the selected player or leader."""
+        try:
+            _, mime, local = cast_source(str(Path(path)))
+        except (CastError, OSError, ValueError) as error:
+            raise ValueError("Wybierz istniejący plik audio obsługiwany przez HEOS.") from error
+        if local is None or not mime.startswith("audio/") or not target.address:
+            raise ValueError("Wybierz plik audio i głośnik HEOS z adresem w sieci lokalnej.")
+        with self._file_lock:
+            if self._closed:
+                raise HeosError("Połączenie z HEOS zostało zamknięte.")
+            try:
+                share = CastFileShare(
+                    local, target.address, mime, receiver_port=1255, include_suffix=True,
+                )
+            except OSError as error:
+                raise ValueError("Nie można udostępnić pliku głośnikowi w sieci lokalnej.") from error
+            try:
+                self.client.play_local_url(target.player_id, share.url)
+            except Exception:
+                share.close()
+                raise
+            self._replace_file_share(share)
 
     def targets(self) -> tuple[HeosTarget, ...]:
         return target_choices(self.client.players(), self.client.groups())

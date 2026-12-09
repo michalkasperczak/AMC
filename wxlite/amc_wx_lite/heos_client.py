@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import parse_qsl, quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 
 _COMMAND = re.compile(r"^[a-z]+/[a-z_]+$")
@@ -168,7 +168,9 @@ class HeosReadClient:
         # the existing encoding, including names in explicit control commands.
         query = "&".join(
             urlencode({key: str(value)}, safe=" ,'/%", quote_via=quote)
-            if key == "cid" else urlencode({key: str(value)}, safe=",")
+            if key == "cid" else urlencode(
+                {key: str(value)}, safe=":/" if key == "url" else ",",
+            )
             for key, value in params.items()
         )
         line = f"heos://{command}" + (f"?{query}" if query else "") + "\r\n"
@@ -368,6 +370,15 @@ class HeosControlClient(HeosReadClient):
             params["cid"] = parent_cid
         params.update(mid=mid, name=name)
         self.request("browse/play_stream", **params)
+
+    def play_local_url(self, pid: str, url: str) -> None:
+        """Use HEOS Play URL for a file served on the local network."""
+        address = urlsplit(url)
+        if (not pid or address.scheme != "http" or not address.hostname
+                or address.username or address.password or not address.path):
+            raise ValueError("Brakuje lokalnego adresu pliku HEOS.")
+        _local_address(address.hostname)
+        self.request("browse/play_stream", pid=pid, url=url)
 
     def play_preset(self, pid: str, position: int) -> None:
         """Play a HEOS Favorite by its current one-based server position."""

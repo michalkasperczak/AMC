@@ -9,9 +9,9 @@ from amc_wx_lite.heos_source import (
 
 def test_targets_keep_group_leader_and_hide_group_members():
     players = [
-        {"pid": 11, "name": "Salon", "model": "Denon Home 200"},
+        {"pid": 11, "name": "Salon", "model": "Denon Home 200", "ip": "192.168.1.11"},
         {"pid": 12, "name": "Kuchnia", "model": "Denon Home 200"},
-        {"pid": 13, "name": "Gabinet", "model": "Denon Home 150"},
+        {"pid": 13, "name": "Gabinet", "model": "Denon Home 150", "ip": "8.8.8.8"},
     ]
     groups = [{"gid": 90, "name": "Parter", "players": [
         {"pid": 11, "role": "leader"}, {"pid": 12, "role": "member"},
@@ -21,6 +21,8 @@ def test_targets_keep_group_leader_and_hide_group_members():
         ("Parter", "grupa", "11"), ("Gabinet", "urządzenie", "13"),
     ]
     assert rows[0].member_ids == ("11", "12")
+    assert rows[0].address == "192.168.1.11"
+    assert rows[1].address == ""
     assert all("90" not in row.title and "11" not in row.title for row in rows)
 
 

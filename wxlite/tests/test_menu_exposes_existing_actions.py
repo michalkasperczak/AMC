@@ -27,6 +27,7 @@ from amc_wx_lite.shortcuts import (
     APPLE_MUSIC_SESSION_VIEW,
     FILES_SESSION_VIEW,
     FRONTIER_SMART_SESSION_VIEW,
+    HEOS_SESSION_VIEW,
     RADIOARCHIWISTA_SESSION_VIEW,
     LIST_VIEW,
     MUSIC_CATEGORY_SHORTCUTS,
@@ -187,6 +188,7 @@ def test_shortcut_shown_in_menu_is_the_shortcut_that_really_works() -> None:
         WIIM_PLAYER_VIEW,
         SONOS_SESSION_VIEW,
         SONOS_OWN_STREAMS_VIEW,
+        HEOS_SESSION_VIEW,
         PLAYER_VIEW,
     ):
         for chord, action in table.items():

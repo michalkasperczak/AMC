@@ -349,7 +349,7 @@ def all_actions(
         ))
     if SPOTIFY in internal:
         actions.extend((RecognitionAction(
-            "spotify.amc.track", f"{subject}, utwór — znajdź w Spotify",
+            "spotify.amc.track", f"{subject}, utwór — pokaż w albumie Spotify",
             "show_amc",
             SPOTIFY, "track", quick=True,
         ),
@@ -364,7 +364,7 @@ def all_actions(
         ))
     if TIDAL in internal:
         actions.extend((RecognitionAction(
-            "tidal.amc.track", f"{subject}, utwór — znajdź w TIDAL", "show_amc",
+            "tidal.amc.track", f"{subject}, utwór — pokaż w albumie TIDAL", "show_amc",
             TIDAL, "track", quick=True,
         ),
         RecognitionAction(

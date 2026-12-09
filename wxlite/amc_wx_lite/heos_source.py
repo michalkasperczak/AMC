@@ -8,10 +8,11 @@ with device responses and with protocol fakes.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 from dataclasses import dataclass
 from urllib.parse import parse_qs
 
-from .heos_client import queue_fingerprint
+from .heos_client import _local_address, queue_fingerprint
 
 
 def _text(value: object) -> str:
@@ -40,6 +41,7 @@ class HeosTarget:
     player_id: str
     group_id: str = ""
     member_ids: tuple[str, ...] = ()
+    address: str = ""
 
     @property
     def kind_label(self) -> str:
@@ -69,6 +71,7 @@ class HeosItem:
     parent_container_id: str = ""
     media_type: str = ""
     preset_position: int | None = None
+    playback_source_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +81,7 @@ class HeosQueueItem:
     detail: str
     queue_id: str
     fingerprint: str
+    media_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +95,9 @@ class HeosStatus:
     volume: int | None
     muted: bool | None
     media_type: str
+    source_id: str = ""
+    media_id: str = ""
+    queue_id: str = ""
 
     def spoken_label(self) -> str:
         parts = [self.title]
@@ -137,6 +144,9 @@ def playback_status(play: object, media: object, volume: object, mute: object) -
         volume=level,
         muted=muted,
         media_type=_text(details.get("type")),
+        source_id=_id(details.get("sid")),
+        media_id=_id(details.get("mid")),
+        queue_id=_id(details.get("qid")),
     )
 
 
@@ -145,6 +155,16 @@ def target_choices(players: object, groups: object) -> tuple[HeosTarget, ...]:
 
     if not isinstance(players, list) or not isinstance(groups, list):
         raise ValueError("HEOS nie zwrócił listy urządzeń i grup.")
+    addresses: dict[str, str] = {}
+    for player in players:
+        if not isinstance(player, dict):
+            continue
+        address = _text(player.get("ip"))
+        try:
+            if address and isinstance(ipaddress.ip_address(address), ipaddress.IPv4Address):
+                addresses[_id(player.get("pid"))] = _local_address(address)
+        except ValueError:
+            continue
     choices: list[HeosTarget] = []
     grouped: set[str] = set()
     for group in groups:
@@ -168,6 +188,7 @@ def target_choices(players: object, groups: object) -> tuple[HeosTarget, ...]:
             player_id=leader,
             group_id=gid,
             member_ids=members,
+            address=addresses.get(leader, ""),
         ))
     for player in players:
         if not isinstance(player, dict):
@@ -179,6 +200,7 @@ def target_choices(players: object, groups: object) -> tuple[HeosTarget, ...]:
             item_id=_key("player", pid),
             title=_text(player.get("name")) or _text(player.get("model")) or "Urządzenie HEOS",
             player_id=pid,
+            address=addresses.get(pid, ""),
         ))
     return tuple(choices)
 
@@ -258,6 +280,7 @@ def catalog_items(source_id: str, container_id: str | None, payload: object, *,
             child_source_id=child_sid,
             parent_container_id=parent,
             media_type=kind,
+            playback_source_id=(_id(raw.get("sid")) or sid),
             preset_position=start + index + 1 if sid == "1028" and not parent and kind == "station" else None,
         ))
     return tuple(result)
@@ -285,5 +308,6 @@ def queue_items(payload: object) -> tuple[HeosQueueItem, ...]:
             detail=detail,
             queue_id=qid,
             fingerprint=fingerprint,
+            media_id=_id(raw.get("mid")),
         ))
     return tuple(result)

@@ -564,6 +564,7 @@ def build_menus(
         )
         for slot, session in enumerate(ordered_sessions, start=1)
     )
+    heos_file = command_presentation(Action.HEOS_OPEN_LOCAL_FILE)
     files = Menu(
         "&Pliki",
         (
@@ -574,6 +575,8 @@ def build_menus(
             # widoczna pozycja przejelaby gest przed resolverem sesji.
             MenuItem("Otwórz &plik", Action.OPEN_FILE_DIALOG, shortcut="Ctrl+O",
                      accelerator=False, visible_sessions=FILE_OPEN_SESSIONS),
+            MenuItem(heos_file.menu_label, heos_file.action, shortcut=heos_file.shortcut,
+                     accelerator=False, visible_sessions=(SessionId.HEOS,)),
             MenuItem("Otwórz &folder", Action.OPEN_FOLDER_DIALOG,
                      shortcut="Ctrl+Shift+O", visible_sessions=FILES_ONLY),
             MenuItem(
