@@ -1180,6 +1180,19 @@ def build_menus(
                 visible_sessions=TIDAL_ONLY,
             ),
             MenuItem(
+                "Dodaj do playlist Apple Music…",
+                Action.MANAGE_PLAYLIST_MEMBERSHIP,
+                shortcut="Ctrl+Shift+P",
+                accelerator=False,
+                needs_playlist_item=True,
+                visible_sessions=APPLE_MUSIC_ONLY,
+            ),
+            MenuItem(
+                command_presentation(Action.ADD_PLAYLIST_TRACKS_FROM_FILE).menu_label,
+                Action.ADD_PLAYLIST_TRACKS_FROM_FILE,
+                visible_sessions=(SessionId.SPOTIFY, SessionId.TIDAL),
+            ),
+            MenuItem(
                 "Dodaj lub usuń z kolejki (&Q)",
                 Action.ADD_TO_QUEUE,
                 shortcut="Ctrl+Shift+Q",

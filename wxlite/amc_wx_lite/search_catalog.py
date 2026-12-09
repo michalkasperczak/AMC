@@ -136,7 +136,14 @@ def matches(entry: SearchEntry, words: tuple[str, ...]) -> bool:
         row.detail,
         entry.session_label,
     )))
-    return all(word in searchable for word in words)
+    if all(word in searchable for word in words):
+        return True
+    if row.kind != "track" or not row.artist_name:
+        return False
+    # Local track metadata follows the same punctuation rules as ranking.
+    music_words = _music_match_key(" ".join(words)).split()
+    music_metadata = _music_match_key(f"{row.artist_name} {row.title}")
+    return bool(music_words) and all(word in music_metadata for word in music_words)
 
 
 def search(entries: list[SearchEntry], query: str) -> list[SearchEntry]:
@@ -154,6 +161,16 @@ def search(entries: list[SearchEntry], query: str) -> list[SearchEntry]:
         seen.add(identity)
         result.append(entry)
     return result
+
+
+def _music_match_key(value: str) -> str:
+    """Compare artist and title fields while tolerating dictation punctuation."""
+
+    text = normalize_search_text(value).replace("ł", "l")
+    text = text.translate(str.maketrans("", "", "'’‘ʼ"))
+    return " ".join(
+        "".join(char if char.isalnum() else " " for char in text).split()
+    )
 
 
 _RESULT_KIND_ORDER = {
@@ -176,10 +193,9 @@ def order_search_results(
 ) -> list[SearchEntry]:
     """Shared order for every current and future search source.
 
-    Exact title hits lead their kind; otherwise the provider's order remains
-    stable. The entries themselves are unchanged, including their navigation
-    targets and addresses. New adapters only need to use the common Row.kind
-    values; no provider-specific result sorting belongs in the GUI.
+    Within each service an exact artist and title pair promotes the track.
+    For other queries, kinds keep their established order and exact titles
+    lead their kind. Equal results retain the provider's order.
     """
 
     session_rank = {session: index for index, session in enumerate(sessions)}
@@ -197,10 +213,27 @@ def order_search_results(
             return 2
         return 3
 
+    music_term = _music_match_key(query)
+
+    def music_pair_rank(entry: SearchEntry) -> int:
+        row = entry.row
+        if " " not in music_term or row.kind != "track" or not row.artist_name:
+            return 1
+        title = _music_match_key(row.title)
+        if not title:
+            return 1
+        credits = (row.artist_name, *row.artist_name.split(", "))
+        for credit in credits:
+            artist = _music_match_key(credit)
+            if artist and music_term in (f"{artist} {title}", f"{title} {artist}"):
+                return 0
+        return 1
+
     return sorted(
         entries,
         key=lambda entry: (
             session_rank.get(entry.session_id, len(session_rank)),
+            music_pair_rank(entry),
             _RESULT_KIND_ORDER.get(entry.row.kind, 4),
             title_rank(entry),
         ),

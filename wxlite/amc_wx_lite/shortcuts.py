@@ -150,6 +150,7 @@ class Action(Enum):
     TOGGLE_FAVORITE = "action.favorite.toggle"
     TOGGLE_RADIO_LIBRARY = "radio.library.toggle"
     MANAGE_PLAYLIST_MEMBERSHIP = "action.playlists.membership"
+    ADD_PLAYLIST_TRACKS_FROM_FILE = "action.playlists.addFromFile"
     TIDAL_TOGGLE_LIBRARY = "tidal.library.toggle"
     TIDAL_TOGGLE_FAVORITE = "tidal.favorite.toggle"
     APPLE_MUSIC_TOGGLE_LIBRARY = "appleMusic.library.toggle"
@@ -652,10 +653,18 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
             "w usłudze domyślnej, potem w drugiej oraz kopiowanie linku Apple Music. "
             "W AMC Test Ctrl+Shift+L zmienia Bibliotekę albumu, Ctrl+Shift+U Ulubione utworu "
             "Spotify lub TIDAL; Ctrl+Shift+C kopiuje dokładny albo nazwany link wyszukiwania. "
-            "Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
+            "Po prawej strzałce menu propozycji pozwala zapisać utwór w Bibliotece "
+            "Spotify lub TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
         ),
         "Ctrl+Alt+S",
         "Rozpoznan&e utwory…",
+    ),
+    Action.ADD_PLAYLIST_TRACKS_FROM_FILE: CommandPresentation(
+        Action.ADD_PLAYLIST_TRACKS_FROM_FILE,
+        "Dodaj utwory z pliku do playlisty…",
+        "Wczytaj spis utworów, sprawdź dopasowania i wybierz playlistę bieżącej usługi",
+        "",
+        "Dodaj &utwory z pliku do playlisty…",
     ),
     Action.SELECT_YOUTUBE_VARIANT: CommandPresentation(
         Action.SELECT_YOUTUBE_VARIANT,
@@ -861,6 +870,7 @@ SESSION_INDEPENDENT_ACTIONS = frozenset({
 # TIDAL ma dwa tory odtwarzania. Polecenia lokalnego silnika sa dostepne
 # wylacznie podczas natywnego odtwarzania w AMC Test (druga bramka ponizej).
 TIDAL_SUPPORTED_ACTIONS = frozenset({
+    Action.ADD_PLAYLIST_TRACKS_FROM_FILE,
     Action.CAST_SESSION, Action.MIRROR_SESSION,
     Action.PREVIOUS_CAST_OUTPUT, Action.NEXT_CAST_OUTPUT,
     *SESSION_INDEPENDENT_ACTIONS,
@@ -1040,6 +1050,7 @@ TIDAL_NATIVE_ONLY_ACTIONS = frozenset({
 # Czysty kontrakt jednej sesji Spotify. Jawna lista blokuje przypadkowe
 # skierowanie operacji lokalnych plików albo innej usługi do jej kontrolera.
 SPOTIFY_SUPPORTED_ACTIONS = frozenset({
+    Action.ADD_PLAYLIST_TRACKS_FROM_FILE,
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SESSION_FILES,
     Action.SESSION_LISTEN,
@@ -1185,6 +1196,7 @@ SPOTIFY_SUPPORTED_ACTIONS = frozenset({
 # bieżącą sesją oficjalnej aplikacji Windows. Ten sam zbiór zasila menu,
 # paletę i dispatcher.
 APPLE_MUSIC_SUPPORTED_ACTIONS = frozenset({
+    Action.MANAGE_PLAYLIST_MEMBERSHIP,
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SESSION_FILES,
     Action.SESSION_LISTEN,
@@ -2215,6 +2227,7 @@ SPOTIFY_SESSION_VIEW: dict[str, Action] = {
 
 
 APPLE_MUSIC_SESSION_VIEW: dict[str, Action] = {
+    "Ctrl+Shift+P": Action.MANAGE_PLAYLIST_MEMBERSHIP,
     "Ctrl+F5": Action.SESSION_CONFIGURE_CURRENT,
     "Ctrl+Shift+L": Action.APPLE_MUSIC_TOGGLE_LIBRARY,
     "Shift+Prior": Action.QUEUE_PREVIOUS,
@@ -3074,7 +3087,8 @@ def _help_entries() -> list[tuple[str, str, Action]]:
             "w usłudze domyślnej, potem w drugiej oraz kopiowanie linku Apple Music. "
             "W AMC Test Ctrl+Shift+L zmienia Bibliotekę albumu, Ctrl+Shift+U Ulubione utworu "
             "Spotify lub TIDAL; Ctrl+Shift+C kopiuje dokładny albo nazwany link wyszukiwania. "
-            "Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
+            "Po prawej strzałce menu propozycji pozwala zapisać utwór w Bibliotece "
+            "Spotify lub TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
         ),
         Action.GO_TO_RELATED_PODCAST: (
             "Pokaż podcast lub kanał wybranego odcinka. Enter otwiera cel"
@@ -3662,14 +3676,22 @@ def describe_action(
         and (session_label or "").casefold() == "spotify"
     ):
         return i18n.command_description(
-            action.value, "Dodaj do playlist Spotify lub utwórz playlistę. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
+            action.value, "Dodaj do playlist Spotify lub utwórz playlistę. Polecenie działa także na pasujących wynikach wyszukiwania. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
         )
     if (
         action is Action.MANAGE_PLAYLIST_MEMBERSHIP
         and (session_label or "").casefold() == "tidal"
     ):
         return i18n.command_description(
-            action.value, "Dodaj do playlist TIDAL lub utwórz playlistę. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
+            action.value, "Dodaj do playlist TIDAL lub utwórz playlistę. Polecenie działa także na pasujących wynikach wyszukiwania. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
+        )
+    if (
+        action is Action.MANAGE_PLAYLIST_MEMBERSHIP
+        and (session_label or "").casefold() == "apple music"
+    ):
+        return i18n.command_description(
+            action.value, "Dodaj utwory do edytowalnej playlisty Apple Music. "
+            "Polecenie działa także na liście wyników wyszukiwania",
         )
     for _chord, label, candidate in _help_entries():
         if candidate is action:

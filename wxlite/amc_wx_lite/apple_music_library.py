@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import importlib
+from itertools import groupby
 import re
 from typing import Callable
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
@@ -20,6 +21,8 @@ from .apple_music_credentials import (
 )
 from .apple_music_source import AppleMusicRecord, records_from_resources
 from .list_model import Row
+from .music_playlist_write import PlaylistAppendResult
+from .service_picker import ServiceDestination
 from .profile_layout import ProfileLayout
 from .release_profile import TEST_PROFILE_ID, ReleaseProfile, current_profile
 
@@ -171,6 +174,7 @@ class AppleMusicLibraryClient:
     def __init__(self, client: object) -> None:
         self._client = client
         self._storefront_code: str | None = None
+        self._created_playlists: dict[str, AppleMusicRecord] = {}
 
     def _catalog_base(self) -> str:
         if self._storefront_code is None:
@@ -570,6 +574,100 @@ class AppleMusicLibraryClient:
         except Exception:
             raise AppleMusicLibraryError() from None
 
+    @staticmethod
+    def _all_records(read_page) -> tuple[AppleMusicRecord, ...]:
+        result = []
+        cursor = None
+        seen = set()
+        while True:
+            page = read_page(cursor)
+            result.extend(page.records)
+            cursor = page.next_cursor
+            if cursor is None:
+                return tuple(result)
+            if cursor in seen:
+                raise AppleMusicLibraryError()
+            seen.add(cursor)
+
+    def editable_playlist_records(self) -> dict[str, AppleMusicRecord]:
+        rows = self._all_records(lambda cursor: self.view_page("playlists", cursor=cursor))
+        return {
+            entry.target.resource_id: entry
+            for entry in rows if entry.target.can_edit
+        }
+
+    def editable_playlist_targets(self) -> dict[str, ServiceDestination]:
+        return {
+            identity: ServiceDestination(identity, entry.row.title, entry.row.title)
+            for identity, entry in self.editable_playlist_records().items()
+        }
+
+    def create_playlist(self, name: str) -> ServiceDestination:
+        try:
+            created = records_from_resources([self._client.playlist_create(name)])
+            if len(created) != 1 or not created[0].target.can_edit:
+                raise AppleMusicLibraryMutationError()
+            record = created[0]
+            self._created_playlists[record.target.resource_id] = record
+            return ServiceDestination(record.target.resource_id, record.row.title, record.row.title)
+        except Exception:
+            raise AppleMusicLibraryMutationError() from None
+
+    def append_playlists(
+        self, ids: list[str], records: tuple[AppleMusicRecord, ...],
+    ) -> tuple[tuple[str, PlaylistAppendResult], ...]:
+        identities = dict.fromkeys(
+            identity for record in records if (identity := playlist_song_identity(record))
+        )
+        if not identities:
+            raise AppleMusicLibraryMutationError()
+        targets = self.editable_playlist_records()
+        results = []
+        for playlist_id in dict.fromkeys(ids):
+            created = self._created_playlists.pop(playlist_id, None)
+            target = targets.get(playlist_id) or created
+            if target is None:
+                results.append((playlist_id, PlaylistAppendResult(
+                    "Playlista Apple Music jest niedostępna do edycji", 0, 0, len(identities),
+                )))
+                continue
+            title = target.row.title
+            try:
+                before = set() if created is target else self._playlist_song_identities(target)
+            except AppleMusicLibraryError:
+                results.append((playlist_id, PlaylistAppendResult(title, 0, 0, len(identities))))
+                continue
+            additions = [identity for identity in identities if identity not in before]
+            count = 0
+            for kind, group in groupby(additions, key=lambda value: value[0]):
+                item_ids = [identity for _, identity in group]
+                for start in range(0, len(item_ids), 50):
+                    batch = item_ids[start:start + 50]
+                    try:
+                        self._client.playlist_add_tracks(playlist_id, batch, track_kind=kind)
+                    except Exception:
+                        break
+                    count += len(batch)
+                else:
+                    continue
+                break
+            if count != len(additions):
+                try:
+                    after = self._playlist_song_identities(target)
+                    count = max(count, sum(identity in after for identity in additions))
+                except AppleMusicLibraryError:
+                    pass
+            results.append((playlist_id, PlaylistAppendResult(
+                title, count, len(identities) - len(additions), len(additions) - count,
+            )))
+        return tuple(results)
+
+    def _playlist_song_identities(self, playlist: AppleMusicRecord) -> set[tuple[str, str]]:
+        records = self._all_records(
+            lambda cursor: self.playlist_tracks_page(playlist, cursor=cursor)
+        )
+        return {identity for record in records if (identity := playlist_song_identity(record))}
+
     def toggle_library(
         self, record: AppleMusicRecord
     ) -> AppleMusicLibraryMutation:
@@ -618,6 +716,15 @@ class AppleMusicLibraryClient:
         self.close()
 
 
+def playlist_song_identity(record: AppleMusicRecord | None) -> tuple[str, str] | None:
+    if record is None or record.target.resource_type not in {"songs", "library-songs"}:
+        return None
+    target = record.target
+    if target.catalog_id:
+        return "songs", target.catalog_id
+    return target.resource_type, target.resource_id
+
+
 def library_membership_direction(record: AppleMusicRecord | None) -> str | None:
     """Return the supported direction without leaking provider identity."""
 
@@ -645,7 +752,7 @@ def open_apple_music_library(
     store: AppleMusicCredentialStore | None = None,
     client_module: object | None = None,
 ) -> AppleMusicLibraryClient:
-    """Open the read-only adapter only for an already connected AMC Test."""
+    """Open the adapter only for an already connected AMC Test."""
 
     selected = profile or current_profile()
     if selected.profile_id != TEST_PROFILE_ID:

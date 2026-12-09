@@ -107,6 +107,26 @@ def test_search_results_group_each_service_and_put_exact_artist_first() -> None:
     assert ordered[-1] is entries[0]
 
 
+def test_artist_and_title_lead_their_service_in_local_and_catalog_results() -> None:
+    sessions = (SessionId.FILES, SessionId.SPOTIFY, SessionId.TIDAL)
+    entries = [
+        row
+        for session in sessions
+        for row in (
+            entry(session, "artist", "Michael Bublé", kind="artist"),
+            entry(session, "wrong", "It's Beginning to Look a Lot like Christmas", artist="Other"),
+            entry(session, "right", "It's Beginning to Look a Lot like Christmas", artist="Michael Bublé"),
+        )
+    ]
+    for query in (
+        "Michael Buble It's Beginning to Look a Lot like Christmas",
+        "Michael Bublé – It’s Beginning to Look a Lot like Christmas",
+    ):
+        ordered = order_search_results(entries, query, sessions)
+        assert [row.row.item_id for row in ordered] == ["right", "artist", "wrong"] * 3
+        assert [row.row.item_id for row in search(entries, query)] == ["right"] * 3
+
+
 def test_every_session_inherits_the_same_result_kind_order() -> None:
     for session in SessionId:
         entries = [

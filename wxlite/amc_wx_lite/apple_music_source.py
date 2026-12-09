@@ -56,6 +56,7 @@ class AppleMusicTarget:
     from_library: bool = field(default=False, repr=False)
     can_play: bool = field(default=False, repr=False)
     available_audio_variants: tuple[str, ...] = field(default=(), repr=False)
+    can_edit: bool = field(default=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -248,6 +249,7 @@ def _record(entry: object) -> AppleMusicRecord | None:
         catalog_id=catalog_id,
         from_library=resource_type.startswith("library-"),
         can_play=can_play,
+        can_edit=resource_type == "library-playlists" and attributes.get("canEdit") is True,
         available_audio_variants=_audio_variants(attributes.get("audioTraits")),
     )
     return AppleMusicRecord(row=row, target=target)

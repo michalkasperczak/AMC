@@ -432,12 +432,22 @@ def all_actions(
     return tuple(actions)
 
 
+def save_track_action(service: str) -> RecognitionAction | None:
+    if service not in DEFAULT_SERVICES:
+        return None
+    return RecognitionAction(
+        f"{service}.library.track", f"Zapisz utwór w Bibliotece {service_label(service)}",
+        "save_library", service, "track",
+    )
+
+
 def quick_actions(
     entry: dict,
     default_service: object,
     *,
     internal_services: tuple[str, ...] = DEFAULT_SERVICES,
     apple_music_enabled: bool = True,
+    include_both_albums: bool = False,
 ) -> tuple[RecognitionAction, ...]:
     actions = tuple(
         action
@@ -456,6 +466,16 @@ def quick_actions(
         other: 1,
         APPLE_MUSIC: 2,
     }
+    if include_both_albums:
+        album_services = {action.service for action in actions if action.entity == "album"}
+        actions += tuple(
+            RecognitionAction(
+                f"{service}.proposal.album", f"Album — sprawdź w {service_label(service)}",
+                "show_amc", service, "album", quick=True,
+            )
+            for service in (default, other)
+            if service in internal_services and service not in album_services
+        )
     entity_order = {"track": 0, "album": 1, "artist": 2}
     return tuple(sorted(
         actions,

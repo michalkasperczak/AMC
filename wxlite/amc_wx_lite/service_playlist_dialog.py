@@ -87,7 +87,7 @@ class SpotifyPlaylistNameDialog(wx.Dialog):
         self.visibility.SetName(f"Widoczność playlisty {provider}")
         self.visibility.SetSelection(0)
         grid.Add(self.visibility, 1, wx.EXPAND)
-        if provider == "TIDAL":
+        if provider != "Spotify":
             visibility_label.Hide()
             self.visibility.Hide()
         self.validation = wx.StaticText(panel, label="Wpisz nazwę playlisty")
@@ -259,7 +259,7 @@ class SpotifyPlaylistDialog(wx.Dialog):
 
     def _create(self, _event: object | None = None) -> None:
         provider = getattr(self, "provider", "Spotify")
-        if provider not in ("Spotify", "TIDAL"):
+        if provider not in ("Spotify", "TIDAL", "Apple Music"):
             provider = "Spotify"
         name_dialog = (
             SpotifyPlaylistNameDialog(self)

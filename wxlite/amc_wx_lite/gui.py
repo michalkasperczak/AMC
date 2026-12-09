@@ -31,6 +31,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -59,6 +60,14 @@ from .automatic_track_announcements import (
     should_announce as should_announce_automatic_track,
 )
 from .async_gate import BackgroundRunner, StaleResultGate
+from .music_playlist_import import (
+    TrackProposal, TrackRequest, proposal_for, read_track_list, track_label,
+)
+from .music_playlist_review import MusicPlaylistReviewDialog
+from .music_playlist_write import (
+    PlaylistWriteError, append_streaming_playlists, streaming_playlist_targets,
+)
+from .recognition_actions import save_track_action as recognition_save_track_action
 from .audio_clip import (
     AudioEditSettingsReadError,
     AudioClipContext,
@@ -336,6 +345,7 @@ if "session.apple-music" in _RELEASE_PROFILE.capabilities:
         AppleMusicRelationChoice,
         library_membership_direction,
         open_apple_music_library,
+        playlist_song_identity,
         read_apple_music_batch,
         search_failure_message,
     )
@@ -2555,6 +2565,26 @@ class CommandPaletteDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
 
+_PLAYLIST_ITEM_KINDS = {
+    SessionId.FILES: {"track"},
+    SessionId.RADIO: {"station"},
+    SessionId.PODCASTS: {"episode"},
+    SessionId.SPOTIFY: {"track", "episode"},
+    SessionId.TIDAL: {"track", "video", "album"},
+    SessionId.APPLE_MUSIC: {"track"},
+}
+_ACCOUNT_PLAYLIST_SESSIONS = frozenset((SessionId.SPOTIFY, SessionId.TIDAL, SessionId.APPLE_MUSIC))
+
+
+def _playlist_accepts_row(session: SessionId, row: Row | None) -> bool:
+    return bool(
+        row is not None
+        and row.item_id
+        and row.kind in _PLAYLIST_ITEM_KINDS.get(session, ())
+        and (session not in _ACCOUNT_PLAYLIST_SESSIONS or row.service_id)
+    )
+
+
 class SearchDialog(wx.Dialog):
     """Native, screen-reader-friendly search window.
 
@@ -2585,6 +2615,8 @@ class SearchDialog(wx.Dialog):
         playback_cue: Callable[[SearchEntry], None] | None = None,
         playback_state_position: Callable[[], str] | None = None,
         quick_information: Callable[[SearchEntry], str] | None = None,
+        playlist_command: Callable[[list[SearchEntry]], CommandPaletteEntry | None] | None = None,
+        playlist_shortcut: str = "Ctrl+Shift+P",
         detailed_hints: bool = False,
     ) -> None:
         mode = (
@@ -2607,6 +2639,8 @@ class SearchDialog(wx.Dialog):
         self._playback_cue = playback_cue or (lambda _entry: None)
         self._playback_state_position = playback_state_position or (lambda: "before")
         self._quick_information = quick_information
+        self._playlist_command = playlist_command
+        self._playlist_shortcut = playlist_shortcut
         self._history_index = -1
         self._browsing_history = False
         self._applying_history = False
@@ -2652,6 +2686,7 @@ class SearchDialog(wx.Dialog):
             "i dostępne warianty audio. "
             "Ctrl+C kopiuje nazwę, Ctrl+Shift+C kopiuje dostępny link. "
             "Alt+Enter podaje informacje o wyniku. "
+            "Na utworze menu kontekstowe otwiera dodawanie do playlist Apple Music. "
             "Ctrl+L otwiera Bibliotekę. Escape zamyka okno."
         )
         self.results.SetHelpText(
@@ -2666,6 +2701,7 @@ class SearchDialog(wx.Dialog):
                 "wyników. Ctrl+Shift+U zmienia stan Ulubionych tam, gdzie jest to "
                 "dostępne. Ctrl+C na zapisanym odcinku Podcastów kopiuje tytuł, "
                 "pełny opis i zapisane linki; Ctrl+Shift+C kopiuje sam adres. "
+                "Menu kontekstowe pokazuje polecenie playlist dla zgodnych wyników. "
                 "Ctrl+L zamyka wyszukiwanie i otwiera Bibliotekę. "
                 "Escape zamyka okno."
             )
@@ -2716,6 +2752,7 @@ class SearchDialog(wx.Dialog):
         self.query.Bind(wx.EVT_KEY_DOWN, self._on_query_key)
         self.query.Bind(wx.EVT_TEXT, self._on_query_text)
         self.results.Bind(wx.EVT_KEY_DOWN, self._on_results_key)
+        self.results.Bind(wx.EVT_CONTEXT_MENU, self._on_playlist_context_menu)
         self.results.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self._on_result_activated)
         self.results.Bind(wx.EVT_LIST_ITEM_FOCUSED, self._on_result_focused)
         self.relations.Bind(wx.EVT_KEY_DOWN, self._on_relations_key)
@@ -2953,6 +2990,13 @@ class SearchDialog(wx.Dialog):
                     "Dla jednego działania wybierz wyniki z tej samej usługi"
                 )
                 return
+            if (
+                action is SearchResultAction.PLAYLIST
+                and len(sessions) == 1
+                and sessions <= _ACCOUNT_PLAYLIST_SESSIONS
+            ):
+                self._execute_direct_action(selected, action, self)
+                return
             if len(locations) > 1:
                 self.announcer.say(
                     "Dla jednego działania wybierz wyniki z tej samej listy"
@@ -2972,6 +3016,27 @@ class SearchDialog(wx.Dialog):
             self._execute_direct_action(self.selected_results, action, self)
             return
         self.EndModal(wx.ID_OK)
+
+    def _on_playlist_context_menu(self, _event: wx.ContextMenuEvent) -> None:
+        if self._playlist_command is None:
+            return
+        command = self._playlist_command(self._selected_entries())
+        if command is None:
+            return
+        menu = wx.Menu()
+        try:
+            label = command.name
+            if command.shortcut:
+                label += f" ({command.shortcut})"
+            item = menu.Append(wx.ID_ANY, label)
+            menu.Bind(
+                wx.EVT_MENU,
+                lambda _event: self._complete_selected(SearchResultAction.PLAYLIST),
+                item,
+            )
+            self.results.PopupMenu(menu)
+        finally:
+            menu.Destroy()
 
     def _open_selected(self) -> None:
         self._complete_selected(SearchResultAction.OPEN)
@@ -3136,9 +3201,18 @@ class SearchDialog(wx.Dialog):
         if ctrl and shift and code in (ord("L"), ord("l")):
             self._complete_selected(SearchResultAction.LIBRARY)
             return
-        if ctrl and shift and code in (ord("P"), ord("p")) and not alt:
+        if chord_from_event(event).canonical == getattr(self, "_playlist_shortcut", "Ctrl+Shift+P"):
             self._complete_selected(SearchResultAction.PLAYLIST)
             return
+        if ctrl and not (shift or alt) and code == wx.WXK_F1:
+            resolve_command = getattr(self, "_playlist_command", None)
+            if resolve_command is not None:
+                entries = self._selected_entries()
+                command = resolve_command(entries)
+                if command is not None:
+                    description = describe_action(command.action, entries[0].session_label)
+                    self.announcer.say(f"{command.label}. {description}")
+                    return
         if ctrl and shift and alt and code in (ord("P"), ord("p")):
             self._complete_selected(SearchResultAction.PRESET)
             return
@@ -8322,6 +8396,9 @@ class RecognitionActionsWindow(wx.Frame):
         change_membership,
         detailed_hints: bool,
         finished: Callable[[bool], None],
+        playlist_proposal=None,
+        submit_proposal=None,
+        save_track=None,
     ) -> None:
         style = (
             wx.DEFAULT_FRAME_STYLE
@@ -8339,6 +8416,12 @@ class RecognitionActionsWindow(wx.Frame):
         self._resolve_action = resolve_action
         self._execute_action = execute_action
         self._change_membership_action = change_membership
+        self._playlist_proposal = playlist_proposal
+        self._submit_proposal = submit_proposal
+        self._save_track_action = save_track
+        self._playlist_proposals = {}
+        self._action_labels = [action.label for action in actions]
+        self._track_choice = None
         self._finished = finished
         self._closing = False
 
@@ -8354,9 +8437,12 @@ class RecognitionActionsWindow(wx.Frame):
             "Enter wykonuje działanie; dla Apple Music kopiuje link. "
             "Ctrl+C kopiuje nazwę działania, "
             "Ctrl+Shift+C kopiuje jego łącze. "
-            + membership_hint + "Strzałka w lewo lub Escape wraca."
+            + membership_hint
+            + ("Menu kontekstowe na utworze pozwala zapisać go w Bibliotece usługi. "
+               if save_track is not None else "")
+            + "Strzałka w lewo lub Escape wraca."
         )
-        self.actions = wx.ListBox(panel, choices=[action.label for action in actions])
+        self.actions = wx.ListBox(panel, choices=self._action_labels)
         self.actions.SetName("Najważniejsze działania dla rozpoznanego utworu")
         self.actions.SetHelpText(hint if detailed_hints else "")
         layout.Add(self.actions, 1, wx.ALL | wx.EXPAND, 10)
@@ -8374,12 +8460,94 @@ class RecognitionActionsWindow(wx.Frame):
             self.actions.SetSelection(0)
         self.actions.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.actions.Bind(wx.EVT_LISTBOX_DCLICK, self._on_activate)
+        self.actions.Bind(wx.EVT_CONTEXT_MENU, self._show_track_save_menu)
         self.Bind(wx.EVT_CLOSE, self._on_close)
 
     def show_for_keyboard(self) -> None:
         self.Show()
         self.Raise()
         wx.CallAfter(self.actions.SetFocus)
+        if self._submit_proposal is not None and self._playlist_proposal is not None:
+            for service in dict.fromkeys(
+                action.service for action in self._actions if action.service in DEFAULT_SERVICES
+                and action.operation == "show_amc"
+            ):
+                self._load_playlist_proposal(service)
+
+    def _load_playlist_proposal(self, service: str) -> None:
+        def loaded(proposal):
+            if self._closing or not LiteFrame._search_dialog_alive(self):
+                return
+            self._playlist_proposals[service] = proposal
+            for index, action in enumerate(self._actions):
+                if action.service != service or action.operation != "show_amc":
+                    continue
+                track = proposal.exact
+                if action.entity == "track":
+                    if track is not None:
+                        label = f"{track_label(track)}, proponowany utwór w {recognition_service_label(service)}"
+                    else:
+                        label = f"{action.label}, " + (
+                            "kilka propozycji do sprawdzenia" if proposal.candidates else "brak propozycji"
+                        )
+                elif action.entity == "album" and track is not None and track.related_album_title:
+                    label = f"{track.related_album_title}, proponowany album w {recognition_service_label(service)}"
+                else:
+                    continue
+                self._action_labels[index] = label
+                if self._track_choice is None:
+                    self.actions.SetString(index, label)
+
+        self._submit_proposal(
+            f"recognition-track-preview:{id(self)}:{service}",
+            lambda: self._playlist_proposal(self._entry, service),
+            loaded, lambda _error: None,
+        )
+
+    def _show_track_save_menu(self, _event) -> None:
+        if self._track_choice is not None:
+            return
+        action = self._selected_action()
+        if self._save_track_action is None or action is None or action.operation != "show_amc":
+            return
+        command = recognition_save_track_action(action.service) if action.entity == "track" else None
+        proposal = self._playlist_proposals.get(action.service)
+        if command is None or proposal is None or not proposal.candidates:
+            return
+        track = proposal.exact
+        menu = wx.Menu()
+        try:
+            label = command.label if track is not None else "Wybierz nagranie do zapisania…"
+            item = menu.Append(wx.ID_ANY, label)
+            menu.Bind(wx.EVT_MENU, lambda _event: self._choose_track_to_save(command, proposal), item)
+            self.actions.PopupMenu(menu)
+        finally:
+            menu.Destroy()
+
+    def _choose_track_to_save(self, action, proposal) -> None:
+        if proposal.exact is None:
+            self._track_choice = (action, proposal.candidates, self.actions.GetSelection())
+            self.actions.Set([track_label(row) for row in proposal.candidates])
+            self.actions.SetName("Wybierz nagranie do zapisania w Bibliotece")
+            self.actions.SetSelection(0)
+            self.actions.SetFocus()
+            self._set_status("Enter wybiera nagranie, Escape wraca do propozycji.")
+            return
+        self._save_proposed_track(action, proposal.exact)
+
+    def _finish_track_choice(self, *, append: bool) -> None:
+        action, candidates, original_index = self._track_choice
+        index = self.actions.GetSelection()
+        self._track_choice = None
+        self.actions.Set(self._action_labels)
+        self.actions.SetName("Najważniejsze działania dla rozpoznanego utworu")
+        self.actions.SetSelection(original_index)
+        self.actions.SetFocus()
+        if append and 0 <= index < len(candidates):
+            self._save_proposed_track(action, candidates[index])
+
+    def _save_proposed_track(self, action, track: Row) -> None:
+        self._save_track_action(action.service, track, announce=self._membership_status)
 
     def _finish(self, executed: bool) -> None:
         if self._closing:
@@ -8518,6 +8686,14 @@ class RecognitionActionsWindow(wx.Frame):
 
     def _on_key(self, event: wx.KeyEvent) -> None:
         chord = chord_from_event(event).canonical
+        if getattr(self, "_track_choice", None) is not None:
+            if chord == "Return":
+                self._finish_track_choice(append=True)
+            elif chord in ("Left", "Escape"):
+                self._finish_track_choice(append=False)
+            else:
+                event.Skip()
+            return
         if chord == "Ctrl+Shift+C":
             self._copy_link()
         elif chord == "Ctrl+Shift+L":
@@ -8534,7 +8710,10 @@ class RecognitionActionsWindow(wx.Frame):
             event.Skip()
 
     def _on_activate(self, _event: wx.CommandEvent) -> None:
-        self._activate()
+        if self._track_choice is not None:
+            self._finish_track_choice(append=True)
+        else:
+            self._activate()
 
 
 class RadioClipDialog(wx.Dialog):
@@ -8740,6 +8919,8 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         detailed_hints: bool,
         finished: Callable[[], None],
         internal_services: tuple[str, ...] = DEFAULT_SERVICES,
+        playlist_proposal=None,
+        save_track=None,
     ) -> None:
         super().__init__(parent, title="Rozpoznane utwory", size=(760, 540))
         self._entries = entries
@@ -8748,6 +8929,8 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         self._submit = submit
         self._resolve_match = resolve_match
         self._change_membership_action = change_membership
+        self._playlist_proposal = playlist_proposal
+        self._save_track_action = save_track
         self._clip_info = clip_info
         self._clip_save = clip_save
         self._clip_preview = clip_preview
@@ -8774,6 +8957,7 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
                 "albo nazwany link wyszukiwania. "
                 "Ctrl+Shift+L zapisuje album utworu w Bibliotece, "
                 "Ctrl+Shift+U zmienia Ulubione. "
+                "Po prawej strzałce menu na utworze zapisuje go w Bibliotece Spotify lub TIDAL. "
                 "Przycisk Sprawdź fragment pozwala odsłuchać i zapisać dźwięk z bufora. "
                 "Alt+strzałka w górę lub w dół zmienia kolejność, Delete usuwa. "
                 "Tab przechodzi do filtra stacji."
@@ -9182,7 +9366,11 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
                 apple_music_enabled=(
                     "session.apple-music" in current_profile().capabilities
                 ),
+                include_both_albums=getattr(self, "_playlist_proposal", None) is not None,
             ),
+            playlist_proposal=getattr(self, "_playlist_proposal", None),
+            submit_proposal=self._submit,
+            save_track=getattr(self, "_save_track_action", None),
             copy_to_clipboard=self._copy_to_clipboard,
             resolve_action=self._resolve_action,
             execute_action=execute,
@@ -12003,6 +12191,8 @@ class LiteFrame(wx.Frame):
         # Zdalne listy wyboru używają jednego mechanizmu, ale osobnych partycji
         # usługi i konta. Cache przyspiesza dialog; nie zatwierdza zapisu.
         self._service_destination_cache = ServiceDestinationCache()
+        self._playlist_file_pending = False
+        self._playlist_write_lock = threading.Lock()
         self._last_podcast_progress_error: str | None = None
         self._recording_history_persist_error = False
         self._audio_clip_export_in_progress = False
@@ -12698,13 +12888,6 @@ class LiteFrame(wx.Frame):
             SessionId.PODCASTS: {"podcast", "episode"},
             SessionId.TIDAL: {"track", "video"},
         }
-        playlist_kinds = {
-            SessionId.FILES: {"track"},
-            SessionId.RADIO: {"station"},
-            SessionId.PODCASTS: {"episode"},
-            SessionId.SPOTIFY: {"track", "episode"},
-            SessionId.TIDAL: {"track", "video", "album"},
-        }
         playlist_contents = (
             session.view is View.LIST
             and bool(session.library_playlist_id)
@@ -13025,17 +13208,19 @@ class LiteFrame(wx.Frame):
             ):
                 enabled = False
             if entry.needs_playlist_item and not (
-                selected_kind in playlist_kinds.get(self.navigator.active, set())
-                and (
-                    self.navigator.active is not SessionId.TIDAL
-                    or selected_row is not None
-                    and bool(selected_row.item_id)
-                    and bool(selected_row.service_id)
-                )
+                _playlist_accepts_row(self.navigator.active, selected_row)
                 or self.navigator.active is SessionId.TIDAL
                 and LiteFrame._open_service_album_row(
                     self.navigator.active, session
                 ) is not None
+            ):
+                enabled = False
+            if entry.needs_playlist_item and self.navigator.active is SessionId.APPLE_MUSIC and (
+                selected_row is None or not LiteFrame._apple_playlist_records(self, (selected_row,))
+            ):
+                enabled = False
+            if entry.action is Action.ADD_PLAYLIST_TRACKS_FROM_FILE and (
+                getattr(self, "client", None) is None or getattr(self, "_playlist_file_pending", False)
             ):
                 enabled = False
             if entry.needs_spotify_album and not (
@@ -13764,6 +13949,10 @@ class LiteFrame(wx.Frame):
             ),
             choose_relation=self._choose_search_result_relation,
             execute_direct_action=self._execute_search_dialog_action,
+            playlist_command=lambda entries: LiteFrame._search_playlist_command(self, entries),
+            playlist_shortcut=getattr(self, "shortcut_overrides", {}).get(
+                Action.MANAGE_PLAYLIST_MEMBERSHIP, "Ctrl+Shift+P",
+            ),
             open_library=lambda: self._dispatch(Action.VIEW_LIBRARY),
             copy_text=self._to_clipboard,
             podcast_clipboard_blocks=self.podcasts.clipboard_blocks,
@@ -13908,6 +14097,36 @@ class LiteFrame(wx.Frame):
         )
         return None
 
+    def _search_playlist_command(
+        self, entries: list[SearchEntry],
+    ) -> CommandPaletteEntry | None:
+        if not entries or self._playlist_membership_pending:
+            return None
+        session = entries[0].session_id
+        if session is not SessionId.APPLE_MUSIC and self.client is None:
+            return None
+        if session.value not in current_profile().session_ids or any(
+            entry.session_id is not session
+            or not _playlist_accepts_row(session, entry.row)
+            or (entry.remote_kind and session not in _ACCOUNT_PLAYLIST_SESSIONS)
+            for entry in entries
+        ):
+            return None
+        if session is SessionId.APPLE_MUSIC and not LiteFrame._apple_playlist_records(
+            self, tuple(entry.row for entry in entries),
+        ):
+            return None
+        if session not in _ACCOUNT_PLAYLIST_SESSIONS and len({
+            (entry.source_view, entry.parent_id) for entry in entries
+        }) > 1:
+            return None
+        return next((
+            entry for entry in command_entries_for_session(
+                session, shortcut_overrides=getattr(self, "shortcut_overrides", {}),
+            )
+            if entry.action is Action.MANAGE_PLAYLIST_MEMBERSHIP
+        ), None)
+
     def _execute_search_dialog_action(
         self,
         entries: list[SearchEntry],
@@ -13921,6 +14140,23 @@ class LiteFrame(wx.Frame):
                 dialog.announcer.say(message)
             else:
                 self.announcer.say(message)
+
+        if action is SearchResultAction.PLAYLIST:
+            if LiteFrame._search_playlist_command(self, entries) is None:
+                announce("Wybierz pozycje, które można dodać do playlist jednej usługi")
+                return
+            rows = tuple(entry.row for entry in entries)
+            if entries[0].session_id is SessionId.SPOTIFY:
+                self._manage_spotify_playlist_membership(
+                    selected_rows=rows, search_dialog=dialog,
+                )
+            elif entries[0].session_id is SessionId.TIDAL:
+                self._manage_tidal_playlist_membership(
+                    selected_rows=rows, search_dialog=dialog,
+                )
+            elif entries[0].session_id is SessionId.APPLE_MUSIC:
+                self._manage_apple_music_playlist(rows, search_dialog=dialog)
+            return
 
         remote = [entry for entry in entries if entry.remote_kind]
         if remote and len(remote) != len(entries):
@@ -18324,6 +18560,7 @@ class LiteFrame(wx.Frame):
         def done(result) -> None:
             self._apple_music_pages.clear()
             self._apple_music_records.clear()
+            self._service_destination_cache.invalidate("appleMusic:playlists")
             self.announcer.say(result.message)
             if self.navigator.active is SessionId.APPLE_MUSIC:
                 self._run(self.navigator.open_apple_music_root())
@@ -19866,6 +20103,8 @@ class LiteFrame(wx.Frame):
             self._toggle_radio_library()
         elif action is Action.MANAGE_PLAYLIST_MEMBERSHIP:
             self._manage_playlist_membership()
+        elif action is Action.ADD_PLAYLIST_TRACKS_FROM_FILE:
+            self._add_playlist_tracks_from_file()
         elif action in (
             Action.TIDAL_TOGGLE_LIBRARY,
             Action.TIDAL_TOGGLE_FAVORITE,
@@ -36716,6 +36955,9 @@ class LiteFrame(wx.Frame):
         if active is SessionId.TIDAL:
             self._manage_tidal_playlist_membership()
             return
+        if active is SessionId.APPLE_MUSIC:
+            self._manage_apple_music_playlist()
+            return
         supported = {
             SessionId.FILES: ("local", "track", "Wybierz plik"),
             SessionId.RADIO: ("radio", "station", "Wybierz stację radiową"),
@@ -36808,27 +37050,49 @@ class LiteFrame(wx.Frame):
 
         self.runner.submit("playlist-membership-load", load, loaded, load_failed)
 
-    def _manage_tidal_playlist_membership(self) -> None:
+    def _account_playlist_dialog_context(
+        self, search_dialog: SearchDialog | None,
+    ) -> tuple[wx.Window, Callable[[str], None], Callable[[], None]]:
+        if search_dialog is None:
+            return self, self.announcer.say, lambda: self._restore_focus_after_dialog()
+
+        def announce(message: str) -> None:
+            if LiteFrame._search_dialog_alive(search_dialog):
+                search_dialog.announcer.say(message)
+            else:
+                self.announcer.say(message)
+
+        def restore_focus() -> None:
+            if LiteFrame._search_dialog_alive(search_dialog):
+                search_dialog.results.SetFocus()
+
+        return search_dialog, announce, restore_focus
+
+    def _manage_tidal_playlist_membership(
+        self, *,
+        selected_rows: tuple[Row, ...] | None = None,
+        search_dialog: SearchDialog | None = None,
+    ) -> None:
         """Add tracks, videos or a complete album to account playlists."""
+        parent, announce, restore_focus = LiteFrame._account_playlist_dialog_context(
+            self, search_dialog,
+        )
         destination_scope = "tidal:playlists"
         destination_cache = getattr(self, "_service_destination_cache", None)
         if not isinstance(destination_cache, ServiceDestinationCache):
             destination_cache = ServiceDestinationCache()
             self._service_destination_cache = destination_cache
         if self._playlist_membership_pending:
-            self.announcer.say("Zmiana playlist TIDAL już trwa")
+            announce("Zmiana playlist TIDAL już trwa")
             return
         client = self.client
         if client is None:
-            self.announcer.say("Silnik nie działa, nie mogę otworzyć playlist TIDAL")
+            announce("Silnik nie działa, nie mogę otworzyć playlist TIDAL")
             return
-        rows = [
-            row for row in self._selected_action_rows()
-            if row.kind in {"track", "video", "album"}
-            and row.item_id and row.service_id
-        ]
+        candidates = self._selected_action_rows() if selected_rows is None else selected_rows
+        rows = [row for row in candidates if _playlist_accepts_row(SessionId.TIDAL, row)]
         if not rows:
-            self.announcer.say("Do playlisty TIDAL wybierz utwór, wideo albo album")
+            announce("Do playlisty TIDAL wybierz utwór, wideo albo album")
             return
         items = [{
             "itemId": row.item_id,
@@ -36841,6 +37105,9 @@ class LiteFrame(wx.Frame):
         self._playlist_membership_pending = True
 
         def open_dialog() -> None:
+            if search_dialog is not None and not LiteFrame._search_dialog_alive(search_dialog):
+                self._playlist_membership_pending = False
+                return
             try:
                 show_dialog()
             except Exception as error:
@@ -36848,8 +37115,8 @@ class LiteFrame(wx.Frame):
                 store = getattr(self, "store", None)
                 if isinstance(store, StateStore):
                     _append_frontend_log(store, f"Okno playlist TIDAL: {type(error).__name__}")
-                self._restore_focus_after_dialog()
-                self.announcer.say(i18n.tr("tidal.playlists.openFailed"))
+                restore_focus()
+                announce(i18n.tr("tidal.playlists.openFailed"))
 
         def show_dialog() -> None:
             selected_ids = set(remembered_destination_ids(
@@ -36862,15 +37129,15 @@ class LiteFrame(wx.Frame):
                 selected=destination.destination_id in selected_ids,
             ) for destination in destination_cache.snapshot(destination_scope)]
             with SpotifyPlaylistDialog(
-                self, choices=choices, target_label=target_label, provider="TIDAL"
+                parent, choices=choices, target_label=target_label, provider="TIDAL"
             ) as dialog:
                 if dialog.ShowModal() != wx.ID_OK:
                     self._playlist_membership_pending = False
-                    self._restore_focus_after_dialog()
+                    restore_focus()
                     return
                 selected = dialog.selected_playlist_ids
                 new_names = [name for name, _ in dialog.new_playlists]
-            self._restore_focus_after_dialog()
+            restore_focus()
 
             def save() -> dict:
                 failures = []
@@ -36895,9 +37162,10 @@ class LiteFrame(wx.Frame):
                 result = None
                 if selected:
                     try:
-                        result = client.tidal_playlist_add_items(
-                            list(dict.fromkeys(selected)), items
-                        )
+                        with getattr(self, "_playlist_write_lock", nullcontext()):
+                            result = client.tidal_playlist_add_items(
+                                list(dict.fromkeys(selected)), items
+                            )
                     except Exception as error:
                         failures.append(f"Nie dodano utworów do playlist TIDAL: {error}")
                 return {"result": result, "failures": failures,
@@ -36927,12 +37195,12 @@ class LiteFrame(wx.Frame):
                                 store.save(state)
                             except (OSError, TypeError, ValueError):
                                 pass
-                self.announcer.say(" ".join([message, *failures]).strip()
+                announce(" ".join([message, *failures]).strip()
                                    or "Playlisty TIDAL bez zmian")
 
             def failed(error: Exception) -> None:
                 self._playlist_membership_pending = False
-                self.announcer.say(f"Nie zapisano playlist TIDAL: {error}")
+                announce(f"Nie zapisano playlist TIDAL: {error}")
 
             self.runner.submit("tidal-playlist-save", save, saved, failed)
 
@@ -36940,7 +37208,7 @@ class LiteFrame(wx.Frame):
             raw = payload.get("items") if isinstance(payload, dict) else None
             if not isinstance(raw, list):
                 self._playlist_membership_pending = False
-                self.announcer.say("Nie udało się odczytać playlist TIDAL")
+                announce("Nie udało się odczytać playlist TIDAL")
                 return
             destinations = []
             for entry in raw:
@@ -36957,12 +37225,12 @@ class LiteFrame(wx.Frame):
 
         def load_failed(error: Exception) -> None:
             self._playlist_membership_pending = False
-            self.announcer.say(f"Nie mogę odczytać playlist TIDAL: {error}")
+            announce(f"Nie mogę odczytać playlist TIDAL: {error}")
 
         if destination_cache.has_snapshot(destination_scope):
             open_dialog()
             return
-        self.announcer.say("Pobieram playlisty TIDAL")
+        announce("Pobieram playlisty TIDAL")
         self.runner.submit(
             "tidal-playlist-load",
             lambda: client.tidal_collection_view("playlists"),
@@ -36970,26 +37238,31 @@ class LiteFrame(wx.Frame):
             load_failed,
         )
 
-    def _manage_spotify_playlist_membership(self) -> None:
+    def _manage_spotify_playlist_membership(
+        self, *,
+        selected_rows: tuple[Row, ...] | None = None,
+        search_dialog: SearchDialog | None = None,
+    ) -> None:
         """Ctrl+Shift+P: natywne playlisty konta Spotify, bez odtwarzania list."""
+        parent, announce, restore_focus = LiteFrame._account_playlist_dialog_context(
+            self, search_dialog,
+        )
         destination_scope = "spotify:playlists"
         destination_cache = getattr(self, "_service_destination_cache", None)
         if not isinstance(destination_cache, ServiceDestinationCache):
             destination_cache = ServiceDestinationCache()
             self._service_destination_cache = destination_cache
         if self._playlist_membership_pending:
-            self.announcer.say("Zmiana playlist Spotify już trwa")
+            announce("Zmiana playlist Spotify już trwa")
             return
         client = self.client
         if client is None:
-            self.announcer.say("Silnik nie działa, nie mogę otworzyć playlist Spotify")
+            announce("Silnik nie działa, nie mogę otworzyć playlist Spotify")
             return
-        rows = [
-            row for row in self._selected_action_rows()
-            if row.kind in {"track", "episode"} and row.item_id and row.service_id
-        ]
+        candidates = self._selected_action_rows() if selected_rows is None else selected_rows
+        rows = [row for row in candidates if _playlist_accepts_row(SessionId.SPOTIFY, row)]
         if not rows:
-            self.announcer.say("Do playlisty Spotify wybierz utwór albo odcinek")
+            announce("Do playlisty Spotify wybierz utwór albo odcinek")
             return
         items = [
             {
@@ -37018,20 +37291,23 @@ class LiteFrame(wx.Frame):
             ]
 
         def open_dialog() -> None:
+            if search_dialog is not None and not LiteFrame._search_dialog_alive(search_dialog):
+                self._playlist_membership_pending = False
+                return
             with SpotifyPlaylistDialog(
-                self,
+                parent,
                 choices=cached_choices(),
                 target_label=target_label,
             ) as dialog:
                 if dialog.ShowModal() != wx.ID_OK:
                     self._playlist_membership_pending = False
-                    self._restore_focus_after_dialog()
+                    restore_focus()
                     return
                 playlist_ids = dialog.selected_playlist_ids
                 new_playlists = dialog.new_playlists
-            self._restore_focus_after_dialog()
+            restore_focus()
 
-            self.announcer.say(
+            announce(
                 "Tworzę playlistę Spotify i dodaję wybrane elementy"
                 if new_playlists
                 else "Dodaję wybrane elementy do playlist Spotify"
@@ -37085,7 +37361,8 @@ class LiteFrame(wx.Frame):
                 confirmed_selected: list[str] = []
                 if selected:
                     try:
-                        result = client.spotify_playlist_add_items(selected, items)
+                        with getattr(self, "_playlist_write_lock", nullcontext()):
+                            result = client.spotify_playlist_add_items(selected, items)
                         if isinstance(result, dict):
                             message = str(result.get("message") or "").strip()
                             if message:
@@ -37161,11 +37438,11 @@ class LiteFrame(wx.Frame):
                     completion = " ".join(failures)
                 else:
                     completion = " ".join(messages) or "Playlisty Spotify bez zmian"
-                self.announcer.say(completion)
+                announce(completion)
 
             def save_failed(error: Exception) -> None:
                 self._playlist_membership_pending = False
-                self.announcer.say(f"Nie zapisano playlist Spotify: {error}")
+                announce(f"Nie zapisano playlist Spotify: {error}")
 
             self.runner.submit("spotify-playlist-save", save, saved, save_failed)
 
@@ -37174,7 +37451,7 @@ class LiteFrame(wx.Frame):
                 choices = spotify_playlist_choices_from_payload(payload)
             except SpotifyPlaylistPayloadError as error:
                 self._playlist_membership_pending = False
-                self.announcer.say(str(error))
+                announce(str(error))
                 return
             destination_cache.replace(
                 destination_scope,
@@ -37191,18 +37468,261 @@ class LiteFrame(wx.Frame):
 
         def load_failed(error: Exception) -> None:
             self._playlist_membership_pending = False
-            self.announcer.say(f"Nie mogę odczytać playlist Spotify: {error}")
+            announce(f"Nie mogę odczytać playlist Spotify: {error}")
 
         if destination_cache.has_snapshot(destination_scope):
             open_dialog()
             return
-        self.announcer.say("Pobieram playlisty Spotify")
+        announce("Pobieram playlisty Spotify")
         self.runner.submit(
             "spotify-playlist-load",
             client.spotify_playlist_targets,
             loaded,
             load_failed,
         )
+
+    @staticmethod
+    def _catalogue_playlist_tracks(client, service: str, query: str) -> tuple[Row, ...]:
+        if service == SPOTIFY:
+            result = spotify_container_result_from_payload(client.spotify_search(query))
+            if result.warning:
+                raise PlaylistWriteError(result.warning)
+        else:
+            result = container_result_from_host(client.tidal_search(query))
+        return tuple(result.rows)
+
+    def _add_playlist_tracks_from_file(self) -> None:
+        session = self.navigator.active
+        client = self.client
+        if session not in (SessionId.SPOTIFY, SessionId.TIDAL) or client is None:
+            self.announcer.say("Wybierz sesję Spotify lub TIDAL z dostępnym katalogiem.")
+            return
+        if self._playlist_file_pending or self._playlist_membership_pending:
+            self.announcer.say("Dodawanie do playlisty już trwa.")
+            return
+        with wx.FileDialog(
+            self, "Wybierz plik z listą utworów", wildcard="Pliki tekstowe (*.txt)|*.txt",
+            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+        ) as dialog:
+            path = dialog.GetPath() if dialog.ShowModal() == wx.ID_OK else None
+        self._restore_focus_after_dialog()
+        if path is None:
+            return
+        provider = SESSION_LABELS[session]
+        self._playlist_file_pending = True
+        self.announcer.say(f"Sprawdzam utwory z pliku w {provider}.")
+
+        def lookup(query):
+            return LiteFrame._catalogue_playlist_tracks(client, session.value, query)
+
+        def work():
+            requests = read_track_list(path)
+            proposals = []
+            error = ""
+            for request in requests:
+                try:
+                    proposals.append(proposal_for(request, lookup, spotify=session is SessionId.SPOTIFY))
+                except (HostError, HostUnavailable, PlaylistWriteError, ValueError):
+                    error = "Wyszukiwanie przerwano z powodu błędu katalogu."
+                    break
+            return tuple(proposals), len(requests), error
+
+        def loaded(payload):
+            self._playlist_file_pending = False
+            proposals, count, warning = payload
+            if not proposals:
+                self.announcer.say(warning or "Plik nie zawiera utworów.")
+                return
+            if warning:
+                self.announcer.say(f"{warning} Sprawdzono {len(proposals)} z {count} wierszy.")
+            with MusicPlaylistReviewDialog(self, provider, proposals) as review:
+                rows = review.selected_rows if review.ShowModal() == wx.ID_OK else ()
+            self._restore_focus_after_dialog()
+            if rows:
+                self._choose_matched_playlist(session.value, rows)
+
+        def failed(error):
+            self._playlist_file_pending = False
+            self.announcer.say(
+                str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError)
+                else "Nie udało się odczytać pliku z utworami."
+            )
+
+        self.runner.submit("playlist-tracks-file", work, loaded, failed)
+
+    def _choose_matched_playlist(
+        self, service: str, rows: tuple,
+        *, origin=None, focus=None, announce=None, finished=None,
+    ) -> None:
+        """One destination picker for reviewed text, recognition and Apple Music."""
+        finished = finished or (lambda: None)
+        announce = announce or self.announcer.say
+        focus = focus or self._restore_focus_after_dialog
+        parent = self if origin is None else origin
+        client = self.client
+        if self._playlist_membership_pending or (service != APPLE_MUSIC and client is None):
+            announce("Zapis do playlisty jest teraz niedostępny.")
+            finished()
+            return
+        if not rows:
+            finished()
+            return
+        provider = recognition_service_label(service)
+        scope = f"{service}:playlists"
+        cache = self._service_destination_cache
+        self._playlist_membership_pending = True
+        target_label = (rows[0].row.title if service == APPLE_MUSIC else rows[0].title
+                        ) if len(rows) == 1 else format_item_count(len(rows))
+
+        def release():
+            self._playlist_membership_pending = False
+            finished()
+
+        def failure(error):
+            cache.invalidate(scope)
+            message = (
+                str(error) if isinstance(error, (HostError, HostUnavailable, PlaylistWriteError))
+                or service == APPLE_MUSIC and isinstance(error, AppleMusicLibraryError)
+                else f"Nie udało się przygotować playlist {provider}."
+            )
+            announce(message)
+            release()
+
+        def load():
+            if service == APPLE_MUSIC:
+                with open_apple_music_library(self.layout) as library:
+                    return library.editable_playlist_targets()
+            return streaming_playlist_targets(client, service)
+
+        def create_stream(name, is_public):
+            if service == SPOTIFY:
+                result = client.spotify_playlist_create(name, is_public=is_public)
+                choices = spotify_playlist_choices_from_payload({"playlists": [result["playlist"]]})
+                choice = choices[0]
+                return ServiceDestination(choice.playlist_id, choice.name, choice.description)
+            result = client.tidal_playlist_create(name)["playlist"]
+            return ServiceDestination(result["externalId"], result["title"], result["title"])
+
+        def save(targets, new_playlists):
+            created, failures = [], []
+            with self._playlist_write_lock:
+                if service == APPLE_MUSIC:
+                    with open_apple_music_library(self.layout) as library:
+                        for name, _ in new_playlists:
+                            try:
+                                created.append(library.create_playlist(name))
+                            except AppleMusicLibraryError:
+                                failures.append(f"Utworzenie playlisty {name} bez potwierdzenia.")
+                        targets.extend(entry.destination_id for entry in created)
+                        outcome = library.append_playlists(targets, rows) if targets else ()
+                else:
+                    for name, is_public in new_playlists:
+                        try:
+                            created.append(create_stream(name, is_public))
+                        except Exception:
+                            failures.append(f"Utworzenie playlisty {name} bez potwierdzenia.")
+                    targets.extend(entry.destination_id for entry in created)
+                    outcome = append_streaming_playlists(client, service, targets, rows) if targets else ()
+            return created, failures, outcome
+
+        def saved(payload):
+            created, failures, outcome = payload
+            cache.merge_confirmed(scope, created)
+            confirmed = [identity for identity, result in outcome if result.missing == 0]
+            if confirmed:
+                remember_destination_ids(self.state, scope, confirmed)
+                self._save_state()
+            if any(result.missing for _, result in outcome):
+                cache.invalidate(scope)
+            announce(" ".join([*(result.message for _, result in outcome), *failures])
+                     or f"Brak zmian w playlistach {provider}.")
+            release()
+
+        def choose():
+            if origin is not None and not LiteFrame._search_dialog_alive(origin):
+                release()
+                return
+            selected = set(remembered_destination_ids(self.state, scope))
+            choices = [
+                SpotifyPlaylistChoice(
+                    item.destination_id, item.name, item.accessible_label,
+                    selected=item.destination_id in selected,
+                )
+                for item in cache.snapshot(scope)
+            ]
+            with SpotifyPlaylistDialog(
+                parent, choices=choices, target_label=target_label, provider=provider,
+            ) as dialog:
+                if dialog.ShowModal() != wx.ID_OK:
+                    focus()
+                    release()
+                    return
+                targets, new_playlists = dialog.selected_playlist_ids, dialog.new_playlists
+            focus()
+            announce(f"Zapisuję wybrane pozycje w {provider}.")
+            self.runner.submit(
+                "matched-playlist-save", lambda: save(targets, new_playlists), saved, failure,
+            )
+
+        def loaded(targets):
+            cache.replace(scope, list(targets.values()))
+            choose()
+
+        if cache.has_snapshot(scope):
+            choose()
+        else:
+            announce(f"Pobieram playlisty {provider}.")
+            self.runner.submit("matched-playlist-targets", load, loaded, failure)
+
+    def _apple_playlist_records(self, rows: tuple[Row, ...]) -> tuple:
+        records = tuple(
+            self._apple_music_records.get(row.item_id) for row in rows
+        )
+        return records if records and all(playlist_song_identity(record) for record in records) else ()
+
+    def _manage_apple_music_playlist(
+        self, rows: tuple[Row, ...] | None = None, *, search_dialog: SearchDialog | None = None,
+    ) -> None:
+        if "session.apple-music" not in current_profile().capabilities:
+            return
+        _, announce, focus = LiteFrame._account_playlist_dialog_context(self, search_dialog)
+        records = self._apple_playlist_records(tuple(self._selected_action_rows()) if rows is None else rows)
+        if not records:
+            announce("Wybierz utwory Apple Music.")
+            return
+        self._choose_matched_playlist(
+            APPLE_MUSIC, records, origin=search_dialog, focus=focus, announce=announce,
+        )
+
+    def _recognition_track_proposal(self, entry: dict, service: str) -> TrackProposal:
+        client = self.client
+        if client is None:
+            raise HostUnavailable("Silnik nie jest gotowy")
+        return proposal_for(
+            TrackRequest.recognized(entry),
+            lambda query: LiteFrame._catalogue_playlist_tracks(client, service, query),
+            spotify=service == SPOTIFY,
+        )
+
+    def _save_recognized_track(
+        self, service: str, track: Row, *, announce: Callable[[str], None],
+    ) -> None:
+        """A song saved to the service's library is a favorite, with an explicit add."""
+        if service not in DEFAULT_SERVICES or f"session.{service}" not in current_profile().capabilities:
+            return
+        if track.kind != "track" or not track.item_id or not track.service_id:
+            announce("Wybierz rozpoznany utwór z katalogu usługi.")
+            return
+        if service == SPOTIFY:
+            entry = SearchEntry(SessionId.SPOTIFY, track, remote_kind="spotifyCatalog")
+            self._change_spotify_search_result_membership(
+                [entry], favorite=True, add=True, announce=announce,
+            )
+        else:
+            entry = SearchEntry(SessionId.TIDAL, track, remote_kind="tidalCatalog")
+            self._change_tidal_search_result_membership(
+                [entry], favorite=True, add=True, announce=announce,
+            )
 
     def _toggle_profile_favorite(self) -> None:
         """Ctrl+Shift+U dla lokalnych plików i stacji radiowych."""
@@ -42185,6 +42705,7 @@ class LiteFrame(wx.Frame):
             else:
                 wx.CallAfter(self._execute_recognition_action, *requested_action)
 
+        can_resolve_playlists = getattr(self, "client", None) is not None
         dialog = RadioRecognitionHistoryDialog(
             self,
             self.state.recognized_tracks,
@@ -42193,6 +42714,8 @@ class LiteFrame(wx.Frame):
             submit=self.runner.submit,
             resolve_match=self._resolve_recognition_match,
             change_membership=self._change_recognition_membership,
+            playlist_proposal=self._recognition_track_proposal if can_resolve_playlists else None,
+            save_track=self._save_recognized_track if can_resolve_playlists else None,
             clip_info=lambda token: self.client.radio_recognition_clip_info(token),
             clip_save=lambda token, first, last, path, save_format:
                 self.client.save_radio_recognition_clip(token, first, last, path, save_format),
@@ -43860,6 +44383,12 @@ class LiteFrame(wx.Frame):
         )
 
     def _action_available_in_active_session(self, action: Action) -> bool:
+        if action is Action.MANAGE_PLAYLIST_MEMBERSHIP and self.navigator.active is SessionId.APPLE_MUSIC:
+            row = self.navigator.session.model.selected_row
+            return bool(
+                "session.apple-music" in current_profile().capabilities
+                and row and LiteFrame._apple_playlist_records(self, (row,))
+            )
         if action is Action.REFRESH_RADIO_STREAM:
             return self._can_refresh_selected_radio_stream()
         if action in RECORDING_HISTORY_SHORTCUTS.values():

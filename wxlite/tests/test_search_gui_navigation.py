@@ -1776,6 +1776,138 @@ def test_membership_action_keeps_search_dialog_open(
     assert dialog.selected_result is result
 
 
+@pytest.mark.parametrize("provider", [SessionId.SPOTIFY, SessionId.TIDAL])
+@pytest.mark.parametrize("profile", ["test", "public"])
+def test_search_playlist_command_opens_the_same_account_picker(
+    provider, profile, monkeypatch,
+) -> None:
+    from amc_wx_lite.release_profile import profile_from_id
+
+    monkeypatch.setattr(gui_module, "current_profile", lambda: profile_from_id(profile))
+    result = SearchEntry(
+        provider, Row("first", "Utwór", "track", service_id="catalog-id"),
+        remote_kind=f"{provider.value}Catalog",
+    )
+    saved = SearchEntry(
+        provider, Row("second", "Drugi utwór", "track", service_id="other-id"),
+        LibraryView.SPOTIFY_CONTAINER if provider is SessionId.SPOTIFY else LibraryView.TIDAL_LIBRARY,
+    )
+    calls = []
+    main_messages = []
+    search_messages = []
+
+    def load_targets(*_args):
+        calls.append("load")
+        if provider is SessionId.SPOTIFY:
+            return {"playlists": [{
+                "id": "playlists:1", "name": "Wybór", "accessibleLabel": "Wybór, prywatna",
+            }]}
+        return {"items": [{"externalId": "playlists:1", "title": "Wybór"}]}
+
+    def save_targets(playlist_ids, items):
+        calls.append(("save", playlist_ids, [item["externalId"] for item in items]))
+        return {
+            "message": "Dodano dwa utwory",
+            "playlists": [{"playlistId": "playlists:1", "failed": 0}],
+            "succeededPlaylistExternalIds": ["playlists:1"],
+        }
+
+    client = SimpleNamespace(
+        spotify_playlist_targets=load_targets,
+        tidal_collection_view=load_targets,
+        spotify_playlist_add_items=save_targets,
+        tidal_playlist_add_items=save_targets,
+    )
+    frame = SimpleNamespace(
+        client=client,
+        runner=SimpleNamespace(submit=lambda _name, work, done, _fail: done(work())),
+        _playlist_membership_pending=False,
+        announcer=SimpleNamespace(say=main_messages.append),
+        state=SimpleNamespace(service_picker_destination_ids={}),
+    )
+    picker = f"_manage_{provider.value}_playlist_membership"
+    setattr(frame, picker, lambda **kwargs: getattr(LiteFrame, picker)(frame, **kwargs))
+    dialog = SimpleNamespace(
+        _lead_entry=lambda: result,
+        _selected_entries=lambda: [result, saved],
+        _execute_direct_action=lambda rows, action, owner:
+            LiteFrame._execute_search_dialog_action(frame, rows, action, owner),
+        IsShown=lambda: True,
+        results=SimpleNamespace(SetFocus=lambda: calls.append("focus")),
+        announcer=SimpleNamespace(say=search_messages.append),
+        EndModal=lambda _result: pytest.fail("Okno wyszukiwania ma pozostać otwarte"),
+    )
+    dialog._complete_selected = lambda action: gui_module.SearchDialog._complete_selected(
+        dialog, action,
+    )
+    dialog._playlist_command = lambda entries: LiteFrame._search_playlist_command(frame, entries)
+
+    class Picker:
+        selected_playlist_ids = ["playlists:1"]
+        new_playlists = []
+
+        def __init__(self, parent, *, choices, target_label, **kwargs):
+            assert parent is dialog
+            assert target_label == "2 elementy"
+            assert len(choices) == 1
+            assert "Wybór" in choices[0].label and "playlists:1" not in choices[0].label
+            assert choices[0].selected is ("focus" in calls)
+            self.result = gui_module.wx.ID_CANCEL if "focus" in calls else gui_module.wx.ID_OK
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def ShowModal(self):
+            return self.result
+
+    monkeypatch.setattr(gui_module, "SpotifyPlaylistDialog", Picker)
+    command = LiteFrame._search_playlist_command(frame, [result, saved])
+    assert command is not None
+    assert command.action is Action.MANAGE_PLAYLIST_MEMBERSHIP
+    assert command.shortcut == "Ctrl+Shift+P"
+    assert result.session_label in command.name
+    assert "wynikach wyszukiwania" in gui_module.describe_action(command.action, result.session_label)
+    assert command in gui_module.command_entries_for_session(provider)
+
+    event = SimpleNamespace(
+        GetKeyCode=lambda: ord("P"), ControlDown=lambda: True,
+        ShiftDown=lambda: True, AltDown=lambda: False,
+    )
+    gui_module.SearchDialog._on_results_key(dialog, event)
+    gui_module.SearchDialog._on_results_key(dialog, event)
+    assert calls == [
+        "load", "focus", ("save", ["playlists:1"], ["catalog-id", "other-id"]), "focus",
+    ]
+    assert not main_messages
+    assert search_messages[-1] == "Dodano dwa utwory"
+    assert not frame._playlist_membership_pending
+    help_key = SimpleNamespace(
+        GetKeyCode=lambda: gui_module.wx.WXK_F1, ControlDown=lambda: True,
+        ShiftDown=lambda: False, AltDown=lambda: False,
+    )
+    gui_module.SearchDialog._on_results_key(dialog, help_key)
+    assert command.label in search_messages[-1]
+
+    labels = []
+    menu = SimpleNamespace(
+        Append=lambda _id, label: labels.append(label),
+        Bind=lambda *_args: None,
+        Destroy=lambda: None,
+    )
+    monkeypatch.setattr(gui_module.wx, "Menu", lambda: menu)
+    dialog.results.PopupMenu = lambda _menu: None
+    gui_module.SearchDialog._on_playlist_context_menu(dialog, None)
+    assert labels == [f"{command.name} ({command.shortcut})"]
+
+    artist = SearchEntry(provider, Row("artist", "Wykonawca", "artist", service_id="a"))
+    assert LiteFrame._search_playlist_command(frame, [result, artist]) is None
+    frame._playlist_membership_pending = True
+    assert LiteFrame._search_playlist_command(frame, [result]) is None
+
+
 def test_empty_search_library_action_keeps_dialog_and_returns_query_focus() -> None:
     calls = []
     dialog = SimpleNamespace(
