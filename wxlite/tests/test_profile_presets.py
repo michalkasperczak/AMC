@@ -571,7 +571,7 @@ def test_direct_preset_has_general_english_user_facing_name() -> None:
     for slot in range(1, 11):
         label = i18n.english_action_name(f"presets.assign.{slot}")
         assert "selected item" in label
-        assert label.endswith(f"preset {slot % 10}")
+        assert label.endswith(f"preset {slot}")
 
 
 def test_tidal_track_album_and_playlist_are_preset_targets() -> None:
