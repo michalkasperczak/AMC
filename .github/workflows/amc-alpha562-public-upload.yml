@@ -1,0 +1,70 @@
+name: AMC — dokończ przesłanie zweryfikowanego Public alpha.562
+
+on:
+  push:
+    branches: [codex/amc-alpha562-public-upload-20261211]
+    paths: [.github/workflows/amc-alpha562-public-upload.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  attach-verified-public:
+    if: github.run_attempt == '1' && github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: michalkasperczak/AMC
+      RUN_ID: '48683429476'
+      ARTIFACT_ID: '16473352697'
+      ARTIFACT_HASH: caa1ab5eb910c5fd55fb89d80e616d146497221ad27529264f4c8c85b121fa40
+      REVISION: effb8d0907324b9f7eed68eb2c750eff8c1bd66b
+      TAG: public-2026.12.11.0044
+      INSTALLER: AMC-Public-2026-12-11-0044.exe
+      INSTALLER_HASH: fa9e5de3f87a2a4bd7a86dd92e95a2d3854153bc46d838616c6ba0604231fef5
+      INSTALLER_BYTES: '134151230'
+    steps:
+      - name: Zweryfikuj istniejący szkic i dołącz instalator z GitHub Actions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh run view "$RUN_ID" --repo "$REPO" --json headSha,jobs > run.json
+          jq -e --arg rev "$REVISION" '
+            .headSha == $rev and
+            any(.jobs[]; .name == "protected-public-build" and .conclusion == "success")
+          ' run.json >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          jq -e --arg name "amc-protected-public-installer-$REVISION" --arg digest "sha256:$ARTIFACT_HASH" --argjson run "$RUN_ID" '
+            .name == $name and .digest == $digest and .workflow_run.id == $run and .expired == false
+          ' artifact.json >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > installer.zip
+          echo "$ARTIFACT_HASH  installer.zip" | sha256sum --check
+          unzip -p installer.zip "$INSTALLER" > "$INSTALLER"
+          unzip -p installer.zip "$INSTALLER.integrity.json" > integrity.json
+          echo "$INSTALLER_HASH  $INSTALLER" | sha256sum --check
+          test "$(stat -c %s "$INSTALLER")" = "$INSTALLER_BYTES"
+          gh api "repos/$REPO/releases?per_page=10" --jq ".[] | select(.tag_name == \"$TAG\")" > release.json
+          jq -e --arg rev "$REVISION" --arg tag "$TAG" '
+            .tag_name == $tag and .draft and (.prerelease | not) and .target_commitish == $rev
+          ' release.json >/dev/null
+          release_id=$(jq -er .id release.json)
+          integrity_id=$(jq -er --arg name "$INSTALLER.integrity.json" '.assets[] | select(.name == $name and .state == "uploaded") | .id' release.json)
+          manifest_id=$(jq -er '.assets[] | select(.name == "amc-update-public.json" and .state == "uploaded") | .id' release.json)
+          gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$integrity_id" > draft-integrity.json
+          gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$manifest_id" > draft-manifest.json
+          cmp integrity.json draft-integrity.json
+          jq -e --arg tag "$TAG" --arg rev "$REVISION" --arg name "$INSTALLER" --arg hash "$INSTALLER_HASH" --argjson bytes "$INSTALLER_BYTES" '
+            .tag == $tag and .profile == "public" and .version == "0.1.0-alpha.562" and .sourceRevision == $rev and
+            .installer.fileName == $name and .installer.sha256 == $hash and .installer.bytes == $bytes
+          ' draft-manifest.json >/dev/null
+          gh release upload "$TAG" "$INSTALLER" --repo "$REPO"
+          gh api "repos/$REPO/releases/$release_id" > uploaded.json
+          jq -e --arg name "$INSTALLER" --arg digest "sha256:$INSTALLER_HASH" --argjson bytes "$INSTALLER_BYTES" '
+            any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest and .size == $bytes)
+          ' uploaded.json >/dev/null
+          gh release edit "$TAG" --draft=false --repo "$REPO"
+          gh api "repos/$REPO/releases/tags/$TAG" --jq '{tag_name,draft,prerelease,html_url}'
+          test "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)" = "$REVISION"
