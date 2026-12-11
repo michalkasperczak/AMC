@@ -3,7 +3,7 @@ name: AMC — chroniona budowa Test i Public alpha.562
 on:
   push:
     branches:
-      - codex/amc-alpha562-audio-edit-20261211-r2
+      - codex/amc-alpha562-audio-edit-20261211-public-r3
     paths:
       - .github/workflows/amc-alpha562-build.yml
       - wxlite/tools/Build-AMCBundle.ps1
@@ -25,12 +25,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [public, test]
+        profile: [public]
     # Dopuszczalne jest wyłącznie pierwsze utworzenie tej jednej gałęzi.
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-alpha562-audio-edit-20261211-r2'
+      github.ref == 'refs/heads/codex/amc-alpha562-audio-edit-20261211-public-r3'
     runs-on: windows-2022
     timeout-minutes: 150
     env:
