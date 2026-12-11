@@ -98,8 +98,51 @@ public static class CloudFileAvailability
     /// the exact actor was not proven. This is separate from CanEdit:
     /// PINNED alone on ordinary NTFS must not deny edits.
     /// </summary>
-    public static bool RequiresSafeCopyForOverwrite(string path) =>
-        RequiresSafeCopyForOverwrite(File.GetAttributes(path));
+    public static bool RequiresSafeCopyForOverwrite(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        return RequiresSafeCopyForOverwrite(File.GetAttributes(fullPath))
+            || IsICloudDriveContainer(fullPath)
+            || IsWithinConfiguredSyncRoot(fullPath)
+            || IsNetworkOrCloudDrive(fullPath)
+            || IsInRegisteredCloudRoot(fullPath)
+            || (TryReadNativeMetadata(fullPath, out _, out var placeholderState)
+                && placeholderState != CfPlaceholderStateInvalid
+                && (placeholderState & CfPlaceholderStatePlaceholder) != 0);
+    }
+
+    private static readonly string[] SyncRootVariables =
+        ["OneDrive", "OneDriveConsumer", "OneDriveCommercial", "Dropbox"];
+
+    private static bool IsWithinConfiguredSyncRoot(string fullPath) =>
+        SyncRootVariables.Any(variable => IsWithinRoot(fullPath, Environment.GetEnvironmentVariable(variable)));
+
+    private static bool IsInRegisteredCloudRoot(string fullPath)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            const int basicInfo = 0;
+            return CfGetSyncRootInfoByPath(fullPath, basicInfo, out _, sizeof(long), IntPtr.Zero) == 0;
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsICloudDriveContainer(string path)
+    {
+        var segments = path.Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        // The iCloud container can temporarily look like an ordinary file
+        // while it is open. The provider's container still owns its name.
+        return segments.Any(segment => segment.StartsWith("iCloud~", StringComparison.OrdinalIgnoreCase))
+            || segments.Zip(segments.Skip(1)).Any(pair =>
+                pair.First.Equals("iCloud", StringComparison.OrdinalIgnoreCase)
+                && pair.Second.Equals("iCloudDrive", StringComparison.OrdinalIgnoreCase));
+    }
 
     public static bool RequiresSafeCopyForOverwrite(FileAttributes attributes) =>
         (attributes & FileAttributes.ReparsePoint) != 0
@@ -178,17 +221,7 @@ public static class CloudFileAvailability
             return RequiresHydration(path);
         }
 
-        foreach (var variable in new[]
-                 {
-                     "OneDrive",
-                     "OneDriveConsumer",
-                     "OneDriveCommercial",
-                     "Dropbox"
-                 })
-        {
-            var configuredRoot = Environment.GetEnvironmentVariable(variable);
-            if (IsWithinRoot(fullPath, configuredRoot)) return true;
-        }
+        if (IsWithinConfiguredSyncRoot(fullPath)) return true;
 
         var segments = fullPath.Split(
             [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
@@ -705,6 +738,10 @@ public static class CloudFileAvailability
         out uint fileSystemFlags,
         StringBuilder fileSystemNameBuffer,
         uint fileSystemNameSize);
+
+    [DllImport("cldapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int CfGetSyncRootInfoByPath(
+        string filePath, int infoClass, out long syncRootFileId, uint infoBufferLength, IntPtr returnedLength);
 
     [DllImport("cldapi.dll", ExactSpelling = true)]
     private static extern uint CfGetPlaceholderStateFromAttributeTag(

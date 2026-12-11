@@ -1838,12 +1838,11 @@ def build_menus(
             # wpisany w celowa etykiete wraz z kontekstem, ale nie jako drugi
             # akcelerator okna, ktory odebralby go liscie.
             MenuItem(
-                "Usuń zaznaczony fragment z oryginału &bez ponownego kodowania… "
-                "(Ctrl+X w odtwarzaczu)",
+                command_presentation(Action.CLIP_REMOVE).menu_label,
                 Action.CLIP_REMOVE,
                 accelerator=False,
                 needs_playback=True,
-                visible_sessions=FILES_ONLY,
+                visible_sessions=(SessionId.FILES, SessionId.PODCASTS),
             ),
             MenuItem("Wyczyść zaznaczenie fragmentu, Shift+&X", Action.CLIP_CLEAR,
                      accelerator=False, needs_playback=True,

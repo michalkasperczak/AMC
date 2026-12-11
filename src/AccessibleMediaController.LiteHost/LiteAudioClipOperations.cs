@@ -70,18 +70,6 @@ internal static class LiteAudioClipOperations
             };
         }
         var availability = CloudFileAvailability.GetEditAvailability(sourcePath);
-        if (!availability.CanEdit)
-        {
-            return new { available = false, message = availability.Message };
-        }
-        if (CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath))
-        {
-            return new
-            {
-                available = false,
-                message = CloudFileAvailability.UnsafeProviderOverwriteMessage
-            };
-        }
         if (LocalAudioFileDiscovery.IsVideoFile(sourcePath))
         {
             return new
@@ -93,9 +81,16 @@ internal static class LiteAudioClipOperations
         }
         try
         {
-            if ((File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
+            if (!availability.CanEdit)
             {
-                return new { available = false, message = "Plik źródłowy jest tylko do odczytu." };
+                if (AudioClipOriginalEditor.CanCopyUnknownSource(sourcePath, availability))
+                    return new { available = true, copyRequired = true, message = string.Empty };
+                return new { available = false, message = availability.Message };
+            }
+            if (CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath)
+                || (File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
+            {
+                return new { available = true, copyRequired = true, message = string.Empty };
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -293,6 +288,7 @@ internal static class LiteAudioClipOperations
         }
 
         var keepBackup = LiteArgs.ReadBool(args, "keepBackup", false);
+        var copyDestination = LiteArgs.ReadText(args, "copyDestination");
         var sourceName = Path.GetFileName(sourcePath);
         var (operationId, cancellation) = BeginOperation(args);
         var lastPercent = -5;
@@ -315,7 +311,8 @@ internal static class LiteAudioClipOperations
                         sourcePath,
                         TimeSpan.FromSeconds(startSeconds),
                         TimeSpan.FromSeconds(endSeconds),
-                        TimeSpan.FromSeconds(durationSeconds)),
+                        TimeSpan.FromSeconds(durationSeconds),
+                        copyDestination),
                     progress,
                     cancellation.Token,
                     keepBackup)
@@ -328,7 +325,8 @@ internal static class LiteAudioClipOperations
                 result.BackupPath,
                 result.Duration.TotalSeconds,
                 result.SampleRateHz,
-                keepBackup);
+                keepBackup,
+                copyDestination is null ? null : Path.GetFullPath(copyDestination));
         }
         catch (OperationCanceledException)
         {
@@ -478,7 +476,8 @@ internal sealed record LiteAudioClipRemovalOutcome(
     string BackupPath,
     double DurationSeconds,
     int SampleRateHz,
-    bool KeepBackup);
+    bool KeepBackup,
+    string? CopyPath);
 
 internal sealed record LiteAudioClipAppendOutcome(
     string OperationId,

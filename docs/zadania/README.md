@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+**AUDIO-EDIT 11.12.2026:** [bezpieczna kopia po edycji pliku synchronizowanego](AUDIO-EDIT-20261211-bezpieczna-kopia.md). Regresja i wydanie alpha.562.
+
 **Spotify / 08.12.2026, alpha.556.** Automatyczne przejście na domyślne wyjście Windows po utracie urządzenia. [Zachowanie i weryfikacja](SPOTIFY-WYJSCIE-DOMYSLNE-20261208.md).
 
 **Interfejs list / 08.12.2026, alpha.555.** Kosz, skok po nazwie nagrania i szybkie zmiany harmonogramu. [Zachowanie i szkic zmian](AMC-INTERFEJS-LIST-20261208.md).

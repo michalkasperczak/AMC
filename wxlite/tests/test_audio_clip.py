@@ -378,3 +378,32 @@ def test_host_client_sends_exact_append_remove_and_cancel_payloads() -> None:
             5.0,
         ),
     ]
+
+
+def test_clip_copy_uses_the_same_command_and_preserves_protocol_compatibility() -> None:
+    from amc_wx_lite.command_palette import entries_for_session
+    from amc_wx_lite.navigation import SessionId
+    from amc_wx_lite.shortcuts import command_presentation, describe_action
+
+    action = Action.CLIP_REMOVE
+    presentation = command_presentation(action)
+    assert presentation is not None
+    assert describe_action(action) == presentation.description
+    assert "zapisz kopię po edycji" in presentation.description
+    for session in (SessionId.FILES, SessionId.PODCASTS):
+        palette = entries_for_session(session, player_view=True)
+        entry = next(item for item in palette if item.action is action)
+        assert (entry.name, entry.shortcut) == (presentation.name, "Ctrl+X")
+    assert not any(item.action is action for item in entries_for_session(SessionId.RADIO))
+
+    client = object.__new__(LiteHostClient)
+    client.call = lambda op, args, timeout: (op, args, timeout)
+    params = dict(
+        source_path=r"D:\nagrane.mp3", start_seconds=13200, end_seconds=19020,
+        source_duration_seconds=19020, keep_backup=False, operation_id="clip-edit",
+    )
+    op, original, timeout = client.remove_audio_clip(**params)
+    assert op == "audio.clipRemoveOriginal" and timeout == 3600
+    _, copy, _ = client.remove_audio_clip(**params, copy_destination=r"C:\po edycji.mp3")
+    assert copy == {**original, "copyDestination": r"C:\po edycji.mp3"}
+    assert "copyDestination" not in original

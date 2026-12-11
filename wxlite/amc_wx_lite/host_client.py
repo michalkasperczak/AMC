@@ -2574,6 +2574,7 @@ class LiteHostClient:
         source_duration_seconds: float,
         keep_backup: bool,
         operation_id: str,
+        copy_destination: str | None = None,
     ) -> Any:
         """Usun zaznaczenie wspolnym edytorem pelnego AMC."""
         return self.call(
@@ -2585,6 +2586,7 @@ class LiteHostClient:
                 "sourceDurationSeconds": float(source_duration_seconds),
                 "keepBackup": bool(keep_backup),
                 "operationId": operation_id,
+                **({"copyDestination": copy_destination} if copy_destination is not None else {}),
             },
             timeout=3_600.0,
         )

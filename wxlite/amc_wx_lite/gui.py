@@ -36691,9 +36691,14 @@ class LiteFrame(wx.Frame):
                 capabilities = client.audio_clip_removal_capabilities(
                     context.source_path
                 )
-                keep_backup = resolve_keep_audio_edit_backups(
-                    self.options.keep_audio_edit_backups,
-                    self.layout.state_json
+                keep_backup = (
+                    resolve_keep_audio_edit_backups(
+                        self.options.keep_audio_edit_backups, self.layout.state_json
+                    )
+                    if isinstance(capabilities, dict)
+                    and capabilities.get("available") is True
+                    and capabilities.get("copyRequired") is not True
+                    else False
                 )
                 return capabilities, keep_backup
 
@@ -36710,6 +36715,9 @@ class LiteFrame(wx.Frame):
                         message
                         or "Usuwanie fragmentu z tego pliku jest niedostępne"
                     )
+                    return
+                if capabilities.get("copyRequired") is True:
+                    self._choose_audio_clip_copy_destination(context, selection)
                     return
                 self._confirm_audio_clip_removal(
                     context,
@@ -36767,12 +36775,36 @@ class LiteFrame(wx.Frame):
             keep_backup=keep_backup,
         )
 
+    def _choose_audio_clip_copy_destination(
+        self, context: AudioClipContext, selection: AudioClipSelection
+    ) -> None:
+        source = Path(context.source_path)
+        downloads = Path.home() / "Downloads"
+        with wx.FileDialog(
+            self,
+            "Zapisz kopię po edycji. Oryginał zostanie zachowany.",
+            defaultDir=str(downloads if downloads.is_dir() else Path.home()),
+            defaultFile=f"{source.stem} - po edycji{source.suffix}",
+            wildcard=f"Oryginalny format (*{source.suffix})|*{source.suffix}",
+            style=wx.FD_SAVE,
+        ) as dialog:
+            destination = dialog.GetPath() if dialog.ShowModal() == wx.ID_OK else None
+        self._restore_focus_after_dialog()
+        if destination is None:
+            return
+        if not Path(destination).suffix:
+            destination += source.suffix
+        self._start_audio_clip_removal(
+            context, selection, keep_backup=False, copy_destination=destination
+        )
+
     def _start_audio_clip_removal(
         self,
         context: AudioClipContext,
         selection: AudioClipSelection,
         *,
         keep_backup: bool,
+        copy_destination: str | None = None,
     ) -> None:
         client = self.client
         if client is None or not selection.is_complete:
@@ -36792,6 +36824,24 @@ class LiteFrame(wx.Frame):
             self._audio_clip_edit_percent = 100
             self._audio_clip_edit_operation_id = None
             result = payload if isinstance(payload, dict) else {}
+            if result.get("copyRequired") is True and copy_destination is None:
+                message = str(result.get("message") or "Możesz zapisać kopię po edycji.")
+                self.status_field.SetLabel(message)
+                self.status_bar.show(message)
+                self.announcer.say(message)
+                self._choose_audio_clip_copy_destination(context, selection)
+                return
+            if copy_destination is not None:
+                copy_path = result.get("copyPath")
+                if not isinstance(copy_path, str) or not copy_path:
+                    failed(RuntimeError("Nie można potwierdzić zapisu kopii."))
+                    return
+                message = f"Zapisano kopię po usunięciu fragmentu. {copy_path}"
+                self.status_field.SetLabel(message)
+                self.status_bar.show(message)
+                self.announcer.say(message)
+                self._restore_focus_after_dialog()
+                return
             raw_duration = result.get("durationSeconds")
             duration = (
                 float(raw_duration)
@@ -36834,7 +36884,11 @@ class LiteFrame(wx.Frame):
             self._audio_clip_edit_kind = None
             self._audio_clip_edit_percent = -1
             self._audio_clip_edit_operation_id = None
-            message = f"Edycja fragmentu nie została potwierdzona: {error}"
+            message = (
+                f"Nie zapisano kopii po edycji. {error}"
+                if copy_destination is not None
+                else f"Edycja fragmentu nie została potwierdzona: {error}"
+            )
             self.status_field.SetLabel(message)
             self.status_bar.show(message)
             self.announcer.say(message)
@@ -36849,6 +36903,7 @@ class LiteFrame(wx.Frame):
                 source_duration_seconds=context.duration_seconds,
                 keep_backup=keep_backup,
                 operation_id=operation_id,
+                copy_destination=copy_destination,
             ),
             done,
             failed,

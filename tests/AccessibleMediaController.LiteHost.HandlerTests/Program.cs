@@ -24,6 +24,19 @@ internal static class Program
                 return 1;
             }
         }
+        if (args.Contains("--audio-clip-save-copy", StringComparer.Ordinal))
+        {
+            try
+            {
+                AudioClipSaveCopyTests.Run().GetAwaiter().GetResult();
+                return 0;
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine(exception);
+                return 1;
+            }
+        }
         if (args.Contains("--direct-media-isolation", StringComparer.Ordinal))
         {
             DirectMediaIsolationTests.Run();

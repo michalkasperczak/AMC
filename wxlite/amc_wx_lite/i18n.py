@@ -929,7 +929,7 @@ _ACTION_NAME_OVERRIDES: dict[str, str] = {
     "audio.clip.nextBoundary": "Next clip boundary",
     "audio.clip.export": "Export selected clip",
     "audio.clip.appendToFile": "Append selected clip to a file",
-    "editing.clip.removeFromOriginal": "Remove selected clip from the original",
+    "editing.clip.removeFromOriginal": "Remove selected clip without re-encoding…",
     "audio.clip.clear": "Clear clip selection",
     "seek.back10": "Seek back 10 seconds",
     "seek.forward10": "Seek forward 10 seconds",

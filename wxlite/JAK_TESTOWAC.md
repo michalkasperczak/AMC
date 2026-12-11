@@ -1450,3 +1450,14 @@ i `Ctrl+Shift+K` w obu profilach. NVDA powinno odczytać nazwę ustawienia,
 stan przełącznika, wybrane i kolejne pozycje listy ustawień; sprawdź fokus
 po Zapisz, Anuluj i ponownym otwarciu. Nie używaj działającej instalacji
 użytkownika do tego testu.
+
+
+### Usuwanie zaznaczenia z pliku iCloud lub zajętego pliku
+
+W odtwarzaczu ustaw początek klawiszem `I`, a koniec klawiszem `O`.
+Aby zaznaczyć do końca nagrania, naciśnij `End`, a potem `O`. Naciśnij
+`Ctrl+X`. Jeśli źródło jest synchronizowane albo zajęte, AMC otworzy okno
+„Zapisz kopię po edycji. Oryginał zostanie zachowany.” Wybierz lokalny
+folder i nową nazwę. Po zapisie AMC poda ścieżkę. Otwórz ją w sesji Pliki.
+Anulowanie wraca do odtwarzacza i zachowuje zaznaczenie. Edycja zwykłego
+pliku lokalnego nadal wymaga potwierdzenia podmiany oryginału.

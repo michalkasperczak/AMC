@@ -1700,6 +1700,15 @@ internal sealed class LiteEngineHandlers : IDisposable
                     .GetAwaiter().GetResult();
             else directPlayback.WaitForRelease(AudioClipPlaybackReleaseTimeout);
             var result = LiteAudioClipOperations.Remove(args, events);
+            if (result.CopyPath is not null)
+            {
+                return new
+                {
+                    operationId = result.OperationId,
+                    copyPath = result.CopyPath,
+                    durationSeconds = result.DurationSeconds
+                };
+            }
             // The edit may have committed already. Check the final path before
             // changing cached metadata; an unavailable path must never turn
             // into a misleading claim that no edit was performed.
@@ -1737,6 +1746,11 @@ internal sealed class LiteEngineHandlers : IDisposable
                 sampleRateHz = result.SampleRateHz,
                 keepBackup = result.KeepBackup
             };
+        }
+        catch (AudioClipCopyRequiredException exception)
+        {
+            Console.Error.WriteLine($"[lite-host] {LiteAudioClipOperations.RemoveOperation}: {exception.Message}");
+            return new { copyRequired = true, message = exception.Message };
         }
         finally
         {

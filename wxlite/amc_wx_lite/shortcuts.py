@@ -499,6 +499,13 @@ class CommandPresentation:
 
 
 _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
+    Action.CLIP_REMOVE: CommandPresentation(
+        Action.CLIP_REMOVE,
+        "Usuń zaznaczony fragment bez ponownego kodowania…",
+        "Usuń zaznaczony fragment. Dla pliku synchronizowanego lub zajętego zapisz kopię po edycji",
+        "Ctrl+X",
+        "Usuń zaznaczony fragment &bez ponownego kodowania… (Ctrl+X w odtwarzaczu)",
+    ),
     Action.REFRESH_RADIO_STREAM: CommandPresentation(
         Action.REFRESH_RADIO_STREAM,
         "Aktualizuj strumień stacji radiowej",
@@ -3020,6 +3027,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.CLIP_NEXT_BOUNDARY: "Nastepna granica fragmentu",
         Action.CLIP_EXPORT: "Zapisz zaznaczony fragment jako nowy plik",
         Action.CLIP_APPEND: "Dopisz zaznaczony fragment na koncu pliku",
+        Action.CLIP_REMOVE: _STATIC_COMMAND_PRESENTATIONS[Action.CLIP_REMOVE].description,
         Action.CLIP_CLEAR: "Wyczysc zaznaczenie fragmentu",
         Action.TOGGLE_SEEK_MESSAGES: (
             "Automatyczne komunikaty odtwarzacza, w tym zapowiedzi "

@@ -105,7 +105,11 @@ def entries_for_session(
             result.append(CommandPaletteEntry(
                 action=item.action,
                 name=name,
-                shortcut=_shortcut_label(item.shortcut),
+                shortcut=_shortcut_label(
+                    shared.shortcut
+                    if player_view and item.action is Action.CLIP_REMOVE and shared is not None
+                    else item.shortcut
+                ),
             ))
     return tuple(sorted(
         result,

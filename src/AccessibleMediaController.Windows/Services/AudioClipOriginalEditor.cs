@@ -11,7 +11,11 @@ internal sealed record AudioClipRemovalRequest(
     string SourcePath,
     TimeSpan Start,
     TimeSpan End,
-    TimeSpan SourceDuration);
+    TimeSpan SourceDuration,
+    string? CopyDestination = null);
+
+internal sealed class AudioClipCopyRequiredException(string message, Exception? inner = null)
+    : IOException(message, inner);
 
 /// <param name="BackupPath">
 /// Empty when this operation's backup was removed after the saved file had been
@@ -25,7 +29,7 @@ internal sealed record AudioClipRemovalResult(
 
 /// <summary>
 /// Removes one interval without decoding and encoding the audio again. Work is
-/// produced beside the source, verified, and only then atomically replaces it.
+/// produced beside its destination and verified before the final save.
 /// </summary>
 internal static class AudioClipOriginalEditor
 {
@@ -41,11 +45,9 @@ internal static class AudioClipOriginalEditor
         bool keepBackup = false)
     {
         Validate(request);
-        // Wspólna, niezależna od dostawcy decyzja o edycji (ta sama, której
-        // używa okno i dopisywanie). Nazwa folderu ani chmury nie bierze w niej
-        // udziału — liczą się tylko udokumentowane metadane Windows.
         var availability = CloudFileAvailability.GetEditAvailability(request.SourcePath);
-        if (!availability.CanEdit)
+        if (!availability.CanEdit
+            && !(request.CopyDestination is not null && CanCopyUnknownSource(request.SourcePath, availability)))
         {
             throw availability.Outcome switch
             {
@@ -56,8 +58,12 @@ internal static class AudioClipOriginalEditor
                 _ => new InvalidOperationException(availability.Message)
             };
         }
-        if (CloudFileAvailability.RequiresSafeCopyForOverwrite(request.SourcePath))
-            throw new NotSupportedException(CloudFileAvailability.UnsafeProviderOverwriteMessage);
+        if (request.CopyDestination is null
+            && CloudFileAvailability.RequiresSafeCopyForOverwrite(request.SourcePath))
+        {
+            throw new AudioClipCopyRequiredException(
+                "Plik jest w folderze synchronizowanym. Zapisz kopię po edycji w lokalnym folderze.");
+        }
         if (LocalAudioFileDiscovery.IsVideoFile(request.SourcePath))
         {
             throw new NotSupportedException(
@@ -69,55 +75,73 @@ internal static class AudioClipOriginalEditor
             ?? throw new NotSupportedException(
                 "Usuwanie fragmentu z oryginalnego pliku wymaga składnika FFmpeg.");
         var sourcePath = Path.GetFullPath(request.SourcePath);
-        var directory = Path.GetDirectoryName(sourcePath)
-            ?? throw new ArgumentException("Plik źródłowy nie ma prawidłowego folderu.");
         var extension = Path.GetExtension(sourcePath);
         if (string.IsNullOrWhiteSpace(extension))
             throw new NotSupportedException("Plik źródłowy nie ma rozpoznawalnego formatu.");
-        if ((File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
-            throw new UnauthorizedAccessException("Plik źródłowy jest tylko do odczytu.");
-
-        await WaitForExclusiveAccessAsync(sourcePath, FileReleaseTimeout, cancellationToken)
-            .ConfigureAwait(false);
-        // Some long CBR MP3 recordings have no reliable Xing header. Windows
-        // then estimates their duration from byte size and nominal bitrate,
-        // which can be several seconds shorter than the real packet timeline.
-        // Use FFmpeg's packet scan both for preserving the true end of file and
-        // for checking the edited output.
-        var sourceTimelineDuration = await ReadPacketTimelineDurationAsync(
-                executable,
-                sourcePath,
-                cancellationToken)
-            .ConfigureAwait(false);
-        var effectiveEnd = ResolveEffectiveEnd(
-            request.End,
-            request.SourceDuration,
-            sourceTimelineDuration);
-        DiagnosticLog.Info(
-            "audio-clip",
-            $"Granice cięcia: początek {request.Start:c}, koniec zaznaczenia {request.End:c}, "
-            + $"czas odtwarzacza {request.SourceDuration:c}, oś ramek {sourceTimelineDuration:c}, "
-            + $"koniec wykonany {effectiveEnd:c}.");
-        if (effectiveEnd <= request.Start)
+        var copying = request.CopyDestination is not null;
+        var outputPath = copying ? Path.GetFullPath(request.CopyDestination!) : sourcePath;
+        var directory = Path.GetDirectoryName(outputPath)
+            ?? throw new ArgumentException("Plik docelowy nie ma prawidłowego folderu.");
+        if (copying)
         {
-            throw new ArgumentException("Początek i koniec fragmentu są poza rzeczywistą osią czasu pliku.");
+            if (!extension.Equals(Path.GetExtension(outputPath), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Kopia musi mieć takie samo rozszerzenie jak plik źródłowy.");
+            if (!Directory.Exists(directory))
+                throw new DirectoryNotFoundException("Wybierz istniejący folder zapisu kopii.");
+            if (CloudFileAvailability.RequiresSafeCopyForOverwrite(directory)
+                || CloudFileAvailability.MayRequireRemoteAccess(directory))
+                throw new IOException("Wybierz lokalny folder poza synchronizacją, aby zapisać kopię.");
+            if (Path.Exists(outputPath))
+                throw new IOException("Plik o tej nazwie już istnieje. Wybierz inną nazwę kopii.");
+        }
+        else
+        {
+            if ((File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
+                throw new AudioClipCopyRequiredException("Plik jest tylko do odczytu. Możesz zapisać kopię po edycji.");
+            await WaitForExclusiveAccessAsync(sourcePath, FileReleaseTimeout, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var operationId = Guid.NewGuid().ToString("N");
-        var prefix = Path.Combine(directory, $".{Path.GetFileNameWithoutExtension(sourcePath)}.amc-cut-{operationId}");
+        var prefix = Path.Combine(directory, $".{Path.GetFileNameWithoutExtension(outputPath)}.amc-cut-{operationId}");
         var firstPart = prefix + "-before" + extension;
         var secondPart = prefix + "-after" + extension;
         var resultPath = prefix + "-result" + extension;
         var listPath = prefix + ".ffconcat";
-        var backupPath = BuildBackupPath(sourcePath);
-        var temporaryPaths = new[] { firstPart, secondPart, resultPath, listPath };
+        var inputPath = copying ? prefix + "-source" + extension : sourcePath;
+        var temporaryPaths = new List<string> { firstPart, secondPart, resultPath, listPath };
+        if (copying) temporaryPaths.Add(inputPath);
 
         try
         {
+            if (copying)
+                await CopyInputAsync(sourcePath, inputPath, cancellationToken).ConfigureAwait(false);
+
+            // The packet timeline also covers long MP3 files whose player
+            // duration is estimated from the bitrate and file size.
+            var sourceTimelineDuration = await ReadPacketTimelineDurationAsync(
+                    executable,
+                    sourcePath,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            var effectiveEnd = ResolveEffectiveEnd(
+                request.End,
+                request.SourceDuration,
+                sourceTimelineDuration);
+            DiagnosticLog.Info(
+                "audio-clip",
+                $"Granice cięcia: początek {request.Start:c}, koniec zaznaczenia {request.End:c}, "
+                + $"czas odtwarzacza {request.SourceDuration:c}, oś ramek {sourceTimelineDuration:c}, "
+                + $"koniec wykonany {effectiveEnd:c}.");
+            if (effectiveEnd <= request.Start)
+            {
+                throw new ArgumentException("Początek i koniec fragmentu są poza rzeczywistą osią czasu pliku.");
+            }
+
             if (extension.Equals(".wav", StringComparison.OrdinalIgnoreCase))
             {
                 BuildExactWaveResult(
-                    sourcePath,
+                    inputPath,
                     request.Start,
                     effectiveEnd,
                     resultPath,
@@ -131,7 +155,7 @@ internal static class AudioClipOriginalEditor
                 {
                     await ExportPartAsync(
                         executable,
-                        sourcePath,
+                        inputPath,
                         firstPart,
                         TimeSpan.Zero,
                         request.Start,
@@ -145,7 +169,7 @@ internal static class AudioClipOriginalEditor
                 {
                     await ExportPartAsync(
                         executable,
-                        sourcePath,
+                        inputPath,
                         secondPart,
                         effectiveEnd,
                         sourceTimelineDuration - effectiveEnd,
@@ -166,7 +190,7 @@ internal static class AudioClipOriginalEditor
                     cancellationToken).ConfigureAwait(false);
                 await ConcatenateAsync(
                     executable,
-                    sourcePath,
+                    inputPath,
                     listPath,
                     resultPath,
                     progress,
@@ -177,23 +201,70 @@ internal static class AudioClipOriginalEditor
             var metadata = await VerifyResultAsync(executable, resultPath, expectedDuration, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            await WaitForExclusiveAccessAsync(sourcePath, FileReleaseTimeout, cancellationToken)
-                .ConfigureAwait(false);
-            var keptBackupPath = await AudioEditBackupRetention.CommitAsync(
-                    resultPath,
-                    sourcePath,
-                    backupPath,
-                    keepBackup,
-                    ReplaceWithBackup,
-                    "audio-clip",
-                    cancellationToken)
-                .ConfigureAwait(false);
+            var keptBackupPath = string.Empty;
+            if (copying)
+            {
+                try
+                {
+                    File.Move(resultPath, outputPath, overwrite: false);
+                }
+                catch (IOException) when (Path.Exists(outputPath))
+                {
+                    throw new IOException("Plik o tej nazwie już istnieje. Wybierz inną nazwę kopii.");
+                }
+            }
+            else
+            {
+                if (CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath))
+                    throw new AudioClipCopyRequiredException(
+                        "Plik jest w folderze synchronizowanym. Zapisz kopię po edycji w lokalnym folderze.");
+                await WaitForExclusiveAccessAsync(sourcePath, FileReleaseTimeout, cancellationToken)
+                    .ConfigureAwait(false);
+                keptBackupPath = await AudioEditBackupRetention.CommitAsync(
+                        resultPath,
+                        sourcePath,
+                        BuildBackupPath(sourcePath),
+                        keepBackup,
+                        ReplaceWithBackup,
+                        "audio-clip",
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
             progress?.Report(1d);
             return new AudioClipRemovalResult(keptBackupPath, metadata.Duration, metadata.SampleRateHz);
         }
         finally
         {
             await DeleteTemporaryFilesAsync(temporaryPaths).ConfigureAwait(false);
+        }
+    }
+
+    internal static bool CanCopyUnknownSource(string sourcePath, CloudEditAvailability availability) =>
+        availability.Outcome == CloudEditOutcome.Unknown
+        && File.Exists(sourcePath)
+        && (CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath)
+            || CloudFileAvailability.MayRequireRemoteAccess(sourcePath));
+
+    private static async Task CopyInputAsync(
+        string sourcePath, string destinationPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Allow readers and keep a single source handle for the entire
+            // copy. An existing writer must release the file first.
+            await using var source = new FileStream(
+                sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await using var destination = new FileStream(
+                destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await source.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException exception) when (IsSharingViolation(exception))
+        {
+            throw new IOException(
+                "Plik jest zajęty i nie można go teraz odczytać. Zamknij program, który go zapisuje, "
+                + "albo poczekaj na synchronizację i spróbuj ponownie.", exception);
         }
     }
 
@@ -563,12 +634,20 @@ internal static class AudioClipOriginalEditor
                     FileOptions.None);
                 return;
             }
-            catch (IOException) when (started.Elapsed < timeout)
+            catch (IOException exception) when (IsSharingViolation(exception))
             {
+                if (started.Elapsed >= timeout)
+                {
+                    throw new AudioClipCopyRequiredException(
+                        "Plik jest zajęty. Możesz zapisać kopię po edycji.", exception);
+                }
                 await Task.Delay(100, cancellationToken).ConfigureAwait(false);
             }
         }
     }
+
+    private static bool IsSharingViolation(IOException exception) =>
+        (exception.HResult & 0xFFFF) is 32 or 33;
 
     private static void ReplaceWithBackup(string replacementPath, string sourcePath, string backupPath)
     {
