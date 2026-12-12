@@ -3,7 +3,7 @@ name: AMC — chroniona budowa Test i Public alpha.563
 on:
   push:
     branches:
-      - codex/amc-alpha563-public-retry-20261212-r2
+      - codex/amc-alpha563-public-win2025-20261212
     paths:
       - .github/workflows/amc-alpha563-public-retry.yml
       - wxlite/tools/Build-AMCBundle.ps1
@@ -30,8 +30,8 @@ jobs:
     if: >-
       github.run_attempt == '1' &&
       github.event.before == '0000000000000000000000000000000000000000' &&
-      github.ref == 'refs/heads/codex/amc-alpha563-public-retry-20261212-r2'
-    runs-on: windows-2022
+      github.ref == 'refs/heads/codex/amc-alpha563-public-win2025-20261212'
+    runs-on: windows-2025
     timeout-minutes: 150
     env:
       DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: '1'
