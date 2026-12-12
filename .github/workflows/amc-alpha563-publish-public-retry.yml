@@ -22,8 +22,8 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      AMC_RUN: '49026109005'
-      AMC_REVISION: 7a9a1e2c23c293657be8c62db9028ca052d48b02
+      AMC_RUN: '49027424043'
+      AMC_REVISION: b0865774e51bd8fdb986dd093972f096e72e1e05
       AMC_PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
