@@ -120,6 +120,7 @@ def test_space_restarts_only_the_remembered_radio_station_when_host_is_empty() -
         pause_resume=lambda session: calls.append(("pause", session)),
     )
     frame = SimpleNamespace(
+        _youtube_playback_active=lambda: False,
         client=client,
         navigator=SimpleNamespace(
             active=SessionId.RADIO,
@@ -184,12 +185,22 @@ def test_output_cycle_wraps_and_skips_disconnected_devices() -> None:
     assert adjacent_available_choice(choices, None, -1).label == "Słuchawki"
 
 
+def test_spoken_bitrate_preserves_estimate_and_distinguishes_bytes(monkeypatch):
+    from amc_wx_lite import i18n
+
+    monkeypatch.setattr(i18n, "_active_language", "pl")
+    assert i18n.spoken_audio_units("około 128 kb/s") == "około 128 kilobitów na sekundę"
+    assert i18n.spoken_audio_units("192 kbps") == "192 kilobity na sekundę"
+    assert i18n.spoken_audio_units("128 KB/s") == "128 KB/s"
+
+
 def test_output_confirmation_is_short_and_does_not_repeat_the_session() -> None:
-    assert audio_output_selection_message("Denon USB") == (
+    assert audio_output_selection_message("Denon USB") == "Denon USB"
+    assert audio_output_selection_message("Denon USB", extended=True) == (
         "Urządzenie audio: Denon USB"
     )
     assert audio_output_selection_message(
-        "Denon USB", using_default=True
+        "Denon USB", using_default=True, extended=True
     ) == "Urządzenie audio: Denon USB. Niedostępne, używane domyślne"
 
 
@@ -291,3 +302,21 @@ def test_host_contract_contains_selection_and_runtime_radio_recovery() -> None:
     assert "remainPaused = _pauseRequested" in radio
     assert "if (!remainPaused)" in radio
     assert "AudioOutputPauseGuard.Play" in radio
+
+
+def test_output_switch_feedback_follows_live_ctrl_shift_g_policy():
+    from amc_wx_lite.transport_parity import MessagePolicy
+
+    spoken = []
+    frame = SimpleNamespace(
+        state=SimpleNamespace(audio_output_device_ids_by_session={}),
+        _save_state=lambda: True, messages=MessagePolicy(seek_messages=False),
+        announcer=SimpleNamespace(say=spoken.append),
+        runner=SimpleNamespace(submit=lambda _, work, done, failed: done(work())),
+    )
+    client = SimpleNamespace(select_audio_output=lambda *args, **kwargs: {})
+    choice = AudioOutputChoice("endpoint", "Denon USB")
+    for extended in (False, True):
+        frame.messages.seek_messages = extended
+        LiteFrame._apply_audio_output_choice(frame, client, SessionId.RADIO, "Radio", None, choice)
+    assert spoken == ["Denon USB", "Urządzenie audio: Denon USB"]

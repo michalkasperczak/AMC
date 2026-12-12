@@ -714,6 +714,7 @@ class PlayMedia:
     title: str
     position_seconds: float | None = None
     duration_seconds: float = 0.0
+    session_id: SessionId = SessionId.PODCASTS
 
 
 @dataclass(slots=True)
@@ -1146,8 +1147,8 @@ class Navigator:
             return None
         state = self.sessions[session_id]
         if (
-            (session_id is SessionId.PODCASTS and not state.shuffle_enabled)
-            or state.playback_uses_queue
+            (session_id is SessionId.PODCASTS and not (state.shuffle_enabled or state.playback_uses_queue))
+            or (session_id is not SessionId.PODCASTS and state.playback_uses_queue)
             or not state.playback_source_rows
             or not state.now_playing_id
             or (ended_item_id and ended_item_id != state.now_playing_id)
@@ -1985,6 +1986,7 @@ class Navigator:
                     candidate for candidate in state.model.rows
                     if candidate.kind == "episode" and candidate.path
                 ),
+                uses_queue=state.library_view is LibraryView.PODCAST_QUEUE,
             )
             state.view = View.PLAYER if open_player_on_activation else View.LIST
             return [
@@ -3632,6 +3634,7 @@ class Navigator:
                     row.url,
                     row.item_id,
                     row.title,
+                    session_id=SessionId.RADIOARCHIWISTA,
                     position_seconds=row.position_seconds,
                     duration_seconds=max(0, row.duration_ticks / 10_000_000),
                 ),
@@ -4712,6 +4715,7 @@ class Navigator:
                     target.url or "",
                     target.item_id,
                     target.title,
+                    session_id=SessionId.RADIOARCHIWISTA,
                     position_seconds=target.position_seconds,
                     duration_seconds=max(0, target.duration_ticks / 10_000_000),
                 ),
@@ -4722,6 +4726,40 @@ class Navigator:
                       session_id=state.session_id if state.session_id is SessionId.LISTEN else SessionId.FILES),
             Announce(target.title),
         ]
+
+    def update_podcast_playback_queue(self, rows, *, added, play_next):
+        """Apply a confirmed edit to the sequence of the currently playing episode."""
+        state = self.sessions[SessionId.PODCASTS]
+        if not state.now_playing_id or not (state.playback_uses_queue or (added and play_next)):
+            return
+        current = next((row for row in state.playback_source_rows
+                        if row.item_id == state.now_playing_id), None)
+        if current is None:
+            return
+        changed_ids = {row.item_id for row in rows}
+        source = list(state.playback_source_rows) if state.playback_uses_queue else [current]
+        source = [row for row in source if row.item_id == current.item_id or row.item_id not in changed_ids]
+        if added:
+            insert_at = source.index(current) + 1 if play_next else len(source)
+            source[insert_at:insert_at] = [row for row in rows if row.path and row.item_id != current.item_id]
+        self._set_playback_source(state, tuple(source), uses_queue=True)
+
+    def update_archive_playback_queue(self, rows, *, play_next_after=None):
+        """Keep the playing recording as the cursor when it came from the catalogue."""
+        state = self.sessions[SessionId.RADIOARCHIWISTA]
+        current_id = state.now_playing_id
+        if not current_id or not (state.radioarchiwista_queue_active or current_id == play_next_after):
+            return
+        queued = tuple(rows)
+        if not any(row.item_id == current_id for row in queued):
+            previous = state.playback_source_rows
+            index = next((i for i, row in enumerate(previous) if row.item_id == current_id), None)
+            if index is None:
+                return
+            played = {row.item_id for row in previous[:index]} if state.radioarchiwista_queue_active else set()
+            queued = (previous[index], *(row for row in queued if row.item_id not in played))
+        state.radioarchiwista_queue_active = True
+        state.playback_source_rows = queued
 
     def continue_radioarchiwista_queue_after_end(self) -> list[object]:
         """Po końcu MP3 przejdź do następnego nagrania lokalnej kolejki."""
@@ -4743,6 +4781,7 @@ class Navigator:
         state.pending_material_id = profile_material_id(target.item_id)
         return [
             PlayMedia(target.url, target.item_id, target.title,
+                      session_id=SessionId.RADIOARCHIWISTA,
                       position_seconds=target.position_seconds,
                       duration_seconds=max(0, target.duration_ticks / 10_000_000)),
             Announce(target.title),

@@ -7,6 +7,7 @@ from typing import Callable
 
 import wx
 
+from . import i18n
 from .live_region import announce_status
 from .radio_browser_catalog import (
     Country,
@@ -23,6 +24,7 @@ class _DialogAnnouncer:
         self._status = status
 
     def say(self, message: str) -> None:
+        message = i18n.spoken_audio_units(message)
         owner = wx.GetTopLevelParent(self._status)
         if owner is None or not owner.IsActive():
             self._status.SetLabel(message)
@@ -285,7 +287,7 @@ class RadioBrowserDialog(wx.Dialog):
         entry = self._selected_entry()
         if entry is None:
             return
-        found = re.search(r"\b\d+\s*kb/s\b", entry.row.detail, re.IGNORECASE)
+        found = re.search(r"\b\d+\s*(?:kb/s|kbps)\b", entry.row.detail, re.IGNORECASE)
         self.announcer.say(f"Bitrate {found.group(0)}" if found else "Bitrate nieznany")
 
     def _on_key(self, event: wx.KeyEvent) -> None:

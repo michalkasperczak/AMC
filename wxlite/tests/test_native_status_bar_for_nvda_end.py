@@ -190,7 +190,7 @@ def test_announcement_does_not_overwrite_the_native_playback_status() -> None:
     native.show("Program Trzeci, 192 kb/s, Serwis informacyjny")
     announcer.say("Skopiowano plik i pełną ścieżkę")
     assert field.label == "Skopiowano plik i pełną ścieżkę"
-    assert bar.GetStatusText(0) == "Program Trzeci, 192 kb/s, Serwis informacyjny"
+    assert bar.GetStatusText(0) == "Program Trzeci, 192 kilobity na sekundę, Serwis informacyjny"
 
 
 def test_announcer_still_speaks_exactly_once_per_message() -> None:
@@ -243,8 +243,9 @@ def test_tidal_space_reports_only_transport_and_preserves_audio_status() -> None
     gui.LiteFrame._play_pause(frame)
 
     assert spoken == ["TIDAL w AMC: pauza", "TIDAL w AMC: wznowiono"]
-    assert bar.GetStatusText(0) == audio
-    assert bar.writes == [(audio, 0)]
+    spoken_audio = audio.replace("321 kb/s", "321 kilobitów na sekundę")
+    assert bar.GetStatusText(0) == spoken_audio
+    assert bar.writes == [(spoken_audio, 0)]
 
 
 def test_empty_message_changes_nothing() -> None:
@@ -329,12 +330,12 @@ def test_spotify_status_keeps_its_own_track_and_quality_on_list_and_player() -> 
             "sessionId": "spotify",
             "currentPlaybackText": "Komary, jakość Spotify Web: AAC 256 kb/s",
         })
-        assert bar.GetStatusText(0) == "Komary, jakość Spotify Web: AAC 256 kb/s"
+        assert bar.GetStatusText(0) == "Komary, jakość Spotify Web: AAC 256 kilobitów na sekundę"
         gui.LiteFrame._update_native_playback_status(frame, {
             "sessionId": "podcasts",
             "currentPlaybackText": "Ewangelie, Parafia",
         })
-        assert bar.GetStatusText(0) == "Komary, jakość Spotify Web: AAC 256 kb/s"
+        assert bar.GetStatusText(0) == "Komary, jakość Spotify Web: AAC 256 kilobitów na sekundę"
 
 
 def test_spotify_poll_rejects_a_mislabeled_podcast_snapshot() -> None:
@@ -369,4 +370,4 @@ def test_spotify_poll_rejects_a_mislabeled_podcast_snapshot() -> None:
     gui.LiteFrame._refresh_status(frame)
     assert calls == ["spotify"]
     assert frame._transport_status_by_session == {}
-    assert bar.GetStatusText(0) == "Komary, jakość Spotify Web: AAC 256 kb/s"
+    assert bar.GetStatusText(0) == "Komary, jakość Spotify Web: AAC 256 kilobitów na sekundę"

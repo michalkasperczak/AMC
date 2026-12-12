@@ -1026,9 +1026,10 @@ internal sealed class LiteQueueCoordinator
     /// <see cref="FolderContentsMembership.ToggleQueue"/> i
     /// <see cref="FolderContentsMembership.TogglePlayNext"/>.
     /// </summary>
-    public QueueMutationResult ToggleMembership(JsonElement args, bool playNext)
+    public QueueMutationResult ToggleMembership(
+        JsonElement args, bool playNext, string? directPlayingItemId = null)
     {
-        return ChangeMembership(args, playNext, requestedAdd: null);
+        return ChangeMembership(args, playNext, requestedAdd: null, directPlayingItemId: directPlayingItemId);
     }
 
     /// <summary>
@@ -1044,9 +1045,10 @@ internal sealed class LiteQueueCoordinator
     /// One-way Play Next. Repeated selection never removes an entry. Newly
     /// promoted entries follow earlier Play Next requests in selection order.
     /// </summary>
-    public QueueMutationResult AddPlayNext(JsonElement args)
+    public QueueMutationResult AddPlayNext(JsonElement args, string? directPlayingItemId = null)
     {
-        return ChangeMembership(args, playNext: true, requestedAdd: true, appendPlayNext: true);
+        return ChangeMembership(args, playNext: true, requestedAdd: true, appendPlayNext: true,
+            directPlayingItemId: directPlayingItemId);
     }
 
     /// <summary>Delete removes exactly the selected queue entries.</summary>
@@ -1059,7 +1061,8 @@ internal sealed class LiteQueueCoordinator
         JsonElement args,
         bool playNext,
         bool? requestedAdd,
-        bool appendPlayNext = false)
+        bool appendPlayNext = false,
+        string? directPlayingItemId = null)
     {
         if (args.ValueKind != JsonValueKind.Object
             || !args.TryGetProperty("items", out var items)
@@ -1206,7 +1209,12 @@ internal sealed class LiteQueueCoordinator
                 _leading = false;
             }
             _initialized = true;
-            if (changed > 0) PersistLocked(session);
+            if (changed > 0)
+            {
+                if (!_leading && playNext && add && directPlayingItemId is not null)
+                    _directPlayNextAfter = directPlayingItemId;
+                PersistLocked(session);
+            }
             return new QueueMutationResult(BuildStatus(session), add, changed);
         }
     }
@@ -1396,16 +1404,36 @@ internal sealed class LiteQueueCoordinator
     /// Zwraca <c>null</c>, gdy kolejka sie skonczyla ALBO gdy zdarzenie bylo
     /// spoznione -- w obu przypadkach bez petli i bez przeskoku o dwa utwory.
     /// </summary>
-    public MediaItem? HandlePlaybackEnded(string? endedItemId)
+    private string? _directPlayNextAfter;
+
+    private static MediaItem? FirstPlayNext(DemoMediaSession session, string itemId) =>
+        session.QueueItemIds
+            .Select(id => Find(session, id))
+            .FirstOrDefault(item => item is { IsPlayNext: true } && item.Id != itemId);
+
+    public MediaItem? HandlePlaybackEnded(
+        string? endedItemId, int? directVolume = null, double? directRate = null)
     {
         if (string.IsNullOrWhiteSpace(endedItemId)) return null;
         lock (_gate)
         {
             var session = _session;
             if (session is null || !session.HasItems) return null;
-            // Odlaczona kolejka nie reaguje na koniec utworu w ogole -- takze
-            // gdy bezposrednio zagrany plik ma TO SAMO Id, co jej biezaca pozycja.
-            if (!_leading) return null;
+            if (!_leading)
+            {
+                if (!string.Equals(_directPlayNextAfter, endedItemId, StringComparison.Ordinal))
+                    return null;
+                _directPlayNextAfter = null;
+                var requested = FirstPlayNext(session, endedItemId);
+                if (requested is null) return null;
+                session.SetPlaybackContext(session.QueueItemIds, isQueueContext: true);
+                ApplyTransportSettingsLocked(session, directVolume ?? _volume, directRate ?? _rate);
+                if (!session.Play(requested)) return null;
+                _advanceToken = requested.Id;
+                _leading = true;
+                PersistLocked(session);
+                return requested;
+            }
             // Bramka na SPOZNIONE zdarzenia: tylko koniec materialu, ktory
             // faktycznie zaczelismy ostatnio, przesuwa kolejke. Token zdejmujemy
             // od razu, wiec powtorzone zdarzenie tego samego Id nie zadziala.
@@ -1438,6 +1466,7 @@ internal sealed class LiteQueueCoordinator
     {
         lock (_gate)
         {
+            _directPlayNextAfter = null;
             _advanceToken = null;
             // Samo wyczyszczenie tokenu NIE wystarcza: OwnsCurrent pytal tylko o
             // Id biezacej pozycji sesji, wiec bezposrednie odtworzenie TEGO
@@ -1497,8 +1526,9 @@ internal sealed class LiteQueueCoordinator
         {
             var session = _session;
             if (session is null || !session.HasItems) return false;
-            // Odlaczona kolejka nie zapowiada przejscia, bo i nie przesunie sie.
-            if (!_leading) return false;
+            if (!_leading)
+                return string.Equals(_directPlayNextAfter, endedItemId, StringComparison.Ordinal)
+                    && FirstPlayNext(session, endedItemId) is not null;
             // Ta sama bramka, co w HandlePlaybackEnded: spoznione zdarzenie nie
             // zapowiada przejscia, bo i nie przesunie kolejki.
             if (!string.Equals(_advanceToken, endedItemId, StringComparison.Ordinal)) return false;

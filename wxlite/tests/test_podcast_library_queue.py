@@ -340,6 +340,7 @@ def test_podcast_queue_rejects_mixed_selection_without_side_effects() -> None:
         _open_podcast_aggregate=lambda *_args, **_kwargs: None,
     )
 
+    frame.navigator.update_podcast_playback_queue = lambda *_args, **_kwargs: None
     gui.LiteFrame._toggle_podcast_queue(frame, False)
 
     assert calls == []

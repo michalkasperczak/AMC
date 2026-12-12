@@ -1419,6 +1419,8 @@ def test_delete_in_spotify_history_removes_only_history_and_keeps_focus() -> Non
     ))
     selected = navigator.session.model.rows[0]
     frame = SimpleNamespace(
+        _in_download_history=lambda: False,
+        _youtube_active_item_id=None,
         navigator=navigator,
         state=state,
         announcer=SimpleNamespace(say=messages.append),
@@ -1454,7 +1456,9 @@ def test_delete_remains_unavailable_in_spotify_library() -> None:
         "track", "Utwór", "track",
         service_id="external", service_kind="track",
     )])
-    frame = SimpleNamespace(navigator=navigator)
+    frame = SimpleNamespace(
+        _in_download_history=lambda: False,
+        _youtube_active_item_id=None,navigator=navigator)
 
     assert not LiteFrame._action_available_in_active_session(
         frame, Action.REMOVE_SELECTED
@@ -1482,6 +1486,8 @@ def test_delete_in_saved_spotify_view_is_explicit_remove_and_keeps_neighbor() ->
     ]
     navigator.apply_spotify_collection_view(context, "Albumy Spotify", rows)
     frame = SimpleNamespace(
+        _in_download_history=lambda: False,
+        _youtube_active_item_id=None,
         navigator=navigator,
         client=SimpleNamespace(
             spotify_collection_membership=(
@@ -1580,6 +1586,8 @@ def test_spotify_failed_event_restores_prior_item_and_list_context() -> None:
         previous_item_id="old", previous_title="Poprzedni utwór",
     )
     frame = SimpleNamespace(
+        _in_download_history=lambda: False,
+        _youtube_active_item_id=None,
         _window_alive=lambda: True,
         _pending_spotify_playback=intent,
         _pending_playback_session=SessionId.SPOTIFY,

@@ -83,3 +83,39 @@ def test_delete_preserves_newer_selection_during_write() -> None:
     selected, spoken = _delete("b", move_during_write="d")
     assert selected == "d"
     assert spoken == ["Usunięto z kolejki: Nagranie B"]
+
+
+def test_shift_enter_during_broadcast_dispatches_next_after_switching_view(tmp_path):
+    from amc_wx_lite.radioarchiwista_source import RadioarchiwistaSource
+    from test_radioarchiwista_followup import recording
+
+    nav = Navigator()
+    nav.active = SessionId.RADIOARCHIWISTA
+    ten, eleven = (Row(str(h), f"Radio 357 {h}:00", "recording",
+                       url=f"https://example.test/{h}.mp3") for h in (10, 11))
+    nav.apply_radioarchiwista_rows(LibraryView.RADIOARCHIWISTA_HOURS, [ten, eleven])
+    nav.session.model.select_id(ten.item_id)
+    nav.activate_selected(open_player_on_activation=False)
+    nav.session.model.select_id(eleven.item_id)
+    source = RadioarchiwistaSource(tmp_path)
+    source.recording_by_id = recording
+    played = []
+    removed = []
+    frame = SimpleNamespace(
+        _youtube_active_item_id=None,
+        navigator=nav, _radioarchiwista_source=lambda: source,
+        runner=SimpleNamespace(submit=lambda _, work, done, failed: done(work())),
+        _window_alive=lambda: True, _playing_sessions={SessionId.RADIOARCHIWISTA},
+        announcer=SimpleNamespace(say=lambda _: None),
+        _play_media=lambda intent, session_id: played.append((intent.item_id, session_id)),
+        _remove_archive_queue_completed=removed.append,
+    )
+    gui.LiteFrame._toggle_radioarchiwista_queue(frame, play_next=True)
+    nav.switch_session(SessionId.FILES)
+    ended = {"engine": "files", "sessionId": "radioarchiwista", "id": ten.item_id,
+             "queueContinues": False}
+    gui.LiteFrame._handle_engine_event(frame, "playback.ended", ended)
+    gui.LiteFrame._handle_engine_event(frame, "playback.ended", ended)
+    assert played == [(eleven.item_id, SessionId.RADIOARCHIWISTA)]
+    assert removed == [ten.item_id]
+    assert nav.active is SessionId.FILES

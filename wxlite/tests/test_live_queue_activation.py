@@ -148,6 +148,9 @@ def _recording_frame():
         def configure_local_resume(self, remember, **_modes):
             return {"remember": remember}
 
+        def queue_configure_completion(self, remove):
+            assert remove is False
+
         def queue_set(self, items, *, session_id="local", order=None):
             sent.append({"items": items, "sessionId": session_id, "order": order})
             return {"ok": True}
@@ -159,6 +162,7 @@ def _recording_frame():
     frame = gui.LiteFrame.__new__(gui.LiteFrame)
     frame.client = Client()
     frame.options = SimpleNamespace(
+        remove_from_queue_after_playback=False,
         volume=35,
         rate=1.0,
         session="local",
@@ -389,7 +393,7 @@ def _frame_for_queue_status(payload: dict):
     frame.navigator = Navigator()
     frame._youtube_active_item_id = None
     captured: list = []
-    frame._run = lambda effects: captured.extend(effects)
+    frame._run = lambda effects, *, automatic_track_title="": captured.extend(effects)
     return frame, captured
 
 

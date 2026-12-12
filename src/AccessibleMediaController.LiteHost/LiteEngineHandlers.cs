@@ -367,7 +367,7 @@ internal sealed class LiteEngineHandlers : IDisposable
                     if (_audioClipRemovalInProgress) return;
                     next = sessionId == "listen"
                         ? null
-                        : _queue.HandlePlaybackEnded(e.Item.Id);
+                        : _queue.HandlePlaybackEnded(e.Item.Id, _filesVolume, _filesRate);
                 }
             }
             catch (Exception exception)
@@ -2198,7 +2198,7 @@ internal sealed class LiteEngineHandlers : IDisposable
     /// </summary>
     private object QueueToggleMembership(JsonElement args, bool playNext)
     {
-        var result = _queue.ToggleMembership(args, playNext);
+        var result = _queue.ToggleMembership(args, playNext, DirectLocalQueueAnchor());
         return QueuePayload(result.Status, added: result.Added, changed: result.Changed);
     }
 
@@ -2208,9 +2208,19 @@ internal sealed class LiteEngineHandlers : IDisposable
         return QueuePayload(result.Status, added: result.Added, changed: result.Changed);
     }
 
+    private string? DirectLocalQueueAnchor()
+    {
+        lock (_gate)
+        {
+            return _filesSessionId == "files" && (_filesPlaying || _filesPaused)
+                ? _filesItem?.Id
+                : null;
+        }
+    }
+
     private object QueueAddPlayNext(JsonElement args)
     {
-        var result = _queue.AddPlayNext(args);
+        var result = _queue.AddPlayNext(args, DirectLocalQueueAnchor());
         return QueuePayload(result.Status, added: result.Added, changed: result.Changed);
     }
 

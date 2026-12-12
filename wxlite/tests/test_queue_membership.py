@@ -156,6 +156,7 @@ def test_podcast_partial_one_shot_speaks_count_not_unchanged_first_title() -> No
     calls: list[tuple[list[str], bool, bool]] = []
     frame = SimpleNamespace(
         navigator=SimpleNamespace(
+            update_podcast_playback_queue=lambda *_args, **_kwargs: None,
             active=SessionId.PODCASTS,
             sessions={SessionId.PODCASTS: SimpleNamespace(
                 view=View.LIST,
@@ -394,13 +395,12 @@ def test_saved_youtube_video_queue_switches_twice_from_player() -> None:
             queue.remove(row.item_id)
         return {"added": added, "changed": 1}
 
+    navigator = Navigator()
+    navigator.active = SessionId.PODCASTS
+    navigator.session.view = View.PLAYER
+    navigator.session.library_view = LibraryView.PODCAST_QUEUE
     frame: Any = SimpleNamespace(
-        navigator=SimpleNamespace(
-            active=SessionId.PODCASTS,
-            sessions={SessionId.PODCASTS: SimpleNamespace(
-                view=View.PLAYER, library_view=LibraryView.PODCAST_QUEUE,
-            )},
-        ),
+        navigator=navigator,
         _selected_action_rows=lambda: [row],
         _podcast_queue_pending=False,
         client=SimpleNamespace(toggle_podcast_queue=toggle),

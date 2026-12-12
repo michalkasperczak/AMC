@@ -1409,11 +1409,13 @@ class RadioarchiwistaSource:
         current_id: str | None,
     ) -> bool:
         queue = self.load_queue()
-        if any(_clean_text(item.get("item_id")) == recording.item_id for item in queue):
-            queue = [item for item in queue if _clean_text(item.get("item_id")) != recording.item_id]
-            added = False
-        else:
-            entry = favorite_record(recording, self._clock())
+        existing = next((entry for entry in queue if entry.get("item_id") == recording.item_id), None)
+        if existing is not None:
+            queue.remove(existing)
+        added = existing is None or (play_next and not existing.get("play_next"))
+        if added:
+            entry = existing if existing is not None else favorite_record(recording, self._clock())
+            entry["play_next"] = play_next
             position = len(queue)
             if play_next:
                 position = next(
@@ -1422,7 +1424,6 @@ class RadioarchiwistaSource:
                     0,
                 )
             queue.insert(position, entry)
-            added = True
         self._dir.mkdir(parents=True, exist_ok=True)
         temporary = self._queue_path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")

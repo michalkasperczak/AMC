@@ -29,6 +29,7 @@ def _setup(selected="b", query=""):
     navigator = SimpleNamespace(
         active=SessionId.PODCASTS,
         session=state,
+        update_podcast_playback_queue=lambda *args, **kwargs: None,
         sessions={SessionId.PODCASTS: state},
     )
     requests = []

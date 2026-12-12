@@ -216,7 +216,7 @@ def read_cached_information(layout: ProfileLayout, row: Row, session: str) -> di
         names = {name: name for name in (
             "bitrateKbps", "sampleRateHz", "codec", "country", "language", "isBitrateEstimated"
         )}
-    elif session == "files" and row.path:
+    elif session in ("files", "listen") and row.path:
         try:
             with LibraryDatabase(layout.library_db) as db:
                 record = db.connection.execute(
@@ -294,7 +294,7 @@ def quick_info_request(
         return None
 
     request: dict = {
-        "session": session,
+        "session": "files" if session == "listen" and row.path else session,
         "itemId": row.item_id,
         "title": row.title,
         "kind": row.kind,

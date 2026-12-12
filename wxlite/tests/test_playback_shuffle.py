@@ -353,3 +353,19 @@ def test_shuffle_state_is_filtered_and_round_trips(tmp_path) -> None:
         "spotify": True,
     }
 
+
+
+def test_podcast_play_next_overrides_source_without_moving_focus():
+    nav = Navigator()
+    nav.active = SessionId.PODCASTS
+    one, two, three = (Row(str(i), str(i), "episode", path=f"https://example.test/{i}.mp3")
+                       for i in (1, 2, 3))
+    nav.session.model.replace([one, two, three], preferred_id=one.item_id)
+    nav.activate_selected()
+    nav.update_podcast_playback_queue([three], added=True, play_next=True)
+    nav.switch_session(SessionId.RADIOARCHIWISTA)
+    effects = nav.continue_source_after_end(SessionId.PODCASTS, one.item_id)
+    assert effects and effects[0].item_id == three.item_id
+    assert effects[0].session_id is SessionId.PODCASTS
+    assert nav.active is SessionId.RADIOARCHIWISTA
+    assert nav.continue_source_after_end(SessionId.PODCASTS, three.item_id) is None

@@ -743,6 +743,22 @@ def plural_category(language: str, count: int) -> str:
     return "many"
 
 
+_BITRATE_UNIT = re.compile(r"(?<![\w.,])([0-9]{1,6})[ \u00a0]*(?:kb/s|kbps)\b")
+
+
+def spoken_audio_units(text: str) -> str:
+    """Expand integer bitrates at the screen-reader boundary."""
+    def expand(match: re.Match) -> str:
+        value = match.group(1)
+        if active_language() == ENGLISH:
+            unit = "kilobit" if int(value) == 1 else "kilobits"
+            return f"{value} {unit} per second"
+        forms = {"one": "kilobit", "few": "kilobity", "many": "kilobitów"}
+        return f"{value} {forms[plural_category(POLISH, int(value))]} na sekundę"
+
+    return _BITRATE_UNIT.sub(expand, text)
+
+
 def plural_phrase(key_prefix: str, count: int) -> str:
     """tr() z kluczem odmienionym przez kategorię, np. rarch.recordings.many."""
 

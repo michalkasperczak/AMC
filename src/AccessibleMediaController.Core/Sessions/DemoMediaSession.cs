@@ -706,7 +706,7 @@ public sealed class DemoMediaSession
         var remainingQueue = endedQueueIndex < 0
             ? orderedQueue.AsEnumerable()
             : orderedQueue.Skip(endedQueueIndex + 1);
-        var next = remainingQueue.FirstOrDefault(item =>
+        var next = orderedQueue.FirstOrDefault(item =>
             !_playedQueueItemIds.Contains(item.Id) && item.IsPlayNext);
         if (next is null)
         {

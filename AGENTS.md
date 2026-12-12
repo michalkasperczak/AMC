@@ -593,3 +593,12 @@
 - W raporcie rozróżniaj testy celowane, testy bez interfejsu, testy GUI,
   kompilację, instalację i publikację. Nie przedstawiaj jednego jako dowodu
   wykonania pozostałych.
+
+## Prywatność publikacji
+
+Przed wypchnięciem zmian i udostępnieniem aktualizacji przejrzyj nowe commity
+oraz zawartość gotowej paczki. Testy i zrzuty mają używać danych fikcyjnych.
+Pozostaw lokalnie dane kont, klucze, tokeny, profile, bazy, dzienniki i
+bezwzględne ścieżki użytkownika. Sprawdź również metadane autora i stopki
+współautorstwa. W publikowanych commitach stosuj potwierdzone adresy GitHub
+noreply. Do raportu wpisuj wynik kontroli bez ujawniania znalezionych wartości.

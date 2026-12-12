@@ -121,6 +121,7 @@ internal static class QueueCoordinatorTests
 
     private static void RunSuites()
     {
+        DirectFileHandsOffOnlyAfterExplicitPlayNext();
         SamOdczytNieOdtwarza();
         EnterOdWybranegoWiersza();
         NaturalnyKoniecIdzieKolejnosciaKolejkiNieAlfabetem();
@@ -247,6 +248,25 @@ internal static class QueueCoordinatorTests
     /// SAM odczyt stanu nie moze niczego zaczac grac. Zakres zadania mowi o tym
     /// wprost: wczytanie zapisanej kolejki to jeszcze nie odtwarzanie.
     /// </summary>
+    private static void DirectFileHandsOffOnlyAfterExplicitPlayNext()
+    {
+        var output = new RecordingOutput();
+        var queue = new LiteQueueCoordinator(output);
+        queue.Set(Args(ThreeRows));
+        queue.DetachFromDirectPlay();
+        Assert.True(!queue.WouldAdvanceAfter("file:direct"), "saved queue alone is dormant");
+        var picked = Args($$"""{"items":[{"id":"file:C.wav","path":{{Json(PathOf("C.wav"))}}}]}""");
+        queue.ToggleMembership(picked, playNext: true, directPlayingItemId: "file:direct");
+        Assert.True(output.Plays.Count == 0, "play-next does not interrupt the direct file");
+        Assert.True(queue.HandlePlaybackEnded("file:stale") is null, "another end cannot consume the request");
+        Assert.True(queue.WouldAdvanceAfter("file:direct"), "confirmed request arms the next file");
+        Assert.True(queue.HandlePlaybackEnded("file:direct", 44, 1.25)?.Id == "file:C.wav",
+            "direct playback hands off to the selected file");
+        Assert.True(output.Plays.Single().Volume == 44 && output.Plays.Single().Rate == 1.25,
+            "handoff preserves the direct transport settings");
+        Assert.True(queue.HandlePlaybackEnded("file:direct") is null, "duplicate end does not advance");
+    }
+
     private static void SamOdczytNieOdtwarza()
     {
         var output = new RecordingOutput();

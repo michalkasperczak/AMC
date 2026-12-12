@@ -3003,8 +3003,8 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.TIME_ELAPSED: "Czas miniony",
         Action.TIME_REMAINING: "Czas pozostaly",
         Action.TIME_TOTAL: "Czas calkowity",
-        Action.SEEK_INPUT_TIME: "Skocz do wpisanego czasu bieżącego materiału",
-        Action.SEEK_INPUT_PERCENT: "Skocz do wpisanego procentu bieżącego materiału",
+        Action.SEEK_INPUT_TIME: "Skocz do czasu. Okno podaje bieżącą pozycję i całkowity czas trwania",
+        Action.SEEK_INPUT_PERCENT: "Skocz do procentu. Okno podaje bieżący procent odtwarzania",
         Action.ADD_BOOKMARK: "Dodaj zakladke w biezacym miejscu",
         Action.ADD_NAMED_BOOKMARK: "Dodaj nazwana zakladke w biezacym miejscu",
         Action.PREVIOUS_BOOKMARK: "Poprzednia zakładka",
@@ -3294,10 +3294,10 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.PREVIOUS_CAST_OUTPUT: _STATIC_COMMAND_PRESENTATIONS[Action.PREVIOUS_CAST_OUTPUT].description,
         Action.NEXT_CAST_OUTPUT: _STATIC_COMMAND_PRESENTATIONS[Action.NEXT_CAST_OUTPUT].description,
         Action.PREVIOUS_AUDIO_OUTPUT: (
-            "Poprzednie dostępne urządzenie audio bieżącej sesji"
+            "Poprzednie dostępne urządzenie audio bieżącej sesji. Ctrl+Shift+G przełącza między samą nazwą a pełną zapowiedzią"
         ),
         Action.NEXT_AUDIO_OUTPUT: (
-            "Następne dostępne urządzenie audio bieżącej sesji"
+            "Następne dostępne urządzenie audio bieżącej sesji. Ctrl+Shift+G przełącza między samą nazwą a pełną zapowiedzią"
         ),
         Action.GENERAL_SETTINGS: (
             "Ustawienia programu; na karcie Podcasty i YouTube ustawisz "
@@ -3625,8 +3625,8 @@ def describe_action(
             Action.QUEUE_NEXT: "Przejdź do następnego utworu TIDAL",
             Action.QUEUE_PREVIOUS: "Przejdź do poprzedniego utworu TIDAL",
             Action.SELECT_AUDIO_OUTPUT: "Wybierz lokalne wyjście dźwięku dla utworu TIDAL w AMC",
-            Action.SEEK_INPUT_TIME: "Skocz do wpisanego czasu utworu TIDAL w AMC",
-            Action.SEEK_INPUT_PERCENT: "Skocz do wpisanego procentu utworu TIDAL w AMC",
+            Action.SEEK_INPUT_TIME: "Skocz do czasu utworu TIDAL. Okno podaje pozycję i całkowity czas trwania",
+            Action.SEEK_INPUT_PERCENT: "Skocz do procentu utworu TIDAL. Okno podaje bieżący procent odtwarzania",
             Action.TRACK_START: "Przejdź na początek utworu TIDAL w AMC",
             Action.TRACK_END: "Przejdź dziesięć sekund przed końcem utworu TIDAL w AMC",
             Action.VOLUME_UP_5: "Zwiększ głośność utworu TIDAL o 5%",

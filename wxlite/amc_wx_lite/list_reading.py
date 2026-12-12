@@ -27,6 +27,7 @@ LEFT_LABELS = {
 # pełny katalog; opcje sesji i faktyczny odczyt widzą tylko jej możliwości.
 LEFT_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "files": LEFT_FIELDS,
+    "listen": LEFT_FIELDS,
     "radio": ("duration", "bitrate", "size", "format", "sampleRate", "country", "language", "other"),
     "podcasts": ("duration", "bitrate", "size", "format", "sampleRate", "artist", "other"),
     "tidal": ("duration", "artist"),

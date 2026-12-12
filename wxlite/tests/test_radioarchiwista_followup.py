@@ -23,6 +23,7 @@ except ModuleNotFoundError:
     sys.modules["wx"] = wx
 
 from amc_wx_lite import gui, i18n, menu_model
+from amc_wx_lite.radio_recording import RadioRecordingPreferences
 from amc_wx_lite.command_palette import entries_for_session
 from amc_wx_lite.gui import LiteFrame, copied_address_message
 from amc_wx_lite.state_store import LiteState, Options
@@ -387,6 +388,22 @@ def test_archive_queue_continues_with_remote_url() -> None:
     assert navigator.continue_radioarchiwista_queue_after_end() == []
 
 
+def test_archive_play_next_from_hours_continues_in_background():
+    nav = Navigator()
+    nav.active = SessionId.RADIOARCHIWISTA
+    ten, eleven = (Row(str(hour), f"Radio 357 {hour}:00", "recording",
+                        url=f"https://example.test/{hour}.mp3") for hour in (10, 11))
+    nav.apply_radioarchiwista_rows(LibraryView.RADIOARCHIWISTA_HOURS, [ten, eleven])
+    nav.session.model.select_id(ten.item_id)
+    nav.activate_selected()
+    nav.update_archive_playback_queue([eleven], play_next_after=ten.item_id)
+    nav.switch_session(SessionId.FILES)
+    play = next(i for i in nav.continue_radioarchiwista_queue_after_end() if isinstance(i, PlayMedia))
+    assert (play.source, play.session_id) == (eleven.url, SessionId.RADIOARCHIWISTA)
+    assert nav.active is SessionId.FILES
+    assert nav.continue_radioarchiwista_queue_after_end() == []
+
+
 def test_archive_page_down_uses_remote_recording_source() -> None:
     navigator = Navigator()
     navigator.active = SessionId.RADIOARCHIWISTA
@@ -518,13 +535,14 @@ def test_open_archive_day_list_relocalizes_through_saved_language_change(
         other_rows = tuple(other_state.model.rows)
 
         options = Options(interface_language="pl")
-        lists = [MediaList() for _ in range(10)]
+        lists = [MediaList() for _ in range(11)]
         source_calls: list[str] = []
         sync_calls: list[str] = []
         frame = SimpleNamespace(
+        _configure_queue_completion_policy=lambda: None,
             _radio_snapshot=SimpleNamespace(
                 wake_scheduled_recordings=False,
-                recording=SimpleNamespace(),
+                recording=RadioRecordingPreferences(),
             ),
             state=SimpleNamespace(
                 options=options,
@@ -543,6 +561,7 @@ def test_open_archive_day_list_relocalizes_through_saved_language_change(
             client=None,
             navigator=navigator,
             files_list=lists[0],
+            listen_list=lists[10],
             radio_list=lists[1],
             podcasts_list=lists[2],
             tidal_list=lists[3],

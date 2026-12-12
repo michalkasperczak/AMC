@@ -2144,3 +2144,10 @@ prawo podaje bitrate, `Ctrl+C` kopiuje adres strumienia, `Ctrl+Shift+C` kopiuje
 link do strony stacji, `Ctrl+Shift+L` zmienia stan Biblioteki, a
 `Ctrl+Shift+U` zmienia stan Ulubionych. Odtwarzanie nie zapisuje stacji
 automatycznie.
+
+### Skok w odtwarzaczu
+
+- **J** otwiera pole z bieżącym czasem. Okno podaje też całkowity czas trwania, gdy źródło go udostępnia.
+- **Shift+J** otwiera pole z bieżącą pozycją w procentach. W radiu na żywo procent odnosi się do dostępnego bufora Time Shift.
+- Wpisz pozycję i zatwierdź Enterem. Escape wraca do odtwarzacza. Gdy źródło nie podało potrzebnych danych, pole pozostaje puste.
+- **Shift+Enter** w Plikach lokalnych, Podcastach i Radiu Archiwiście nadaje wskazanej pozycji pierwszeństwo po zakończeniu bieżącego materiału w tej sesji.

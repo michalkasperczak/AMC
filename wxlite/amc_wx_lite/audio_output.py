@@ -211,6 +211,7 @@ def audio_output_selection_message(
     label: str,
     *,
     using_default: bool = False,
+    extended: bool = False,
 ) -> str:
     """Krotkie potwierdzenie wyboru, wspolne dla kazdej sesji audio.
 
@@ -220,7 +221,7 @@ def audio_output_selection_message(
     identyfikator punktu koncowego nigdy tu nie trafia.
     """
 
-    message = f"Urządzenie audio: {label.strip()}"
+    message = f"Urządzenie audio: {label.strip()}" if extended else label.strip()
     if using_default:
         message += ". Niedostępne, używane domyślne"
     return message

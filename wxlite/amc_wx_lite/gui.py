@@ -1740,7 +1740,7 @@ class Announcer:
 
     def show(self, text: str) -> str:
         """Zaktualizuj dostepny tekst bez wymuszania wypowiedzi NVDA."""
-        text = i18n.ui_text((text or "").strip())
+        text = i18n.spoken_audio_units(i18n.ui_text((text or "").strip()))
         if not text:
             return ""
         if self._status.GetLabel() != text:
@@ -1822,7 +1822,7 @@ class NativeStatusBar:
         self._text = ""
 
     def show(self, text: str) -> None:
-        text = i18n.ui_text((text or "").strip())
+        text = i18n.spoken_audio_units(i18n.ui_text((text or "").strip()))
         if not text or text == self._text:
             return
         self._text = text
@@ -16945,6 +16945,9 @@ class LiteFrame(wx.Frame):
             if ended_session is SessionId.PODCASTS:
                 self._remove_podcast_queue_completed(str(data.get("id") or ""))
             if ended_session is SessionId.RADIOARCHIWISTA:
+                playing_id = self.navigator.sessions[ended_session].now_playing_id
+                if playing_id and data.get("id") and playing_id != data["id"]:
+                    return
                 self._remove_archive_queue_completed(str(data.get("id") or ""))
             if not data.get("queueContinues") and ended_session is not None:
                 if ended_session is SessionId.LISTEN:
@@ -17282,11 +17285,12 @@ class LiteFrame(wx.Frame):
             )
 
         if command in nvda_bridge.READ_COMMANDS:
-            return True, {
+            message = {
                 "status": self._nvda_status_message,
                 "context": self._nvda_context_message,
                 "nowPlaying": self._nvda_now_playing_message,
             }[command]()
+            return True, i18n.spoken_audio_units(message)
 
         if command in nvda_bridge.SPECIAL_COMMANDS:
             direction = 1 if command == "presetNext" else -1
@@ -21423,10 +21427,7 @@ class LiteFrame(wx.Frame):
             elif isinstance(intent, OpenRecordingMonitor):
                 self._open_recording_monitor(intent)
             elif isinstance(intent, PlayMedia):
-                if self.navigator.active is SessionId.RADIOARCHIWISTA:
-                    self._play_media(intent, session_id=SessionId.RADIOARCHIWISTA)
-                else:
-                    self._play_media(intent)
+                self._play_media(intent, session_id=intent.session_id)
             elif isinstance(intent, PlayTidalTrack):
                 self._play_tidal_native_intent(intent)
             elif isinstance(intent, PlayTidalContainer):
@@ -24726,6 +24727,8 @@ class LiteFrame(wx.Frame):
             visible_rows, {row.item_id},
         )
 
+        playing_id = state.now_playing_id
+
         def work() -> tuple[bool, list[Row]]:
             recording = source.recording_by_id(row.item_id)
             if recording is None:
@@ -24734,14 +24737,15 @@ class LiteFrame(wx.Frame):
                 )
             added = source.toggle_queue(
                 recording, play_next=play_next,
-                current_id=state.now_playing_id,
+                current_id=playing_id,
             )
             return added, source.queue_rows()
 
         def done(result: tuple[bool, list[Row]]) -> None:
             added, rows = result
-            if state.radioarchiwista_queue_active:
-                state.playback_source_rows = tuple(rows)
+            self.navigator.update_archive_playback_queue(
+                rows, play_next_after=playing_id if added and play_next else None,
+            )
             if (
                 self.navigator.active is SessionId.RADIOARCHIWISTA
                 and state.view is View.LIST
@@ -32161,6 +32165,7 @@ class LiteFrame(wx.Frame):
                 self.announcer.say("Kolejka podcastów bez zmian")
                 return
             added = bool(payload.get("added"))
+            self.navigator.update_podcast_playback_queue(rows, added=added, play_next=play_next)
             # A mixed selection can change only one later row. Do not speak
             # the first row's title unless that was the sole selected row.
             label = (
@@ -34001,8 +34006,7 @@ class LiteFrame(wx.Frame):
                 if outcome != "moved":
                     self.announcer.say("Nie można przenieść tej pozycji")
                     return
-                if state.radioarchiwista_queue_active:
-                    state.playback_source_rows = tuple(updated)
+                self.navigator.update_archive_playback_queue(updated)
                 self._run(self.navigator.apply_radioarchiwista_rows(
                     LibraryView.RADIOARCHIWISTA_QUEUE, updated,
                     preferred_id=row.item_id,
@@ -38985,6 +38989,7 @@ class LiteFrame(wx.Frame):
                 return
             self.announcer.say(audio_output_selection_message(
                 selected.label,
+                extended=self.messages.seek_messages,
                 using_default=(
                     selected.device_id is not None
                     and bool((result or {}).get("usingDefault"))
@@ -40091,13 +40096,48 @@ class LiteFrame(wx.Frame):
         if self.navigator.active is SessionId.RADIO and not percent:
             self.announcer.say("Radio na żywo nie ma stałej długości; użyj Shift+J do skoku po buforze")
             return
-        from .seek_input import parse_percent, parse_time
+        if getattr(self, "_seek_input_pending", False):
+            return
+        session = self.navigator.active
+        client = self.client
+        self._seek_input_pending = True
+
+        def show(status: dict | None) -> None:
+            try:
+                if self.navigator.active is session:
+                    self._show_seek_input(percent=percent, status=status or {})
+            finally:
+                self._seek_input_pending = False
+
+        if session is SessionId.SONOS:
+            show(self._sonos_snapshot)
+        elif client is None:
+            show(None)
+        else:
+            self.runner.submit(
+                "seek-input-status", lambda: client.status(session.value), show,
+                lambda _error: show(None),
+            )
+
+    def _show_seek_input(self, *, percent: bool, status: dict) -> None:
+        from .seek_input import parse_percent, parse_time, seek_dialog_timeline
 
         title = "Skocz do procentu" if percent else "Skocz do czasu"
         prompt = "&Procent (0–100):" if percent else "&Czas (mm:ss lub hh:mm:ss):"
+        duration, position = seek_dialog_timeline(
+            status, radio=self.navigator.active is SessionId.RADIO,
+        )
+        value = ""
+        if percent and duration is not None and position is not None:
+            value = str(round(position / duration * 100))
+        elif not percent:
+            if duration is not None:
+                title = f"{title}. Całkowity czas trwania {format_clock(duration)}"
+            if position is not None:
+                value = format_clock(position)
         with RenameItemDialog(
             self, title=title, prompt=prompt, field_name=title,
-            value="", help_text="Enter zatwierdza. Escape anuluje.",
+            value=value, help_text="Enter zatwierdza. Escape anuluje.",
         ) as dialog:
             if dialog.ShowModal() != wx.ID_OK:
                 self._restore_focus_after_dialog()
@@ -40110,7 +40150,7 @@ class LiteFrame(wx.Frame):
             self.announcer.say(str(error))
             return
         if percent:
-            self._seek_percent(value)
+            self._seek_percent(value, status=status)
         else:
             self._seek_to_input_time(value)
 
@@ -40172,7 +40212,7 @@ class LiteFrame(wx.Frame):
             lambda error: self.announcer.say(f"Nie mogę skoczyć do czasu: {error}"),
         )
 
-    def _seek_percent(self, percent: int) -> None:
+    def _seek_percent(self, percent: int, *, status: dict | None = None) -> None:
         """Skok procentowy (gole cyfry 0..9) -- wlasna rodzina przelacznikow.
 
         CommandRouter.cs:545-560 trzyma dla procentow OSOBNE przelaczniki
@@ -40228,11 +40268,12 @@ class LiteFrame(wx.Frame):
                 lambda error: self.announcer.say(f"Nie mogę przewinąć: {error}"),
             )
             return
-        duration = self._last_status.get("durationSeconds")
-        if not isinstance(duration, (int, float)) or duration <= 0:
+        timeline = self._last_status if status is None else status
+        duration = timeline.get("durationSeconds")
+        if not isinstance(duration, (int, float)) or isinstance(duration, bool) or duration <= 0:
             if (
                 self.navigator.active is SessionId.SPOTIFY
-                and self._last_status.get("preparing")
+                and timeline.get("preparing")
             ):
                 self.announcer.say(
                     "Spotify przygotowuje odtwarzanie. Spróbuj po rozpoczęciu utworu"
@@ -42157,10 +42198,12 @@ class LiteFrame(wx.Frame):
 
         def done(payload: object) -> None:
             self._podcast_queue_removal_pending = False
-            if not still_here():
-                return
             if isinstance(payload, dict) and int(payload.get("removedCount") or 0) == 0:
-                self.announcer.say("Kolejka pozostała bez zmian")
+                if still_here():
+                    self.announcer.say("Kolejka pozostała bez zmian")
+                return
+            self.navigator.update_podcast_playback_queue(rows, added=False, play_next=False)
+            if not still_here():
                 return
             current_id = state.model.selected_id
             if current_id != selected_at_start and current_id not in selected_ids:
