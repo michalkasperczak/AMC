@@ -1,0 +1,4 @@
+- Shift+Enter w Plikach lokalnych, Podcastach i Radiu Archiwiście nadaje wskazanej pozycji pierwszeństwo także wtedy, gdy bieżący materiał uruchomiono poza kolejką.
+- J podaje pozycję i całkowity czas trwania. Shift+J wpisuje bieżący procent, a w radiu na żywo używa pozycji w buforze Time Shift.
+- Tryb podstawowy przy zmianie wyjścia audio mówi nazwę urządzenia. Tryb rozszerzony dodaje „Urządzenie audio”.
+- Rozwinięto skrót jednostki bitrate w mowie, także w pasku stanu odczytywanym przez NVDA. Uzupełniono informacje pod lewą strzałką w sesji Odsłuch.
