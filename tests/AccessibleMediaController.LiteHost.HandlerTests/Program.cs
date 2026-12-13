@@ -11,6 +11,11 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--hls-buffer")
+        {
+            HlsBufferTests.Run(args);
+            return 0;
+        }
         if (args.Contains("--spotify-output-fallback", StringComparer.Ordinal))
         {
             try

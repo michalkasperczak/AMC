@@ -16,13 +16,15 @@ internal sealed class FfmpegRadioWaveProvider : IWaveProvider, IDisposable
     private readonly Stream _audio;
     private readonly CancellationTokenRegistration _cancellation;
     private int _disposed;
+    private readonly HlsAudioFeed? _feed;
 
-    private FfmpegRadioWaveProvider(Process process, CancellationToken cancellationToken)
+    private FfmpegRadioWaveProvider(Process process, CancellationToken cancellationToken, bool liveHls)
     {
         _process = process;
         _audio = process.StandardOutput.BaseStream;
         WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(OutputSampleRate, OutputChannels);
         _process.BeginErrorReadLine();
+        if (liveHls) _feed = new HlsAudioFeed(_audio, WaveFormat.AverageBytesPerSecond);
         _cancellation = cancellationToken.Register(
             static state => ((FfmpegRadioWaveProvider)state!).Dispose(),
             this);
@@ -56,16 +58,13 @@ internal sealed class FfmpegRadioWaveProvider : IWaveProvider, IDisposable
         {
             start.ArgumentList.Add(argument);
         }
-        if (forceLiveHls || RadioStreamResolver.IsHlsSource(source))
+        var liveHls = forceLiveHls || RadioStreamResolver.IsHlsSource(source);
+        if (liveHls)
         {
-            // HLS manifests commonly expose several already completed
-            // segments.  Without these input options FFmpeg can emit that
-            // backlog in a burst, so a two-second recording may unexpectedly
-            // contain tens of seconds from before the command was invoked.
+            // Leave a complete segment for the next playlist refresh. Pace PCM
+            // after read-ahead so that recording never receives a segment burst.
             start.ArgumentList.Add("-live_start_index");
-            start.ArgumentList.Add("-1");
-            start.ArgumentList.Add("-readrate");
-            start.ArgumentList.Add("1");
+            start.ArgumentList.Add("-2");
         }
         foreach (var argument in new[]
         {
@@ -86,7 +85,7 @@ internal sealed class FfmpegRadioWaveProvider : IWaveProvider, IDisposable
             process = Process.Start(start);
             if (process is null) return Task.FromResult<FfmpegRadioWaveProvider?>(null);
             return Task.FromResult<FfmpegRadioWaveProvider?>(
-                new FfmpegRadioWaveProvider(process, cancellationToken));
+                new FfmpegRadioWaveProvider(process, cancellationToken, liveHls));
         }
         catch (Exception exception) when (exception is InvalidOperationException
             or System.ComponentModel.Win32Exception
@@ -100,18 +99,19 @@ internal sealed class FfmpegRadioWaveProvider : IWaveProvider, IDisposable
     public int Read(byte[] buffer, int offset, int count)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        return _audio.Read(buffer, offset, count);
+        return _feed?.Read(buffer, offset, count) ?? _audio.Read(buffer, offset, count);
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        try { _audio.Dispose(); } catch (Exception) { }
+        _feed?.Stop();
         try
         {
             if (!_process.HasExited) _process.Kill(true);
         }
         catch (Exception) { }
+        try { _audio.Dispose(); } catch (Exception) { }
         try { _process.Dispose(); } catch (Exception) { }
         _cancellation.Dispose();
     }
@@ -187,4 +187,72 @@ internal static class RadioAudioMetadataRules
         bitrateKbps is > 0 and <= MaximumCredibleBitrateKbps
             ? bitrateKbps
             : null;
+}
+
+
+/// <summary>Single producer and consumer. Only the producer can block on HLS I/O.</summary>
+internal sealed class HlsAudioFeed
+{
+    private readonly System.Collections.Concurrent.BlockingCollection<ArraySegment<byte>> _ready = new(125);
+    private readonly int _rate;
+    private readonly Stopwatch _clock = new();
+    private ArraySegment<byte> _current;
+    private long _sent;
+    private volatile bool _stopped;
+    private Exception? _failure;
+
+    internal HlsAudioFeed(Stream stream, int bytesPerSecond)
+    {
+        _rate = bytesPerSecond;
+        var worker = new Thread(() => Fill(stream)) { IsBackground = true, Name = "AMC HLS" };
+        worker.Start();
+    }
+
+    private void Fill(Stream stream)
+    {
+        try
+        {
+            // 125 blocks of 40 ms hold five seconds (1.92 MB at 48 kHz stereo).
+            while (!_stopped)
+            {
+                var block = new byte[_rate / 25];
+                var n = stream.ReadAtLeast(block, block.Length, throwOnEndOfStream: false);
+                if (n == 0) break;
+                while (!_stopped && !_ready.TryAdd(new ArraySegment<byte>(block, 0, n), 50)) { }
+            }
+        }
+        catch (Exception ex) { _failure = ex; }
+        finally { _ready.CompleteAdding(); }
+    }
+
+    // The owner also closes the underlying pipe to unblock an outstanding read.
+    internal void Stop() => _stopped = true;
+
+    internal int Read(byte[] target, int offset, int count)
+    {
+        if (count == 0) return 0;
+        while (!_stopped && _current.Count == 0 && !_ready.TryTake(out _current, 50))
+        {
+            if (!_ready.IsCompleted) continue;
+            if (_failure != null) throw new IOException("Przerwano odbiór dźwięku HLS.", _failure);
+            return 0;
+        }
+        if (_stopped) return 0;
+        if (!_clock.IsRunning) _clock.Start();
+        // Keep 120 ms ahead of playback. A long pause cannot create a catch-up
+        // burst in a recording. Normal scheduler jitter does not accumulate.
+        var wait = (double)_sent / _rate - _clock.Elapsed.TotalSeconds - 0.12;
+        if (wait > 0) Thread.Sleep(TimeSpan.FromSeconds(wait));
+        else if (wait < -0.25)
+        {
+            _sent = 0;
+            _clock.Restart();
+        }
+        if (_stopped) return 0;
+        var n = Math.Min(count, _current.Count);
+        _current.AsSpan(0, n).CopyTo(target.AsSpan(offset, n));
+        _current = _current.Slice(n);
+        _sent += n;
+        return n;
+    }
 }

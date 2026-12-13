@@ -582,6 +582,12 @@ przyjęcie terminu, samoczynny start, aktywny stan, zapis MP3, historię oraz
 wyłączenie wykonanego planu jednorazowego. Próba z rzeczywistym LiteHost i
 zapisaną stacją została zaliczona 9 października 2026 r.
 
+## Radio — ciągłość dźwięku HLS w obu profilach
+
+Włącz stację HLS obsługiwaną przez FFmpeg. AMC zaczyna od przedostatniego dostępnego segmentu, więc dźwięk może docierać później, zwykle o długość jednego segmentu. Program pobiera w tle do pięciu sekund dźwięku i przekazuje go równomiernie do odtwarzacza i nagrywarki.
+
+Posłuchaj przez kilka zmian segmentu. Sprawdź, czy dźwięk nie urywa się cyklicznie. Na własnym strumieniu testowym nagraj krótki odcinek, przewiń i wróć na żywo. Porównaj czas nagrania z czasem między włączeniem i wyłączeniem nagrywania. Skróty pozostają bez zmian.
+
 ## Radio — bieżąca audycja lub utwór pod Alt+D
 
 W sesji Radia `Alt+D` działa zarówno na liście, jak i w odtwarzaczu. Host C#
