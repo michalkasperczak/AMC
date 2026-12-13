@@ -216,6 +216,16 @@ Sprawdź kolejno:
 Nie uruchamiaj równolegle starego głównego AMC podczas testu zapisów profilu.
 Sonos zostaje do osobnego odbioru na obudzonych urządzeniach.
 
+## Radio — adres zapasowy i bufor na żywo w Test i Public
+
+W sesji Radio naciśnij Ctrl+N, aby dodać stację, albo F2, aby zmienić wybraną stację. Przejdź Tabem przez nazwę, adres główny i opcjonalny adres zapasowy. Każdy adres musi zaczynać się od HTTP lub HTTPS. Wpisz dwa różne adresy tej samej stacji. Przycisk „Zamień adres główny z zapasowym” przenosi fokus do pola adresu głównego. Sprawdź z NVDA także anulowanie, powrót na stację, ponowne otwarcie i zapis.
+
+Adres zapasowy służy do słuchania w AMC i jest zapisywany lokalnie. Jeśli pierwszy strumień nie dostarcza dźwięku przy uruchomieniu, AMC próbuje drugiego. Samo przełączenie nie zmienia adresu głównego. Plany nagrań korzystają z głównego, więc przed zapisaniem ręcznej zamiany sprawdź kolejność adresów.
+
+Dla znanych adresów HLS Jedynki, Dwójki, Trójki, Czwórki i Polskiego Radia 24 zapasowym jest MP3 192 kb/s. Działa to również dla dotychczasowych wpisów, bez przepisywania biblioteki. Strumień MP3 Trójki bywa czasowo niedostępny. Aby wyłączyć podpowiedź dla stacji, wyczyść adres zapasowy i zapisz.
+
+Sprawdź odtwarzanie HLS przez FFmpeg po włączeniu stacji i po powrocie na żywo klawiszem End. Time Shift utrzymuje około 720 ms zapasu. Jeżeli odtwarzacz musiał wstawić ciszę, dziennik podaje jej czas przy kolejnej kontroli co 30 sekund. Sprawdź też litery dostępu w menu Radia, Biblioteki TIDAL i HEOS.
+
 ## Dodawanie i import stacji radiowych — odbiór 13 października
 
 Na czas sprawdzania zapisu zamknij stare główne AMC; jego równoległe działanie

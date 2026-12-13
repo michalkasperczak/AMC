@@ -25,6 +25,7 @@ Czego tu NIE MA i dlaczego:
 
 from __future__ import annotations
 
+
 from dataclasses import dataclass, replace
 from typing import Mapping
 
@@ -485,7 +486,7 @@ def menus_for_session(
             }:
                 entry = replace(entry, label={
                     Action.ADD_TO_QUEUE: "&Dodaj na koniec kolejki HEOS",
-                    Action.PARENT_FOLDER: "&Poziom wyżej w katalogu HEOS",
+                    Action.PARENT_FOLDER: "Poziom &wyżej w katalogu HEOS",
                 }[entry.action])
             if session_id is SessionId.SPOTIFY and entry.action in {
                 Action.VIEW_CHAPTERS,
@@ -1443,10 +1444,12 @@ def build_menus(
     radio = Menu(
         "&Radio",
         (
-            MenuItem("&Dodaj stację", Action.STATION_ADD, shortcut="Ctrl+N",
-                     accelerator=False, needs_radio_session=True),
-            MenuItem("&Zmień nazwę lub adres stacji", Action.STATION_EDIT, shortcut="F2",
-                     needs_radio_session=True),
+            MenuItem(command_presentation(Action.STATION_ADD).menu_label, Action.STATION_ADD,
+                     shortcut=command_presentation(Action.STATION_ADD).shortcut,
+                     accelerator=False, visible_sessions=RADIO_ONLY, needs_radio_session=True),
+            MenuItem(command_presentation(Action.STATION_EDIT).menu_label, Action.STATION_EDIT,
+                     shortcut=command_presentation(Action.STATION_EDIT).shortcut,
+                     visible_sessions=RADIO_ONLY, needs_radio_session=True),
             *(
                 (MenuItem("Zaktualizuj &transmisję YouTube tej stacji",
                           Action.REFRESH_YOUTUBE_RADIO_STATION,
@@ -1458,7 +1461,7 @@ def build_menus(
             MenuItem(
                 command_presentation(Action.REFRESH_RADIO_STREAM).menu_label,
                 Action.REFRESH_RADIO_STREAM,
-                visible_sessions=RADIO_ONLY,
+                needs_radio_session=True, visible_sessions=RADIO_ONLY,
             ),
             MenuItem("&Usuń stację", Action.STATION_DELETE, shortcut="Delete",
                      accelerator=False, needs_radio_session=True),

@@ -2898,6 +2898,14 @@ internal sealed class LiteEngineHandlers : IDisposable
         {
             throw new LiteRequestException("Adres stacji musi być adresem HTTP lub HTTPS.");
         }
+        var backup = args.TryGetProperty("backupUrl", out var backupValue)
+            && backupValue.ValueKind == JsonValueKind.String ? backupValue.GetString()?.Trim() : null;
+        if (!string.IsNullOrEmpty(backup)
+            && (!Uri.TryCreate(backup, UriKind.Absolute, out var secondary)
+                || secondary.Scheme is not ("http" or "https")
+                || string.IsNullOrEmpty(secondary.Host) || secondary.UserInfo.Length != 0
+                || secondary == uri))
+            throw new LiteRequestException("Podaj inny adres zapasowy HTTP lub HTTPS.");
         var volume = LiteArgs.ReadInt(args, "volume", _radioVolume, 0, 100);
         var savedBitrate = LiteArgs.ReadInt(args, "bitrateKbps", 0, 0, int.MaxValue);
         var savedSampleRate = LiteArgs.ReadInt(args, "sampleRateHz", 0, 0, int.MaxValue);
@@ -2908,6 +2916,7 @@ internal sealed class LiteEngineHandlers : IDisposable
             Title = LiteArgs.ReadText(args, "title") ?? uri.Host,
             Kind = MediaItemKind.Station,
             Source = url,
+            RadioBackupSource = backup,
             BitrateKbps = RadioAudioMetadataRules.NormalizeBitrateKbps(savedBitrate),
             IsBitrateEstimated = LiteArgs.ReadBool(args, "isBitrateEstimated", false),
             SampleRateHz = savedSampleRate is >= 8_000 and <= 384_000 ? savedSampleRate : null,

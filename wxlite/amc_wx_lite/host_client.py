@@ -955,8 +955,11 @@ class LiteHostClient:
     def play_station(
         self, url: str, *, volume: int, item_id: str, title: str,
         audio: dict[str, Any] | None = None,
+        backup_url: str | None = None,
     ) -> Any:
         args = {"url": url, "volume": volume, "id": item_id, "title": title}
+        if backup_url is not None:
+            args["backupUrl"] = backup_url
         for name in ("bitrateKbps", "sampleRateHz", "codec", "isBitrateEstimated"):
             if audio and name in audio:
                 args[name] = audio[name]

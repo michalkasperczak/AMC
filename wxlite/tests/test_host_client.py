@@ -269,6 +269,7 @@ def test_play_file_distinguishes_missing_position_from_explicit_zero() -> None:
             position_seconds=0.0,
         )
         assert inherited["args"] == {
+            "sessionId": "files",
             "path": "C:/Muzyka/a.mp3",
             "id": "local-a",
             "volume": 35,
@@ -460,6 +461,7 @@ def test_podcast_library_and_queue_use_separate_narrow_operations() -> None:
         }
         assert queue["op"] == "podcast.toggleQueue"
         assert queue["args"] == {
+            "addOnly": False,
             "episodeIds": ["episode-1", "episode-2"],
             "playNext": True,
         }

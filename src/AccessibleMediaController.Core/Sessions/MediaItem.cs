@@ -26,6 +26,9 @@ public sealed class MediaItem
     public bool IsBitrateEstimated { get; set; }
     public int? SampleRateHz { get; set; }
     public string? Source { get; set; }
+    // A listener's private fallback must not become a station or schedule update.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? RadioBackupSource { get; init; }
     public string? PublicUri { get; set; }
     public string? HomepageUri { get; set; }
     public string? Country { get; set; }

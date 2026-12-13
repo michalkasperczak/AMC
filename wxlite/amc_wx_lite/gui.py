@@ -23,6 +23,8 @@ zostaje nietkniety: wxPython zapisuje wlasne, kompletne nadpisanie planow.
 
 from __future__ import annotations
 
+from . import radio_backup
+
 import os
 import re
 import sys
@@ -3307,18 +3309,19 @@ class StationDialog(wx.Dialog):
         url: str = "",
         *,
         network_stream: bool = False,
+        backup_url: str = "",
     ) -> None:
         super().__init__(parent, title=title)
         panel = wx.Panel(self)
-        grid = wx.FlexGridSizer(2, 2, 8, 8)
+        grid = wx.FlexGridSizer(0, 2, 8, 8)
 
         item_name = "strumienia" if network_stream else "stacji"
         name_label = wx.StaticText(panel, label=f"&Nazwa {item_name}:")
         self.name_field = wx.TextCtrl(panel, value=name, size=(320, -1))
         self.name_field.SetName(f"Nazwa {item_name}")
-        url_label = wx.StaticText(panel, label="&Adres (http/https):")
+        url_label = wx.StaticText(panel, label="&Adres (http/https):" if network_stream else "&Adres główny stacji (HTTP lub HTTPS)")
         self.url_field = wx.TextCtrl(panel, value=url, size=(320, -1))
-        self.url_field.SetName(f"Adres {item_name}")
+        self.url_field.SetName(f"Adres {item_name}" if network_stream else "Adres główny stacji")
 
         grid.AddMany(
             [
@@ -3328,6 +3331,23 @@ class StationDialog(wx.Dialog):
                 (self.url_field, 1, wx.EXPAND),
             ]
         )
+        self.backup_field = None
+        if not network_stream:
+            label = wx.StaticText(panel, label="Adres &zapasowy do odtwarzania (opcjonalny)")
+            self.backup_field = wx.TextCtrl(panel, value=backup_url, size=(320, -1))
+            self.backup_field.SetName("Adres zapasowy do odtwarzania, opcjonalny")
+            swap = wx.Button(panel, label="Za&mień adres główny z zapasowym")
+            swap.SetName("Zamień adres główny z zapasowym")
+            swap.Bind(wx.EVT_BUTTON, self._swap_streams)
+            grid.AddMany([(label, 0, wx.ALIGN_CENTER_VERTICAL),
+                          (self.backup_field, 1, wx.EXPAND),
+                          (wx.StaticText(panel, label="Plany nagrań używają adresu głównego."), 0),
+                          (swap, 0)])
+            self.Bind(wx.EVT_BUTTON, self._check_addresses, id=wx.ID_OK)
+            self._suggested_for = url
+            self._auto_backup = backup_url == radio_backup.backup_for(None, "", url)
+            self.backup_field.Bind(wx.EVT_TEXT, self._manual_backup)
+            self.url_field.Bind(wx.EVT_KILL_FOCUS, self._suggest_backup)
         grid.AddGrowableCol(1, 1)
 
         buttons = self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL)
@@ -3346,6 +3366,51 @@ class StationDialog(wx.Dialog):
         self.SetSizer(outer)
         self.Fit()
         self.name_field.SetFocus()
+
+    @property
+    def backup_url(self) -> str:
+        return self.backup_field.GetValue().strip() if self.backup_field is not None else ""
+
+    def _manual_backup(self, event) -> None:
+        # Even clearing a suggestion explicitly is a choice.
+        self._auto_backup = False
+        event.Skip()
+
+    def _update_backup_suggestion(self) -> None:
+        main = self.url_field.GetValue().strip()
+        if self._auto_backup and main != self._suggested_for:
+            self._suggested_for = main
+            self.backup_field.ChangeValue(radio_backup.backup_for(None, "", main))
+
+    def _suggest_backup(self, event) -> None:
+        self._update_backup_suggestion()
+        event.Skip()
+
+    def _swap_streams(self, _event) -> None:
+        if not self.backup_url:
+            self.backup_field.SetFocus()
+            return
+        main = self.url_field.GetValue().strip()
+        self._auto_backup = False
+        self.url_field.ChangeValue(self.backup_url)
+        self.backup_field.ChangeValue(main)
+        self.url_field.SetFocus()
+        self.url_field.SelectAll()
+
+    def _check_addresses(self, event) -> None:
+        self._update_backup_suggestion()
+        main = self.url_field.GetValue().strip()
+        backup = self.backup_url
+        if not radio_backup.valid_backup(main):
+            field, message = self.url_field, "Podaj adres główny HTTP lub HTTPS."
+        elif backup and (backup == main or not radio_backup.valid_backup(backup)):
+            field, message = self.backup_field, "Podaj inny adres zapasowy HTTP lub HTTPS albo pozostaw pole puste."
+        else:
+            event.Skip()
+            return
+        wx.MessageBox(message, "Adres stacji", wx.OK | wx.ICON_WARNING, self)
+        field.SetFocus()
+        field.SelectAll()
 
     @property
     def values(self) -> tuple[str, str]:
@@ -13721,7 +13786,7 @@ class LiteFrame(wx.Frame):
             if label.endswith(suffix):
                 label = label[:-len(suffix)]
         if entry.action is Action.STATION_EDIT:
-            label = "Zmień nazwę lub adres stacji"
+            label = command_presentation(Action.STATION_EDIT).name
         elif self._in_download_history() and entry.action in DOWNLOAD_HISTORY_COPY_LABELS:
             label = DOWNLOAD_HISTORY_COPY_LABELS[entry.action]
         elif entry.action is Action.EDIT_WIIM_NETWORK_STREAM:
@@ -38543,6 +38608,7 @@ class LiteFrame(wx.Frame):
             return client.play_station(
                 intent.url, volume=self.options.volume, item_id=intent.item_id,
                 title=intent.title, audio=audio,
+                **radio_backup.playback_args(self, intent.item_id, intent.url),
             )
 
         def done(_payload: dict) -> None:
@@ -39844,6 +39910,7 @@ class LiteFrame(wx.Frame):
                         volume=self.options.volume,
                         item_id=remembered_radio.item_id,
                         title=remembered_radio.title,
+                        **radio_backup.playback_args(self, remembered_radio.item_id, remembered_radio.url),
                     )
                     return {"paused": False, "playing": True,
                             "sessionId": session.value}
@@ -44063,18 +44130,20 @@ class LiteFrame(wx.Frame):
         *,
         default_name: str = "",
         default_url: str = "",
-        dialog_title: str = "Dodaj stacje",
+        dialog_title: str = "Dodaj stację",
     ) -> None:
         with StationDialog(
             self,
             dialog_title,
             default_name,
             default_url,
+            backup_url=radio_backup.backup_for(None, "", default_url),
         ) as dialog:
             if dialog.ShowModal() != wx.ID_OK:
                 self._restore_focus_after_dialog()
                 return
             name, url = dialog.values
+            backup = getattr(dialog, "backup_url", None)
         self._switch_session(SessionId.RADIO)
         if not self.radio.may_edit:
             client = self._profile_edit_client()
@@ -44091,6 +44160,8 @@ class LiteFrame(wx.Frame):
                     if updated
                     else f"Dodano stację do Biblioteki: {station_name}"
                 )
+                if not radio_backup.save_backup(self, station_id, url, backup):
+                    message = "Dodano stację, ale nie zapisano adresu zapasowego."
                 self._open_radio_view(
                     OpenLibraryView(
                         view=None,
@@ -44112,8 +44183,9 @@ class LiteFrame(wx.Frame):
         except ValueError as error:
             self.announcer.say(str(error))
             return
+        saved = radio_backup.save_backup(self, station.id, url, backup)
         self._reload_stations(preferred_id=station.id)
-        self.announcer.say(f"Dodano {station.name}")
+        self.announcer.say(f"Dodano {station.name}" if saved else "Dodano stację, ale nie zapisano adresu zapasowego.")
 
     def _update_private_radio_schedules_for_station(
         self, station_id: str, name: str, url: str
@@ -44174,10 +44246,18 @@ class LiteFrame(wx.Frame):
         if station is None:
             self.announcer.say("Nie wybrano stacji")
             return
-        with StationDialog(self, "Zmien stacje", station.name, station.url) as dialog:
+        with StationDialog(self, command_presentation(Action.STATION_EDIT).name, station.name, station.url,
+                           backup_url=radio_backup.backup_for(self.state, station.id, station.url)) as dialog:
             if dialog.ShowModal() != wx.ID_OK:
+                self._restore_focus_after_dialog()
                 return
             name, url = dialog.values
+            backup = dialog.backup_url
+        if (name, url) == (station.name, station.url):
+            saved = radio_backup.save_backup(self, station.id, url, backup)
+            self._restore_focus_after_dialog()
+            self.announcer.say("Zapisano ustawienia stacji" if saved else "Nie zapisano adresu zapasowego.")
+            return
         if not self.radio.may_edit:
             client = self._profile_edit_client()
             if client is None:
@@ -44187,8 +44267,11 @@ class LiteFrame(wx.Frame):
                 schedules_saved = self._update_private_radio_schedules_for_station(
                     station.id, name, url
                 )
+                saved = radio_backup.save_backup(self, station.id, url, backup)
                 self._refresh_profile_view(preferred_id=station.id)
-                if schedules_saved:
+                if not saved:
+                    self.announcer.say("Zapisano stację, ale nie zapisano adresu zapasowego.")
+                elif schedules_saved:
                     self.announcer.say(f"Zapisano nazwę i adres stacji: {name}")
                 else:
                     self.announcer.say(
@@ -44211,8 +44294,11 @@ class LiteFrame(wx.Frame):
         schedules_saved = self._update_private_radio_schedules_for_station(
             station.id, name, url
         )
+        saved = radio_backup.save_backup(self, station.id, url, backup)
         self._reload_stations(preferred_id=station.id)
-        if schedules_saved:
+        if not saved:
+            self.announcer.say("Zapisano stację, ale nie zapisano adresu zapasowego.")
+        elif schedules_saved:
             self.announcer.say(f"Zapisano {name or url}")
         else:
             self.announcer.say(
@@ -44392,6 +44478,7 @@ class LiteFrame(wx.Frame):
             )
             return
         self.stations.remove(station.id)
+        self.state.radio_backup_urls.pop(station.id, None)
         self._reload_stations()
         self.announcer.say(f"Usunieto {station.name}")
 

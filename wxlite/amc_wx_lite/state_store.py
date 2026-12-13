@@ -11,6 +11,8 @@ a nie obciety plik JSON.
 
 from __future__ import annotations
 
+from . import radio_backup
+
 import json
 import os
 import tempfile
@@ -717,6 +719,7 @@ class LiteState:
     #: Prywatny, kompletny zestaw harmonogramow wxPython. ``None`` oznacza:
     #: nadal odczytuj plany z profilu pelnego AMC. Pusta lista oznacza:
     #: uzytkownik swiadomie usunal wszystkie plany w interfejsie wxPython.
+    radio_backup_urls: dict[str, str] = field(default_factory=dict)
     radio_schedule_overrides: list[dict] | None = None
     #: Jak wyzej dla ogolnego wybudzania. ``None`` dziedziczy profil AMC.
     radio_schedule_wake_override: bool | None = None
@@ -1023,6 +1026,7 @@ class StateStore:
             ),
             clip_selections=read_clip_selections(raw.get("clip_selections")),
             preset_overrides=read_preset_overrides(raw.get("preset_overrides")),
+            radio_backup_urls=radio_backup.read_backups(raw.get("radio_backup_urls")),
             radio_schedule_overrides=(
                 read_schedule_overrides(raw.get("radio_schedule_overrides"))
                 if "radio_schedule_overrides" in raw
@@ -1114,6 +1118,8 @@ class StateStore:
         }
         # Brak klucza oznacza dalsze dziedziczenie profilu. Pusta lista jest
         # natomiast wazna decyzja uzytkownika i musi zostac zapisana.
+        if state.radio_backup_urls:
+            payload["radio_backup_urls"] = radio_backup.read_backups(state.radio_backup_urls)
         if state.radio_schedule_overrides is not None:
             payload["radio_schedule_overrides"] = (
                 read_schedule_overrides(state.radio_schedule_overrides) or []

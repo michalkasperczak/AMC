@@ -89,6 +89,8 @@ W ODTWARZACZU ``Left`` zostaje przewijaniem 10 s, bez zmian.
 
 from __future__ import annotations
 
+from . import radio_backup
+
 from .release_profile import (
     POLSKIE_RADIO_CAPABILITY, RECORDING_MONITOR_CAPABILITY,
     YOUTUBE_COMMENTS_CAPABILITY, current_profile,
@@ -500,6 +502,14 @@ class CommandPresentation:
 
 
 _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
+    Action.STATION_ADD: CommandPresentation(
+        Action.STATION_ADD, radio_backup.ADD_LABEL, radio_backup.ADD_LABEL,
+        "Ctrl+N", "&" + radio_backup.ADD_LABEL,
+    ),
+    Action.STATION_EDIT: CommandPresentation(
+        Action.STATION_EDIT, radio_backup.EDIT_LABEL, radio_backup.EDIT_HELP,
+        "F2", "&" + radio_backup.EDIT_LABEL,
+    ),
     Action.CLIP_REMOVE: CommandPresentation(
         Action.CLIP_REMOVE,
         "Usuń zaznaczony fragment bez ponownego kodowania…",
@@ -512,7 +522,7 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
         "Aktualizuj strumień stacji radiowej",
         "Znajdź i sprawdź nowy adres zaznaczonej stacji oraz zapisz go dla stacji i jej planów nagrywania",
         "",
-        "Aktualizuj &strumień stacji radiowej",
+        "Aktualizuj strumień stacji radiowej (&3)",
     ),
     Action.OPEN_POLSKIE_RADIO: CommandPresentation(
         Action.OPEN_POLSKIE_RADIO,
@@ -680,7 +690,7 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
         "Dodaj utwory z pliku do playlisty…",
         "Wczytaj spis utworów, sprawdź dopasowania i wybierz playlistę bieżącej usługi",
         "",
-        "Dodaj &utwory z pliku do playlisty…",
+        "Dodaj utwor&y z pliku do playlisty…",
     ),
     Action.SELECT_YOUTUBE_VARIANT: CommandPresentation(
         Action.SELECT_YOUTUBE_VARIANT,
@@ -1858,8 +1868,8 @@ for _chord, _slot in ASSIGN_PRESET_SHORTCUTS.items():
 RADIO_LIST_VIEW: dict[str, Action] = {
     "F5": Action.REFRESH_RADIO_STATIONS,
     "Ctrl+F5": Action.SESSION_CONFIGURE_CURRENT,
-    "Ctrl+N": Action.STATION_ADD,
-    "F2": Action.STATION_EDIT,
+    _STATIC_COMMAND_PRESENTATIONS[Action.STATION_ADD].shortcut: Action.STATION_ADD,
+    _STATIC_COMMAND_PRESENTATIONS[Action.STATION_EDIT].shortcut: Action.STATION_EDIT,
     "Delete": Action.STATION_DELETE,
     # W pelnym AMC import jest kontekstowym Ctrl+O w sesji Radia. Ctrl+I
     # nalezy globalnie do widoku nowych odcinkow i materialow.
@@ -3141,8 +3151,8 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.RENAME_LOCAL_FILE: "Zmień nazwę pliku na dysku",
         Action.REMOVE_SELECTED: "Usuń zaznaczone pozycje z bieżącej listy, kolejki lub playlisty bez usuwania materiału źródłowego",
         Action.RECYCLE_SELECTED: "Przenieś zaznaczone pliki do Kosza",
-        Action.STATION_ADD: "Dodaj stacje",
-        Action.STATION_EDIT: "Zmień nazwę lub adres stacji i zaktualizuj powiązane plany nagrywania",
+        Action.STATION_ADD: command_presentation(Action.STATION_ADD).description,
+        Action.STATION_EDIT: command_presentation(Action.STATION_EDIT).description,
         Action.REFRESH_RADIO_STREAM: command_presentation(Action.REFRESH_RADIO_STREAM).description,
         Action.REFRESH_YOUTUBE_RADIO_STATION: "Wybierz trwającą albo najbliższą zaplanowaną transmisję kanału YouTube i zaktualizuj stację oraz plany nagrywania",
         Action.STATION_DELETE: "Usun stacje",

@@ -535,6 +535,7 @@ public sealed class RadioMediaOutput(
                 RaiseRecordingFailed,
                 _timeshiftFolder,
                 recordingMonitorBuffer);
+            buffer.HlsPlayback = audible && openedReader.Reader is FfmpegRadioWaveProvider;
             ApplyDetectedAudioMetadata(item, openedReader);
             buffer.Write(initialAudio, 0, initialRead);
             // Regulacja predkosci dziala TYLKO na buforze transmisji - na zywo
@@ -717,7 +718,7 @@ public sealed class RadioMediaOutput(
         var find = FindReplacementStream;
         if (find is null || YouTubeSourceResolver.IsYouTubeUrl(source))
         {
-            var (reader, audio, read) = await OpenAndReadAsync(source, cancellationToken).ConfigureAwait(false);
+            var (reader, audio, read) = await OpenStationAsync(item, cancellationToken).ConfigureAwait(false);
             return (reader, audio, read, null);
         }
 
@@ -725,7 +726,7 @@ public sealed class RadioMediaOutput(
         originalLimit.CancelAfter(PreparationTimeout);
         try
         {
-            var (reader, audio, read) = await OpenAndReadAsync(source, originalLimit.Token).ConfigureAwait(false);
+            var (reader, audio, read) = await OpenStationAsync(item, originalLimit.Token).ConfigureAwait(false);
             return (reader, audio, read, null);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested
@@ -738,7 +739,7 @@ public sealed class RadioMediaOutput(
                 var replacement = await find(item, refreshLimit.Token).ConfigureAwait(false);
                 if (replacement is not null)
                 {
-                    var (reader, audio, read) = await OpenAndReadAsync(replacement, refreshLimit.Token)
+                    var (reader, audio, read) = await OpenAndReadAsync(replacement, refreshLimit.Token, audible)
                         .ConfigureAwait(false);
                     return (reader, audio, read, replacement);
                 }
@@ -769,13 +770,44 @@ public sealed class RadioMediaOutput(
         }
     }
 
-    private static async Task<(OpenedRadioReader Reader, byte[] Audio, int Read)> OpenAndReadAsync(
-        string source, CancellationToken cancellationToken)
+    private async Task<(OpenedRadioReader Reader, byte[] Audio, int Read)> OpenStationAsync(
+        MediaItem item, CancellationToken token)
     {
-        var reader = await OpenFirstWorkingReaderAsync(source, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(item.RadioBackupSource))
+            return await OpenAndReadAsync(item.Source!, token, audible, exact: item.RadioBackupSource is not null).ConfigureAwait(false);
+
+        // Only a verified first audio block counts. A fallback is temporary,
+        // never a permanent refresh of a user's station or scheduled address.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (!YouTubeSourceResolver.IsYouTubeUrl(item.Source))
+            limit.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            var audio = new byte[Math.Max(16 * 1024, reader.Reader.WaveFormat.AverageBytesPerSecond / 10)];
+            return await OpenAndReadAsync(item.Source!, limit.Token, audible, exact: true)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested &&
+            (IsRecoverableRadioException(ex) || ex is OperationCanceledException))
+        {
+            var result = await OpenAndReadAsync(item.RadioBackupSource, token, audible, exact: true)
+                .ConfigureAwait(false);
+            DiagnosticLog.Info("radio", "Odebrano dźwięk z zapasowego adresu stacji.");
+            return result;
+        }
+    }
+
+    private static int InitialSize(OpenedRadioReader reader, bool forPlayback) =>
+        forPlayback && reader.Reader is FfmpegRadioWaveProvider
+            ? reader.Reader.WaveFormat.AverageBytesPerSecond * 18 / 25
+            : Math.Max(16 * 1024, reader.Reader.WaveFormat.AverageBytesPerSecond / 10);
+
+    private static async Task<(OpenedRadioReader Reader, byte[] Audio, int Read)> OpenAndReadAsync(
+        string source, CancellationToken cancellationToken, bool forPlayback = false, bool exact = false)
+    {
+        var reader = await OpenFirstWorkingReaderAsync(source, cancellationToken, exact).ConfigureAwait(false);
+        try
+        {
+            var audio = new byte[InitialSize(reader, forPlayback)];
             var read = ReadInitialAudio(reader, audio, cancellationToken);
             if (read <= 0)
                 throw new EndOfStreamException("Serwer nie przesłał dźwięku po otwarciu strumienia.");
@@ -931,10 +963,12 @@ public sealed class RadioMediaOutput(
 
     private static async Task<OpenedRadioReader> OpenFirstWorkingReaderAsync(
         string source,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool exact = false, string? backup = null)
     {
         Exception? lastFailure = null;
-        var candidates = RadioStreamResolver.GetPlaybackCandidates(source);
+        IReadOnlyList<string> candidates = exact ? [source]
+            : backup is not null ? (backup.Length > 0 ? [source, backup] : [source])
+            : RadioStreamResolver.GetPlaybackCandidates(source);
         for (var index = 0; index < candidates.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -983,6 +1017,8 @@ public sealed class RadioMediaOutput(
             16 * 1024,
             pipeline.Buffer.WaveFormat.AverageBytesPerSecond / 4)];
         var reconnectAttempts = 0;
+        long lastReported = 0;
+        var lastCheck = Stopwatch.GetTimestamp();
         var stableSince = Stopwatch.GetTimestamp();
         Exception? finalFailure = null;
         while (!pipeline.Cancellation.IsCancellationRequested)
@@ -995,6 +1031,17 @@ public sealed class RadioMediaOutput(
                     throw new EndOfStreamException("Serwer zakończył strumień.");
                 }
                 pipeline.Buffer.Write(bytes, 0, read);
+                if (pipeline.Buffer.HlsPlayback && Stopwatch.GetElapsedTime(lastCheck).TotalSeconds >= 30)
+                {
+                    var total = pipeline.Buffer.MissingBytes;
+                    if (total != lastReported)
+                    {
+                        var ms = (total - lastReported) * 1000d / pipeline.Buffer.WaveFormat.AverageBytesPerSecond;
+                        DiagnosticLog.Info("radio", $"HLS: uzupełniono {ms:F1} ms ciszy od ostatniej kontroli.");
+                        lastReported = total;
+                    }
+                    lastCheck = Stopwatch.GetTimestamp();
+                }
                 if (Stopwatch.GetElapsedTime(stableSince) >= StableReceptionInterval)
                 {
                     reconnectAttempts = 0;
@@ -1027,7 +1074,7 @@ public sealed class RadioMediaOutput(
                     {
                         openedReader = await OpenFirstWorkingReaderAsync(
                                 pipeline.Item.Source!,
-                                pipeline.Cancellation.Token)
+                                pipeline.Cancellation.Token, backup: pipeline.Item.RadioBackupSource)
                             .ConfigureAwait(false);
                         if (!AreCompatibleRadioFormats(
                                 pipeline.Buffer.WaveFormat,
@@ -1037,9 +1084,7 @@ public sealed class RadioMediaOutput(
                                 "Format stacji zmienił się podczas ponownego połączenia.");
                         }
 
-                        var initialAudio = new byte[Math.Max(
-                            16 * 1024,
-                            openedReader.Reader.WaveFormat.AverageBytesPerSecond / 10)];
+                        var initialAudio = new byte[InitialSize(openedReader, audible)];
                         var initialRead = ReadInitialAudio(
                             openedReader,
                             initialAudio,
@@ -1136,8 +1181,16 @@ public sealed class RadioMediaOutput(
             openedReader.Lifetime);
         try
         {
-            var read = openedReader.Reader.Read(buffer, 0, buffer.Length);
-            cancellationToken.ThrowIfCancellationRequested();
+            var read = 0;
+            do
+            {
+                var chunk = openedReader.Reader.Read(buffer, read, buffer.Length - read);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (chunk <= 0) break;
+                read += chunk;
+            } while (openedReader.Reader is FfmpegRadioWaveProvider
+                && buffer.Length > openedReader.Reader.WaveFormat.AverageBytesPerSecond / 4
+                && read < buffer.Length);
             return read;
         }
         catch (Exception exception) when (cancellationToken.IsCancellationRequested
@@ -2178,6 +2231,9 @@ public sealed class RadioMediaOutput(
 
         /// <summary>Czy bufor lezy na dysku (duzy) czy w pamieci (maly).</summary>
         public bool BufferOnDisk => _ring.OnDisk;
+        internal bool HlsPlayback { get; set; }
+        private long _missingBytes;
+        internal long MissingBytes => Interlocked.Read(ref _missingBytes);
 
         public void Dispose()
         {
@@ -2338,7 +2394,11 @@ public sealed class RadioMediaOutput(
                     }
                     _readPosition += available;
                 }
-                if (available < count) Array.Clear(buffer, offset + available, count - available);
+                if (available < count)
+                {
+                    if (HlsPlayback) Interlocked.Add(ref _missingBytes, count - available);
+                    Array.Clear(buffer, offset + available, count - available);
+                }
                 return count;
             }
         }
@@ -2371,7 +2431,9 @@ public sealed class RadioMediaOutput(
         {
             lock (_gate)
             {
-                var safety = WaveFormat.AverageBytesPerSecond / 4L;
+                var safety = HlsPlayback
+                    ? WaveFormat.AverageBytesPerSecond * 18L / 25
+                    : WaveFormat.AverageBytesPerSecond / 4L;
                 var oldest = Math.Max(0, _totalWritten - _ring.Length);
                 _readPosition = Align(Math.Max(oldest, _totalWritten - safety));
             }

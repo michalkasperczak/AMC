@@ -28,6 +28,19 @@ internal static class RadioStreamAudioRecoveryTests
         var folder = Path.Combine(root, "radio-refresh-recording");
         try
         {
+            using (var player = new RadioMediaOutput(1, audible: false))
+            {
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var station = new MediaItem { Id = "dual", Title = "Two addresses",
+                    Kind = MediaItemKind.Station, Source = unavailable, RadioBackupSource = replacement };
+                player.PlaybackStarted += (_, _) => ready.TrySetResult();
+                player.PlaybackFailed += (_, e) => ready.TrySetException(new IOException(e.Message));
+                player.Play(station, TimeSpan.Zero, 0, 1d);
+                await ready.Task.WaitAsync(limit.Token).ConfigureAwait(false);
+                if (station.Source != unavailable || player.LoadedItemId != station.Id)
+                    throw new InvalidOperationException("Fallback must retain the saved main URL and station identity.");
+                Console.WriteLine("Radio backup playback after HTTP 404: OK");
+            }
             var recording = ManualRadioRecorder.RecordAsync(request, folder, folder, folder,
                 RadioRecordingFormat.Wav, 192, control, _ => started.TrySetResult(), stopRecording.Token,
                 findReplacement: (item, _) => Task.FromResult(item.Source == unavailable ? replacement : null),
