@@ -1,0 +1,66 @@
+name: AMC — publikuj sprawdzone Test i Public alpha.564
+
+on:
+  push:
+    branches: [codex/amc-alpha564-publish-20261213]
+    paths: [.github/workflows/amc-alpha564-publish.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'michalkasperczak/AMC' && github.run_attempt == '1' && github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [test, public]
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AMC_RUN: '49116540754'
+      AMC_REVISION: 43a023491d4e8326ce5be8cb79ad6f44eb68c981
+      AMC_PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Zaczekaj na ochronioną kompilację i zweryfikuj artefakt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD^) -cne $env:AMC_REVISION) { throw 'Nieoczekiwany rodzic wydania.' }
+          $profile = $env:AMC_PROFILE
+          $deadline = [DateTime]::UtcNow.AddMinutes(75)
+          do {
+            $run = gh run view $env:AMC_RUN --repo $env:GITHUB_REPOSITORY --json headSha,status,conclusion,jobs | ConvertFrom-Json
+            if ($run.headSha -cne $env:AMC_REVISION) { throw 'Inna rewizja kompilacji.' }
+            $job = @($run.jobs | Where-Object name -CEQ "protected-$profile-build")
+            if ($job.Count -ne 1) { throw "Niejednoznaczna kompilacja $profile." }
+            if ($job[0].status -eq 'completed') { break }
+            if ([DateTime]::UtcNow -gt $deadline) { throw "Kompilacja $profile nadal trwa." }
+            Start-Sleep -Seconds 30
+          } while ($true)
+          if ($job[0].conclusion -cne 'success') { throw "Kompilacja $profile nie przeszła." }
+          $artifacts = Join-Path $env:RUNNER_TEMP $profile
+          $name = "amc-protected-$profile-installer-$env:AMC_REVISION"
+          $runArtifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:AMC_RUN/artifacts" | ConvertFrom-Json
+          $artifact = @($runArtifacts.artifacts | Where-Object name -CEQ $name)
+          if ($artifact.Count -ne 1 -or $artifact[0].expired -or $artifact[0].digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Brak sprawdzalnego artefaktu $profile." }
+          $zip = "$artifacts.zip"
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($artifact[0].id)/zip" > $zip
+          if ("sha256:$((Get-FileHash $zip).Hash.ToLowerInvariant())" -cne $artifact[0].digest) { throw "Inna suma archiwum $profile." }
+          Expand-Archive -LiteralPath $zip -DestinationPath $artifacts
+          $integrity = @(Get-ChildItem -LiteralPath $artifacts -Filter '*.exe.integrity.json')
+          if ($integrity.Count -ne 1) { throw "Brak jednoznacznego manifestu $profile." }
+          $data = Get-Content -LiteralPath $integrity[0].FullName -Raw | ConvertFrom-Json
+          if ($data.sourceRevision -cne $env:AMC_REVISION -or $data.installerSourceRevision -cne $env:AMC_REVISION) { throw "Inne źródła artefaktu $profile." }
+          # The existing publisher uses a nonzero 'release view' to check that the tag is free.
+          $PSNativeCommandUseErrorActionPreference = $false
+          ./scripts/Publish-AMCRelease.ps1 -Profile $profile -Version '0.1.0-alpha.564' -ArtifactsDirectory $artifacts -NotesPath "docs/releases/amc-alpha564-$profile.md" -Publish
