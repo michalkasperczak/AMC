@@ -901,7 +901,16 @@ def build_menus(
                 visible_sessions=RADIOARCHIWISTA_ONLY,
             ),
             MenuItem(
-                "&Pobierz zaznaczone nagranie",
+                "Zapisz jedno nagranie &jako…",
+                Action.RADIOARCHIWISTA_SAVE_AS,
+                shortcut="Ctrl+S",
+                accelerator=False,
+                needs_selection=True,
+                needs_radioarchiwista_recording=True,
+                visible_sessions=RADIOARCHIWISTA_ONLY,
+            ),
+            MenuItem(
+                "&Pobierz zaznaczone nagrania",
                 Action.RADIOARCHIWISTA_DOWNLOAD,
                 shortcut="Ctrl+D",
                 accelerator=False,

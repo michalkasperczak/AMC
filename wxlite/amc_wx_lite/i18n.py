@@ -176,7 +176,7 @@ _CATALOGS: dict[str, dict[str, str]] = {
         "rarch.latest.loading": "Wczytuję najnowsze nagrania",
         "rarch.latest.menu": "Najnowsze nagrania",
         "rarch.latest.announcement":
-            "Najnowsze nagrania, godzina {label} UTC, {phrase}",
+            "Najnowsze nagrania, {label}, {phrase}",
         "rarch.error": "Radio Archiwista: {error}",
         "rarch.selectForFavorite": "Zaznacz stację lub nagranie, aby zmienić ulubione",
         "rarch.favorite.added": "Dodano do ulubionych: {title}",
@@ -482,7 +482,7 @@ _CATALOGS: dict[str, dict[str, str]] = {
         "rarch.latest.loading": "Loading the latest recordings",
         "rarch.latest.menu": "Latest recordings",
         "rarch.latest.announcement":
-            "Latest recordings, {label} UTC, {phrase}",
+            "Latest recordings, {label}, {phrase}",
         "rarch.error": "Radio Archiwista: {error}",
         "rarch.selectForFavorite": "Select a station or recording to change favorites",
         "rarch.favorite.added": "Added to favorites: {title}",

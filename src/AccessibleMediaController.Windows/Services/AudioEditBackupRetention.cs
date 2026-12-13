@@ -135,7 +135,7 @@ internal static class AudioEditBackupRetention
         return string.Empty;
     }
 
-    private static async Task<string> ReadDigestAsync(string path, CancellationToken cancellationToken)
+    internal static async Task<string> ReadDigestAsync(string path, CancellationToken cancellationToken)
     {
         await using var stream = new FileStream(
             path,

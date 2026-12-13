@@ -43,7 +43,7 @@ internal static class AudioClipSaveCopyTests
                 var configuredCapability = JsonSerializer.SerializeToElement(
                     LiteAudioClipOperations.RemoveCapabilities(
                         JsonSerializer.SerializeToElement(new { sourcePath = ordinaryFile })));
-                Assert.Equal(true, configuredCapability.GetProperty("copyRequired").GetBoolean(),
+                Assert.Equal(true, configuredCapability.GetProperty("forceBackup").GetBoolean(),
                     "konfiguracja OneDrive rozpoznaje plik bez specjalnych atrybutów");
             }
             finally
@@ -62,7 +62,12 @@ internal static class AudioClipSaveCopyTests
             var args = request.RootElement;
             var capability = JsonSerializer.SerializeToElement(LiteAudioClipOperations.RemoveCapabilities(args));
             Assert.Equal(true, capability.GetProperty("available").GetBoolean(), "edycja pliku iCloud");
-            Assert.Equal(true, capability.GetProperty("copyRequired").GetBoolean(), "zapis kopii zamiast podmiany");
+            Assert.Equal(true, capability.GetProperty("forceBackup").GetBoolean(), "lokalny plik w iCloud z kopią ochronną");
+            Assert.Equal(false, capability.TryGetProperty("copyRequired", out _), "bez okna Zapisz jako");
+            File.SetAttributes(sourcePath, File.GetAttributes(sourcePath) | FileAttributes.ReadOnly);
+            var locked = JsonSerializer.SerializeToElement(LiteAudioClipOperations.RemoveCapabilities(args));
+            Assert.Equal(true, locked.GetProperty("copyRequired").GetBoolean(), "tylko do odczytu");
+            File.SetAttributes(sourcePath, File.GetAttributes(sourcePath) & ~FileAttributes.ReadOnly);
             var events = new LiteEventSink(_ => { });
             using (var reader = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
@@ -74,6 +79,14 @@ internal static class AudioClipSaveCopyTests
             }
             Assert.Equal(originalHash, Hash(sourcePath), "SHA-256 oryginału pozostaje identyczny");
             var copyHash = Hash(destination);
+            var resident = Path.Combine(cloud.FullName, "Plik przypięty.mp3");
+            File.Copy(destination, resident);
+            var edited = await AudioClipOriginalEditor.RemoveAsync(
+                new AudioClipRemovalRequest(resident, TimeSpan.FromSeconds(10),
+                    TimeSpan.FromSeconds(13200), TimeSpan.FromSeconds(13200)),
+                null, CancellationToken.None, keepBackup: false);
+            Assert.Equal(true, File.Exists(resident) && Hash(resident) != copyHash, "podmiana pod tą samą nazwą");
+            Assert.Equal(copyHash, Hash(edited.BackupPath), "zachowano pierwotną treść w folderze synchronizowanym");
             try
             {
                 LiteAudioClipOperations.Remove(args, events);

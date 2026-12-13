@@ -131,6 +131,25 @@ public static class CloudFileAvailability
         }
     }
 
+    // Cutting may replace an ordinary resident file in a sync root, but never a
+    // provider placeholder, remote drive or link. Append keeps its own policy.
+    public static bool RequiresCutCopy(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (!GetEditAvailability(full).CanEdit) return true;
+        var flags = File.GetAttributes(full);
+        if ((flags & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint |
+                      MissingDataAttributes | Unpinned)) != 0) return true;
+        if (IsNetworkOrCloudDrive(full)) return true;
+        if (!RequiresSafeCopyForOverwrite(full)) return false;
+        var drive = new DriveInfo(Path.GetPathRoot(full)!);
+        if (drive.DriveType != DriveType.Fixed ||
+            !string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return TryReadNativeMetadata(full, out _, out var state)
+            && state != CfPlaceholderStateInvalid && (state & CfPlaceholderStatePlaceholder) != 0;
+    }
+
     private static bool IsICloudDriveContainer(string path)
     {
         var segments = path.Split(

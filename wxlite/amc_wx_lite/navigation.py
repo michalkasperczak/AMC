@@ -1094,6 +1094,7 @@ class Navigator:
         state.playback_source_rows = (
             self._shuffled_source(normalized, state.now_playing_id)
             if state.shuffle_enabled and not uses_queue
+            and not (normalized and normalized[0].service_kind == "prEpisode")
             else normalized
         )
 
@@ -1111,7 +1112,8 @@ class Navigator:
         if state.shuffle_enabled == enabled:
             return enabled
         state.shuffle_enabled = enabled
-        if state.playback_uses_queue:
+        if state.playback_uses_queue or (state.playback_source_rows
+                and state.playback_source_rows[0].service_kind == "prEpisode"):
             # Jawna kolejka (w tym blok „odtworz nastepne”) ma pierwszenstwo.
             return enabled
         base = (
@@ -1147,7 +1149,10 @@ class Navigator:
             return None
         state = self.sessions[session_id]
         if (
-            (session_id is SessionId.PODCASTS and not (state.shuffle_enabled or state.playback_uses_queue))
+            (session_id is SessionId.PODCASTS
+             and not (state.shuffle_enabled or state.playback_uses_queue)
+             and not (state.playback_source_rows
+                      and state.playback_source_rows[0].service_kind == "prEpisode"))
             or (session_id is not SessionId.PODCASTS and state.playback_uses_queue)
             or not state.playback_source_rows
             or not state.now_playing_id
@@ -1181,6 +1186,8 @@ class Navigator:
             return [intent]
         if session_id is SessionId.PODCASTS:
             state.pending_material_id = target.item_id
+            if target.service_kind == "prEpisode":
+                return [self._polskie_radio_media(target), Announce(target.title)]
             return [
                 PlayMedia(
                     target.path or "",
@@ -2598,7 +2605,15 @@ class Navigator:
             Announce(target.title),
         ]
 
-    def play_polskie_radio_episode(self, episode: Row) -> list[object]:
+    @staticmethod
+    def _polskie_radio_media(episode: Row) -> PlayMedia:
+        return PlayMedia(
+            episode.service_id, episode.item_id, episode.title,
+            session_id=SessionId.PODCASTS,
+            duration_seconds=max(0, episode.duration_ticks / 10_000_000),
+        )
+
+    def play_polskie_radio_episode(self, episode: Row, sequence=()) -> list[object]:
         """Use podcast transport while keeping the open library and its cursor."""
         if (
             self.active is not SessionId.PODCASTS
@@ -2611,13 +2626,10 @@ class Navigator:
         state.now_playing_id = episode.item_id
         state.now_playing_title = episode.title
         state.pending_material_id = episode.item_id
-        self._set_playback_source(state, (episode,))
+        self._set_playback_source(state, sequence or (episode,))
         state.view = View.PLAYER
         return [
-            PlayMedia(
-                episode.service_id, episode.item_id, episode.title,
-                duration_seconds=max(0, episode.duration_ticks / 10_000_000),
-            ),
+            self._polskie_radio_media(episode),
             Announce(episode.title),
         ]
 
@@ -4671,6 +4683,10 @@ class Navigator:
             )]
 
         target = rows[target_index]
+        if state.session_id is SessionId.PODCASTS and target.service_kind == "prEpisode":
+            state.now_playing_id = state.pending_material_id = target.item_id
+            state.now_playing_title = target.title
+            return [self._polskie_radio_media(target), Announce(target.title)]
         if state.session_id is SessionId.TIDAL and target.kind == "track":
             intent = self._tidal_track_intent(target)
             if isinstance(intent, PlayTidalTrack):

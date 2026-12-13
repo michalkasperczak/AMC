@@ -16597,6 +16597,9 @@ class LiteFrame(wx.Frame):
                 self._sync_views()
 
     def _remove_podcast_queue_completed(self, episode_id: str) -> None:
+        if episode_id.startswith("pr:episode:"):
+            # Zbiory Polskiego Radia są lokalne i niezależne od bazy RSS.
+            return
         if (
             not episode_id or self.client is None
             or not session_options.resolve_remove_from_queue_after_playback(
@@ -20479,6 +20482,8 @@ class LiteFrame(wx.Frame):
             self._rename_radioarchiwista_item()
         elif action is Action.RADIOARCHIWISTA_DOWNLOAD:
             self._download_radioarchiwista_recording()
+        elif action is Action.RADIOARCHIWISTA_SAVE_AS:
+            self._download_radioarchiwista_recording(save_as=True)
         elif action is Action.RADIOARCHIWISTA_DOWNLOAD_FRAGMENT:
             self._download_radioarchiwista_fragment()
         elif action is Action.RADIOARCHIWISTA_REFRESH:
@@ -24486,13 +24491,14 @@ class LiteFrame(wx.Frame):
                 positions=source.load_positions(),
                 favorite_ids=source.favorite_ids(),
             )
-            return source.apply_aliases(rows), stamp
+            label = next((rec.local_label for rec in recordings if rec.local_label), "")
+            return source.apply_aliases(rows), label or (stamp[:16].replace("T", " ") + " UTC")
 
         def done(result: tuple[list[Row], str]) -> None:
             rows, stamp = result
             self._radioarchiwista_hours_loaded = len(rows)
             count = sum(1 for row in rows if row.kind != "loadMore")
-            label = stamp[:16].replace("T", " ")
+            label = stamp
             self._run(self.navigator.apply_radioarchiwista_rows(
                 LibraryView.RADIOARCHIWISTA_HOURS,
                 rows,
@@ -24772,7 +24778,7 @@ class LiteFrame(wx.Frame):
             lambda error: self.announcer.say(f"Nie można zmienić kolejki: {error}"),
         )
 
-    def _download_radioarchiwista_recording(self) -> None:
+    def _download_radioarchiwista_recording(self, *, save_as=False) -> None:
         """Pobierz nagranie bez nadpisywania pliku, z postępem i anulowaniem."""
 
         state = self.navigator.sessions[SessionId.RADIOARCHIWISTA]
@@ -24788,6 +24794,29 @@ class LiteFrame(wx.Frame):
             self.announcer.say(i18n.tr("rarch.session.unavailable"))
             return
         target_dir = LiteFrame._radioarchiwista_download_folder(self)
+        selected = self._selected_action_rows() if hasattr(self, "_selected_action_rows") else [row]
+        batch = [r for r in selected if r.kind == "recording" and r.url] or [row]
+        destination = None
+        if save_as:
+            if len(batch) != 1:
+                self.announcer.say("Wybierz jedno nagranie do zapisania pod inną nazwą")
+                return
+            recording = source.recording_by_id(batch[0].item_id)
+            if recording is None:
+                self.announcer.say(i18n.tr("rarch.selectForDownload"))
+                return
+            proposed = _radioarchiwista_module.download_destination(target_dir, recording)
+            with wx.FileDialog(self, "Zapisz nagranie jako", defaultDir=str(target_dir),
+                               defaultFile=proposed.name, wildcard="MP3 (*.mp3)|*.mp3",
+                               style=wx.FD_SAVE) as picker:
+                if picker.ShowModal() == wx.ID_OK:
+                    destination = Path(picker.GetPath())
+            self._restore_focus_after_dialog()
+            if destination is None:
+                return
+            if destination.suffix.lower() != ".mp3":
+                destination = Path(str(destination) + ".mp3")
+        completed = []
         cancel_event = threading.Event()
         # wx.ProgressDialog.Update(100) can enter its own completion loop.
         # A modeless dialog keeps all updates on the GUI thread and leaves a
@@ -24888,26 +24917,29 @@ class LiteFrame(wx.Frame):
                 self._restore_focus_after_dialog()
 
         def work() -> Path:
-            recording = source.recording_by_id(row.item_id)
-            if recording is None:
-                raise _radioarchiwista_module.RadioarchiwistaError(
-                    "Nie znam tego nagrania"
+            for number, item in enumerate(batch):
+                if cancel_event.is_set():
+                    raise _radioarchiwista_module.RadioarchiwistaError("Pobieranie anulowane")
+                recording = source.recording_by_id(item.item_id)
+                if recording is None:
+                    raise _radioarchiwista_module.RadioarchiwistaError("Nie znam tego nagrania")
+                target = destination or _radioarchiwista_module.download_destination(target_dir, recording)
+                path = _radioarchiwista_module.stream_to_file(
+                    item.url, target, progress=lambda value: progress((number * 100 + value) // len(batch)),
+                    should_cancel=cancel_event.is_set,
                 )
-            target = _radioarchiwista_module.download_destination(
-                target_dir, recording
-            )
-            return _radioarchiwista_module.stream_to_file(
-                row.url,
-                target,
-                progress=progress,
-                should_cancel=cancel_event.is_set,
-            )
+                completed.append((path, item.title))
+            return completed[-1][0]
+
+        def record_completed():
+            return all([self._record_download(p, title=title, source="archive") for p, title in completed])
 
         def done(path: Path) -> None:
             log_stage("zakończono")
             finish()
-            saved = self._record_download(path, title=row.title, source="archive")
-            message = i18n.tr("rarch.download.done", path=path)
+            saved = record_completed()
+            message = (i18n.tr("rarch.download.done", path=path) if len(batch) == 1
+                       else f"Pobrano nagrania. Liczba plików: {len(completed)}")
             if not saved:
                 message += ". Nie zapisano wpisu w historii pobierania"
             self.status_field.SetLabel(message)
@@ -24925,6 +24957,9 @@ class LiteFrame(wx.Frame):
             )
             self.status_field.SetLabel(message)
             self.status_bar.show(message)
+            if completed:
+                record_completed()
+                message += f". Zapisano wcześniej {len(completed)} z {len(batch)}"
             self._run(self.navigator.apply_radioarchiwista_message(message))
             wx.CallAfter(LiteFrame._start_next_radioarchiwista_fragment, self)
 
@@ -25412,22 +25447,23 @@ class LiteFrame(wx.Frame):
             try:
                 accepted = dialog.ShowModal() == wx.ID_OK
                 episode = dialog.episode if accepted else None
+                sequence = dialog.sequence
                 self._polskie_radio_location = dialog.location
             finally:
                 dialog.closed = True
         if episode is None:
             self._restore_focus_after_dialog()
         else:
-            wx.CallAfter(self._start_polskie_radio_episode, episode)
+            wx.CallAfter(self._start_polskie_radio_episode, episode, sequence)
 
-    def _start_polskie_radio_episode(self, episode: Row) -> None:
+    def _start_polskie_radio_episode(self, episode: Row, sequence=()) -> None:
         if not self._window_alive() or self.navigator.active is not SessionId.PODCASTS:
             return
         if self.client is None:
             self._restore_focus_after_dialog()
             self.announcer.say("Silnik nie działa. Możesz ponownie wybrać odcinek w katalogu Polskiego Radia")
             return
-        self._run(self.navigator.play_polskie_radio_episode(episode))
+        self._run(self.navigator.play_polskie_radio_episode(episode, sequence))
 
     def _show_radio_browser(self) -> None:
         client = self.client
@@ -36721,12 +36757,12 @@ class LiteFrame(wx.Frame):
                     )
                     return
                 if capabilities.get("copyRequired") is True:
-                    self._choose_audio_clip_copy_destination(context, selection)
+                    self._choose_audio_clip_copy_destination(context, selection, capabilities.get("message"))
                     return
                 self._confirm_audio_clip_removal(
                     context,
                     selection,
-                    keep_backup=keep_backup,
+                    keep_backup=keep_backup or bool(capabilities.get("forceBackup")),
                 )
 
             self.runner.submit(
@@ -36780,13 +36816,13 @@ class LiteFrame(wx.Frame):
         )
 
     def _choose_audio_clip_copy_destination(
-        self, context: AudioClipContext, selection: AudioClipSelection
+        self, context: AudioClipContext, selection: AudioClipSelection, reason=None
     ) -> None:
         source = Path(context.source_path)
         downloads = Path.home() / "Downloads"
         with wx.FileDialog(
             self,
-            "Zapisz kopię po edycji. Oryginał zostanie zachowany.",
+            (reason or "Oryginał jest chroniony.") + " Zapisz nagranie bez zaznaczonego fragmentu. Oryginał pozostanie bez zmian.",
             defaultDir=str(downloads if downloads.is_dir() else Path.home()),
             defaultFile=f"{source.stem} - po edycji{source.suffix}",
             wildcard=f"Oryginalny format (*{source.suffix})|*{source.suffix}",
@@ -36833,7 +36869,7 @@ class LiteFrame(wx.Frame):
                 self.status_field.SetLabel(message)
                 self.status_bar.show(message)
                 self.announcer.say(message)
-                self._choose_audio_clip_copy_destination(context, selection)
+                self._choose_audio_clip_copy_destination(context, selection, message)
                 return
             if copy_destination is not None:
                 copy_path = result.get("copyPath")

@@ -59,10 +59,10 @@ internal static class AudioClipOriginalEditor
             };
         }
         if (request.CopyDestination is null
-            && CloudFileAvailability.RequiresSafeCopyForOverwrite(request.SourcePath))
+            && CloudFileAvailability.RequiresCutCopy(request.SourcePath))
         {
             throw new AudioClipCopyRequiredException(
-                "Plik jest w folderze synchronizowanym. Zapisz kopię po edycji w lokalnym folderze.");
+                "Nie można bezpiecznie zastąpić pliku. Zapisz lokalną kopię po wycięciu.");
         }
         if (LocalAudioFileDiscovery.IsVideoFile(request.SourcePath))
         {
@@ -100,6 +100,25 @@ internal static class AudioClipOriginalEditor
                 throw new AudioClipCopyRequiredException("Plik jest tylko do odczytu. Możesz zapisać kopię po edycji.");
             await WaitForExclusiveAccessAsync(sourcePath, FileReleaseTimeout, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        var guarded = !copying && CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath);
+        var originalDigest = guarded
+            ? await AudioEditBackupRetention.ReadDigestAsync(sourcePath, cancellationToken).ConfigureAwait(false)
+            : null;
+        void ReplaceResident(string replacement, string original, string backup)
+        {
+            // No rename-away fallback in a synchronized folder. A failed
+            // ReplaceFile may already have moved a file, so never retry blindly.
+            using (var stream = new FileStream(original, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var current = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                if (!string.Equals(current, originalDigest, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Nagranie zmieniło się podczas edycji. Otwórz je ponownie.");
+            }
+            if (CloudFileAvailability.RequiresCutCopy(original))
+                throw new AudioClipCopyRequiredException("Nie można bezpiecznie zastąpić oryginału.");
+            File.Replace(replacement, original, backup, ignoreMetadataErrors: false);
         }
 
         var operationId = Guid.NewGuid().ToString("N");
@@ -215,17 +234,18 @@ internal static class AudioClipOriginalEditor
             }
             else
             {
-                if (CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath))
+                if (CloudFileAvailability.RequiresCutCopy(sourcePath)
+                    || guarded != CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath))
                     throw new AudioClipCopyRequiredException(
-                        "Plik jest w folderze synchronizowanym. Zapisz kopię po edycji w lokalnym folderze.");
+                        "Nie można bezpiecznie zastąpić pliku. Zapisz lokalną kopię po wycięciu.");
                 await WaitForExclusiveAccessAsync(sourcePath, FileReleaseTimeout, cancellationToken)
                     .ConfigureAwait(false);
                 keptBackupPath = await AudioEditBackupRetention.CommitAsync(
                         resultPath,
                         sourcePath,
                         BuildBackupPath(sourcePath),
-                        keepBackup,
-                        ReplaceWithBackup,
+                        keepBackup || guarded,
+                        guarded ? ReplaceResident : ReplaceWithBackup,
                         "audio-clip",
                         cancellationToken)
                     .ConfigureAwait(false);

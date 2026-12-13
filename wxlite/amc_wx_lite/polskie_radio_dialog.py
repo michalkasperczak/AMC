@@ -6,6 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import wx
+import sqlite3
+import uuid
+from pathlib import Path
+from .polskie_radio_local import Collections, commands, download, filename, VIEWS, TOGGLES
 
 from .async_gate import BackgroundRunner
 from .list_model import Row
@@ -23,16 +27,6 @@ LEVELS = {
     "prStation": "station",
     "prCategory": "category",
     "prSeries": "series",
-}
-KEYS = {
-    "Return": "Otwórz wybraną pozycję lub odtwórz odcinek",
-    "Back": "Wróć o poziom wyżej",
-    "Left": "Podaj długość zaznaczonego odcinka",
-    "F5": "Odśwież bieżącą listę",
-    "Ctrl+C": "Skopiuj nazwę",
-    "Ctrl+Shift+C": "Skopiuj link do strony",
-    "Alt+Return": "Pokaż właściwości",
-    "Escape": "Zamknij katalog",
 }
 
 
@@ -57,6 +51,9 @@ class PolskieRadioDialog(wx.Dialog):
     ) -> None:
         super().__init__(parent, title=TITLE, size=(710, 530))
         self.SetName(TITLE)
+        self.store = Collections(Path(parent.layout.state_json).with_name("polskie-radio.sqlite3"))
+        self.sequence = ()
+        self.request = 0
         self.source = source
         self.runner = runner
         self.key_chord = key_chord
@@ -82,12 +79,12 @@ class PolskieRadioDialog(wx.Dialog):
         self.SetEscapeId(wx.ID_CANCEL)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.items.Bind(wx.EVT_LISTBOX_DCLICK, self._activate)
-        self.items.Bind(wx.EVT_KEY_DOWN, self._on_key)
+        self.items.Bind(wx.EVT_CONTEXT_MENU, self._menu)
         self.items.SetFocus()
         if self.current.kind == "root":
             self._display(self.current, root_rows())
         else:
-            wx.CallAfter(self._load, self.current)
+            self._load(self.current)
 
     @property
     def location(self) -> tuple[Location, ...]:
@@ -123,6 +120,19 @@ class PolskieRadioDialog(wx.Dialog):
     ) -> None:
         if self.closed or self.busy:
             return
+        if target.kind in ("favorites", "queue", "library", "lists", "list"):
+            try:
+                rows = self.store.rows(target.slug or target.kind)
+            except sqlite3.Error:
+                self._announce("Nie można otworzyć lokalnego zbioru")
+                return
+            if depth_change > 0:
+                self.history.append(self.location[-1])
+            elif depth_change < 0:
+                self.history.pop()
+            self._display(target, rows)
+            self._announce(f"{len(rows)} pozycji" if rows else "Brak pozycji")
+            return
         if target.kind == "root":
             if depth_change < 0:
                 self.history.pop()
@@ -130,11 +140,13 @@ class PolskieRadioDialog(wx.Dialog):
             self._announce("Wybierz część katalogu")
             return
         self.busy = True
+        self.request += 1
+        request = self.request
         previous = self.location[-1]
         self._announce("Odświeżam listę" if refresh else f"Wczytuję: {target.title}")
 
         def loaded(rows: list[Row]) -> None:
-            if self.closed:
+            if self.closed or request != self.request:
                 return
             self.busy = False
             if depth_change > 0:
@@ -145,7 +157,7 @@ class PolskieRadioDialog(wx.Dialog):
             self._announce(f"{len(rows)} pozycji" if rows else "Brak pozycji")
 
         def failed(_error: Exception) -> None:
-            if not self.closed:
+            if not self.closed and request == self.request:
                 self.busy = False
                 self._announce("Nie można pobrać listy Polskiego Radia. Spróbuj ponownie")
 
@@ -161,10 +173,15 @@ class PolskieRadioDialog(wx.Dialog):
             return
         if row.service_kind == "prEpisode":
             if row.service_id:
+                if self.current.kind in ("queue", "list"):
+                    self.sequence = tuple(r for r in self.rows if r.service_kind == "prEpisode" and r.service_id)
                 self.episode = row
                 self.EndModal(wx.ID_OK)
             else:
                 self._announce(row.activation_message or "Odcinek niedostępny")
+            return
+        if row.service_kind == "prList":
+            self._load(Location("list", row.service_id, row.title), depth_change=1)
             return
         level = LEVELS.get(row.service_kind)
         if level:
@@ -178,36 +195,136 @@ class PolskieRadioDialog(wx.Dialog):
             else:
                 self._announce("Brak informacji o długości odcinka")
 
-    def _on_key(self, event: wx.KeyEvent) -> None:
-        chord = self.key_chord(event)
-        key = chord.canonical
-        if key == "F1" or key == "Ctrl+F1":
-            help_text = "\n".join(
-                f"{readable_shortcut(k)}  {label}"
-                for k, label in KEYS.items()
-            )
-            wx.MessageBox(help_text, "Skróty katalogu Polskiego Radia", wx.OK, self)
-            self.items.SetFocus()
-        elif wx.Window.FindFocus() is not self.items:
-            event.Skip()
+    def _commands(self):
+        if self.busy:
+            return {"Escape": "Anuluj wczytywanie"}
+        return commands(self._selected(), bool(self.history), self.current.kind)
+
+    def _on_key(self, event):
+        key = self.key_chord(event).canonical
+        if key == "Escape" or wx.Window.FindFocus() is self.items:
+            if key in self._commands():
+                self._execute(key)
+                return
+        event.Skip()
+
+    def _menu(self, event):
+        menu = wx.Menu()
+        try:
+            for key, label in self._commands().items():
+                if key == "Shift+F10":
+                    continue
+                item = menu.Append(wx.ID_ANY, f"{label} ({readable_shortcut(key)})")
+                menu.Bind(wx.EVT_MENU, lambda _, k=key: wx.CallAfter(self._execute, k), item)
+            self.items.PopupMenu(menu)
+        finally:
+            menu.Destroy()
+
+    def _choose(self, title, labels):
+        with wx.SingleChoiceDialog(self, title, TITLE, labels) as dialog:
+            dialog.SetSelection(0)
+            result = dialog.GetSelection() if dialog.ShowModal() == wx.ID_OK else None
+        self.items.SetFocus()
+        return result
+
+    def _playlist(self):
+        names = [entry.title for entry in self.store.rows("lists")]
+        index = self._choose("Wybierz playlistę", ["Nowa playlista…", *names])
+        if index is None:
+            return None
+        if index:
+            return "list:" + names[index-1]
+        with wx.TextEntryDialog(self, "Nazwa playlisty", TITLE) as dialog:
+            name = dialog.GetValue().strip() if dialog.ShowModal() == wx.ID_OK else ""
+        self.items.SetFocus()
+        if name:
+            return "list:" + next((n for n in names if n.casefold() == name.casefold()), name)
+        return None
+
+    def _download(self, row):
+        with wx.FileDialog(self, "Pobierz odcinek Polskiego Radia",
+                           defaultFile=filename(row), style=wx.FD_SAVE) as dialog:
+            target = Path(dialog.GetPath()) if dialog.ShowModal() == wx.ID_OK else None
+        self.items.SetFocus()
+        if target is None:
+            return
+        suffix = Path(filename(row)).suffix
+        if target.suffix.lower() != suffix:
+            target = Path(str(target) + suffix)
+        owner = self.GetParent()
+        def notify(message):
+            if self.closed:
+                if owner:
+                    owner.announcer.say(message)
+            else:
+                self._announce(message)
+        self._announce("Pobieram odcinek")
+        self.runner.submit("polskie-radio-download-" + uuid.uuid4().hex,
+                           lambda: download(row, target),
+                           lambda name: notify("Pobrano odcinek. " + name),
+                           lambda error: notify("Plik już istnieje. Wybierz inną nazwę"
+                               if isinstance(error, FileExistsError) else "Nie udało się pobrać odcinka"))
+
+    def _execute(self, key):
+        if self.closed or key not in self._commands():
+            return
+        try:
+            self._dispatch(key)
+        except (sqlite3.Error, OSError):
+            self._announce("Nie można odczytać lub zapisać lokalnego zbioru")
+
+    def _dispatch(self, key):
+        row = self._selected()
+        if key in ("F1", "Ctrl+F1", "Ctrl+Shift+K"):
+            choices = self._commands()
+            if key == "Ctrl+Shift+K":
+                choices.pop(key)
+            labels = [f"{label} ({readable_shortcut(k)})" for k, label in choices.items()]
+            if key == "Ctrl+Shift+K":
+                choice = self._choose("Paleta poleceń", labels)
+                if choice is not None:
+                    self._execute(list(choices)[choice])
+            else:
+                wx.MessageBox("\n".join(labels), "Skróty katalogu Polskiego Radia", wx.OK, self)
+                self.items.SetFocus()
+        elif key == "Shift+F10":
+            self._menu(None)
+        elif key in ("Escape", "Back"):
+            if self.busy:
+                self.request += 1
+                self.busy = False
+                self._announce("Anulowano wczytywanie")
+                self.items.SetFocus()
+            elif self.history:
+                self._load(self.history[-1], depth_change=-1)
+            else:
+                self.EndModal(wx.ID_CANCEL)
+        elif key in VIEWS:
+            kind, label = VIEWS[key]
+            self._load(Location(kind, "", label), depth_change=1)
+        elif key in TOGGLES or key == "Ctrl+Shift+P":
+            shelf = TOGGLES.get(key) or self._playlist()
+            if not shelf:
+                return
+            index = self.items.GetSelection()
+            added = self.store.toggle(shelf, row)
+            if self.current.kind == shelf or (self.current.kind == "list" and self.current.slug == shelf):
+                self._load(self.location[-1])
+                if self.rows:
+                    self.items.SetSelection(min(index, len(self.rows)-1))
+            name = next((title for kind, title in VIEWS.values() if kind == shelf), shelf[5:])
+            self._announce(("Dodano do zbioru " if added else "Usunięto ze zbioru ") + name)
+        elif key == "Ctrl+D":
+            self._download(row)
         elif key == "Return":
             self._activate()
         elif key == "Left":
             self._announce_episode_duration()
-        elif key == "Back" and self.history:
-            self._load(self.history[-1], depth_change=-1)
         elif key == "F5":
             self._load(self.location[-1], refresh=True)
         elif key in ("Ctrl+C", "Ctrl+Shift+C"):
-            row = self._selected()
-            value = (row.url if chord.shift else row.title) if row else None
-            if not value:
-                self._announce("Brak linku" if chord.shift else "Brak pozycji")
-            elif self.copy_text(value):
-                self._announce("Skopiowano link do strony" if chord.shift else "Skopiowano nazwę")
+            if self.copy_text(row.url if key == "Ctrl+Shift+C" else row.title):
+                self._announce("Skopiowano link do strony" if key == "Ctrl+Shift+C" else "Skopiowano nazwę")
         elif key == "Alt+Return":
-            if (row := self._selected()) is not None:
-                self.show_properties(self, row)
-                self.items.SetFocus()
-        else:
-            event.Skip()
+            self.show_properties(self, row)
+            self.items.SetFocus()

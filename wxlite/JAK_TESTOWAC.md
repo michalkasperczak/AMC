@@ -1451,13 +1451,32 @@ stan przełącznika, wybrane i kolejne pozycje listy ustawień; sprawdź fokus
 po Zapisz, Anuluj i ponownym otwarciu. Nie używaj działającej instalacji
 użytkownika do tego testu.
 
+### Usuwanie fragmentu w AMC Test i AMC Public
 
-### Usuwanie zaznaczenia z pliku iCloud lub zajętego pliku
+Próby wykonuj na przeznaczonej do testów kopii nagrania. W odtwarzaczu
+ustaw początek klawiszem I, a koniec klawiszem O. Aby zaznaczyć do końca
+nagrania, naciśnij End, a potem O. Ctrl+X usuwa zaznaczony zakres po
+potwierdzeniu. Ctrl+S zapisuje sam zaznaczony fragment.
 
-W odtwarzaczu ustaw początek klawiszem `I`, a koniec klawiszem `O`.
-Aby zaznaczyć do końca nagrania, naciśnij `End`, a potem `O`. Naciśnij
-`Ctrl+X`. Jeśli źródło jest synchronizowane albo zajęte, AMC otworzy okno
-„Zapisz kopię po edycji. Oryginał zostanie zachowany.” Wybierz lokalny
-folder i nową nazwę. Po zapisie AMC poda ścieżkę. Otwórz ją w sesji Pliki.
-Anulowanie wraca do odtwarzacza i zachowuje zaznaczenie. Edycja zwykłego
-pliku lokalnego nadal wymaga potwierdzenia podmiany oryginału.
+Dla zwykłego, w pełni lokalnego pliku na stałym dysku NTFS w folderze
+synchronizowanym sprawdź zachowanie nazwy i kopii zapasowej oryginału.
+Jeżeli źródło jest tylko do odczytu, jest zajęte lub wymaga ochrony,
+sprawdź komunikat i możliwość zapisania reszty nagrania pod nową nazwą
+poza synchronizacją. Anulowanie powinno zachować zaznaczenie i oryginał.
+
+### AMC Test — Podcasty Polskiego Radia
+
+W sesji Podcasty i YouTube otwórz katalog przez Alt+Shift+B. Escape cofa
+o poziom, a na początku zamyka okno. Podczas ładowania listy anuluje
+oczekiwanie. Ctrl+L otwiera bibliotekę zapisanych serii, Ctrl+U ulubione,
+Ctrl+Q kolejkę, Ctrl+P playlisty. Dodaj Shift do tych skrótów, aby zmienić
+przynależność do zbioru. Na dostępnym odcinku Ctrl+D wybiera miejsce pobrania.
+Zbiory są lokalne i osobne od zwykłych podcastów. Sprawdź odtwarzanie
+po kolei, zmianę fokusu po cofnięciu, ponowne otwarcie oraz F1, Ctrl+F1,
+Ctrl+Shift+K i menu Shift+F10.
+
+### AMC Test — Radio Archiwista
+
+Sprawdź godzinę miejscową na liście najnowszych nagrań. Zaznacz kilka
+nagrań i naciśnij Ctrl+D. Ctrl+S służy do zapisania jednego nagrania pod
+wybraną nazwą. Sprawdź powrót fokusu po anulowaniu i historię pobierania.

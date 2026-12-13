@@ -28,6 +28,8 @@ import os
 import re
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 import time
 import urllib.error
 import urllib.parse
@@ -794,7 +796,7 @@ def stream_to_file(
     if destination.exists():
         raise RadioarchiwistaError("Plik nagrania już istnieje")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    partial = destination.with_name(destination.name + ".part")
+    partial = destination.with_name(f".{uuid4().hex}.part")
     opener = fetch or (lambda target: urllib.request.urlopen(target, timeout=_DOWNLOAD_TIMEOUT_SECONDS))
     try:
         with opener(url) as response, open(partial, "wb") as output:
@@ -820,7 +822,9 @@ def stream_to_file(
             raise RadioarchiwistaError("Pobrany plik jest pusty")
         if destination.exists():
             raise RadioarchiwistaError("Plik nagrania już istnieje")
-        partial.replace(destination)
+        if total > 0 and downloaded != total:
+            raise RadioarchiwistaError("Pobrano niepełne nagranie")
+        partial.rename(destination)  # On Windows, never replace an existing file.
     except RadioarchiwistaError:
         partial.unlink(missing_ok=True)
         raise
@@ -1036,22 +1040,29 @@ class RadioarchiwistaSource:
         station = index.find(slug)
         if station is None:
             raise RadioarchiwistaError("Tej stacji nie ma już w katalogu")
+        parsed, from_cache = self._station_day(station, year, month, day, force)
+        self._remember_day(parsed)
+        return parsed, from_cache
+
+    def _station_day(self, station, year, month, day, force):
         payload, from_cache = self.fetch_level(
             "./data/stations/{slug}/{year}/{month}/{day}.json",
             ttl_seconds=SHARD_TTL_SECONDS,
             force=force,
             label="nagrania dnia",
-            slug=check_slug(slug),
+            slug=check_slug(station.slug),
             year=year,
             month=month,
             day=day,
         )
         parsed = parse_recordings(payload, station)
+        return parsed, from_cache
+
+    def _remember_day(self, parsed):
         if len(self._recent_recordings) > 5000:
             self._recent_recordings.clear()
         for recording in parsed:
             self._recent_recordings[recording.item_id] = recording
-        return parsed, from_cache
 
     def latest_day(
         self,
@@ -1166,16 +1177,17 @@ class RadioarchiwistaSource:
             ) from error
         hour_stamp = stamp[:13]
         collected: list[ArchiveRecording] = []
-        for station in index.stations:
+        def fetch_day(station):
             try:
-                recordings, _ = self.recordings(
-                    station.slug, year, month, day, force=force
-                )
+                return self._station_day(station, year, month, day, force)[0]
             except RadioarchiwistaError:
-                continue
-            for recording in recordings:
-                if recording.utc_started_at[:13] == hour_stamp:
-                    collected.append(recording)
+                return ()
+
+        stations = tuple({st.slug: st for st in index.stations}.values())
+        with ThreadPoolExecutor(max_workers=min(8, max(1, len(stations)))) as pool:
+            for recordings in pool.map(fetch_day, stations):
+                collected.extend(r for r in recordings if r.utc_started_at[:13] == hour_stamp)
+        self._remember_day(collected)
         if not collected:
             raise RadioarchiwistaError(
                 "Żadna stacja nie ma jeszcze nagrań ostatniej godziny"

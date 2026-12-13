@@ -84,20 +84,19 @@ internal static class LiteAudioClipOperations
             if (!availability.CanEdit)
             {
                 if (AudioClipOriginalEditor.CanCopyUnknownSource(sourcePath, availability))
-                    return new { available = true, copyRequired = true, message = string.Empty };
+                    return new { available = true, copyRequired = true, message = "Nie można potwierdzić bezpiecznej podmiany oryginału." };
                 return new { available = false, message = availability.Message };
             }
-            if (CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath)
-                || (File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
+            if (CloudFileAvailability.RequiresCutCopy(sourcePath))
             {
-                return new { available = true, copyRequired = true, message = string.Empty };
+                return new { available = true, copyRequired = true, message = "Nie można potwierdzić bezpiecznej podmiany oryginału." };
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return new { available = false, message = exception.Message };
         }
-        return new { available = true, message = string.Empty };
+        return new { available = true, forceBackup = CloudFileAvailability.RequiresSafeCopyForOverwrite(sourcePath), message = string.Empty };
     }
 
     internal static object AppendCapabilities(JsonElement args)

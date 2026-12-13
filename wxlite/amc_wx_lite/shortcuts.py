@@ -394,6 +394,7 @@ class Action(Enum):
     REFRESH_PODCAST = "podcasts.refresh.current"
     REFRESH_PODCAST_LIBRARY = "podcasts.refresh.all"
     DOWNLOAD_PODCAST_EPISODES = "podcasts.download.selected"
+    RADIOARCHIWISTA_SAVE_AS = "radioarchiwista.download.saveAs"
     RADIOARCHIWISTA_DOWNLOAD = "radioarchiwista.download.selected"
     RADIOARCHIWISTA_DOWNLOAD_FRAGMENT = "radioarchiwista.download.fragment"
     RADIOARCHIWISTA_REFRESH = "radioarchiwista.catalog.refresh"
@@ -502,7 +503,7 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
     Action.CLIP_REMOVE: CommandPresentation(
         Action.CLIP_REMOVE,
         "Usuń zaznaczony fragment bez ponownego kodowania…",
-        "Usuń zaznaczony fragment. Dla pliku synchronizowanego lub zajętego zapisz kopię po edycji",
+        "Usuń zaznaczony fragment. Gdy nie można bezpiecznie zmienić oryginału, zapisz kopię po edycji",
         "Ctrl+X",
         "Usuń zaznaczony fragment &bez ponownego kodowania… (Ctrl+X w odtwarzaczu)",
     ),
@@ -516,7 +517,7 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
     Action.OPEN_POLSKIE_RADIO: CommandPresentation(
         Action.OPEN_POLSKIE_RADIO,
         "Podcasty Polskiego Radia",
-        "Otwórz katalog podcastów Polskiego Radia według popularności, anteny lub kategorii",
+        "Otwórz podcasty Polskiego Radia, lokalną bibliotekę, ulubione, kolejkę i playlisty. Ctrl+D pobiera odcinek, Escape cofa o poziom",
         "Alt+Shift+B",
         "Podcasty Polskiego Radia…",
     ),
@@ -1586,6 +1587,7 @@ RADIOARCHIWISTA_SUPPORTED_ACTIONS = frozenset(
         Action.TOGGLE_RADIOARCHIWISTA_FAVORITE,
         Action.RENAME_RADIOARCHIWISTA_ITEM,
         Action.RADIOARCHIWISTA_DOWNLOAD,
+        Action.RADIOARCHIWISTA_SAVE_AS,
         Action.RADIOARCHIWISTA_DOWNLOAD_FRAGMENT,
         Action.RADIOARCHIWISTA_REFRESH,
         Action.SEEK_BACK_10, Action.SEEK_FORWARD_10,
@@ -2291,6 +2293,7 @@ RADIOARCHIWISTA_SESSION_VIEW: dict[str, Action] = {
     "Ctrl+Q": Action.VIEW_SAVED_QUEUE,
     "Ctrl+Shift+Q": Action.ADD_TO_QUEUE,
     "Shift+Return": Action.PLAY_NEXT_ONCE,
+    "Ctrl+S": Action.RADIOARCHIWISTA_SAVE_AS,
     "Ctrl+D": Action.RADIOARCHIWISTA_DOWNLOAD,
     "Ctrl+Shift+D": Action.RADIOARCHIWISTA_DOWNLOAD_FRAGMENT,
 }
@@ -2981,7 +2984,8 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.RADIOARCHIWISTA_REFRESH: "Odśwież katalog Radio Archiwisty",
         Action.TOGGLE_RADIOARCHIWISTA_FAVORITE: "Dodaj lub usuń stację albo nagranie z ulubionych",
         Action.RENAME_RADIOARCHIWISTA_ITEM: "Zmień lokalną nazwę stacji lub nagrania",
-        Action.RADIOARCHIWISTA_DOWNLOAD: "Pobierz wybrane nagranie",
+        Action.RADIOARCHIWISTA_SAVE_AS: "Zapisz jedno nagranie jako…",
+        Action.RADIOARCHIWISTA_DOWNLOAD: "Pobierz zaznaczone nagrania",
         Action.RADIOARCHIWISTA_DOWNLOAD_FRAGMENT: "Pobierz fragment nagrania Radio Archiwisty; kolejne fragmenty trafiają do kolejki",
         Action.SEEK_BACK_10: "Przewin 10 sekund wstecz",
         Action.SEEK_FORWARD_10: "Przewin 10 sekund w przod",

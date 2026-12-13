@@ -100,6 +100,7 @@ PROFILE_GATED_SERVICE_MODULES = {
     "frontier_smart_source.py": "session.frontier-smart",
     "polskie_radio_source.py": "podcasts.polskie-radio",
     "polskie_radio_dialog.py": "podcasts.polskie-radio",
+    "polskie_radio_local.py": "podcasts.polskie-radio",
     "sonos_local.py": "sonos.local",
     "sonos_source.py": "session.sonos",
     "spotify_playlist_dialog.py": "session.spotify",
