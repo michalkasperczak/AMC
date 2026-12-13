@@ -1461,8 +1461,13 @@ potwierdzeniu. Ctrl+S zapisuje sam zaznaczony fragment.
 Dla zwykłego, w pełni lokalnego pliku na stałym dysku NTFS w folderze
 synchronizowanym sprawdź zachowanie nazwy i kopii zapasowej oryginału.
 Jeżeli źródło jest tylko do odczytu, jest zajęte lub wymaga ochrony,
-sprawdź komunikat i możliwość zapisania reszty nagrania pod nową nazwą
-poza synchronizacją. Anulowanie powinno zachować zaznaczenie i oryginał.
+sprawdź, czy AMC proponuje zapisanie reszty nagrania obok oryginału.
+Dla „Audycja.mp3” proponowana nazwa to „Audycja - po edycji.mp3”.
+Jeśli ta nazwa jest zajęta, sprawdź dopisek „(2)”. Po odmowie zapisu
+obok oryginału AMC proponuje Pobrane, o ile folder jest dostępny.
+Można też wybrać inne miejsce. Escape powinien zostawić zaznaczenie
+i oryginał bez zmian. Po zapisaniu sprawdź podaną nazwę, długość
+pliku i niezmienioną zawartość oryginału i wcześniejszych kopii.
 
 ### AMC Test — Podcasty Polskiego Radia
 

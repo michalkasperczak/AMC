@@ -79,6 +79,33 @@ internal static class AudioClipSaveCopyTests
             }
             Assert.Equal(originalHash, Hash(sourcePath), "SHA-256 oryginału pozostaje identyczny");
             var copyHash = Hash(destination);
+            var sibling = Path.Combine(cloud.FullName, "Próba długa - po edycji.mp3");
+            var adjacent = new AudioClipRemovalRequest(sourcePath, TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(19020), TimeSpan.FromSeconds(19020), sibling);
+            using (var reader = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var saved = await AudioClipOriginalEditor.RemoveAsync(adjacent, null, CancellationToken.None);
+                Assert.Equal(true, Math.Abs(saved.Duration.TotalSeconds - 10) < 0.3, "czas sąsiedniej kopii");
+            }
+            Assert.Equal(true, File.Exists(sibling), "kopia w folderze źródła");
+            Assert.Equal(originalHash, Hash(sourcePath), "oryginał bez zmian po kopii obok");
+            var siblingHash = Hash(sibling);
+            try
+            {
+                await AudioClipOriginalEditor.RemoveAsync(adjacent, null, CancellationToken.None);
+                throw new InvalidOperationException("Nadpisano kopię obok nagrania.");
+            }
+            catch (IOException ex) when (ex.Message.Contains("już istnieje", StringComparison.Ordinal)) { }
+            Assert.Equal(siblingHash, Hash(sibling), "bez podmiany istniejącej kopii");
+            Assert.Equal(0, Directory.GetFiles(cloud.FullName, "*.part").Length, "brak częściowego zapisu");
+            try
+            {
+                await AudioClipOriginalEditor.RemoveAsync(
+                    adjacent with { CopyDestination = Path.Combine(root, "missing", "result.mp3") },
+                    null, CancellationToken.None);
+                throw new InvalidOperationException("Nie zgłoszono niedostępnego folderu.");
+            }
+            catch (AudioClipDestinationException) { }
             var resident = Path.Combine(cloud.FullName, "Plik przypięty.mp3");
             File.Copy(destination, resident);
             var edited = await AudioClipOriginalEditor.RemoveAsync(

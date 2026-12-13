@@ -14,6 +14,9 @@ internal sealed record AudioClipRemovalRequest(
     TimeSpan SourceDuration,
     string? CopyDestination = null);
 
+internal sealed class AudioClipDestinationException(string message, Exception? inner = null)
+    : IOException(message, inner);
+
 internal sealed class AudioClipCopyRequiredException(string message, Exception? inner = null)
     : IOException(message, inner);
 
@@ -87,10 +90,7 @@ internal static class AudioClipOriginalEditor
             if (!extension.Equals(Path.GetExtension(outputPath), StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Kopia musi mieć takie samo rozszerzenie jak plik źródłowy.");
             if (!Directory.Exists(directory))
-                throw new DirectoryNotFoundException("Wybierz istniejący folder zapisu kopii.");
-            if (CloudFileAvailability.RequiresSafeCopyForOverwrite(directory)
-                || CloudFileAvailability.MayRequireRemoteAccess(directory))
-                throw new IOException("Wybierz lokalny folder poza synchronizacją, aby zapisać kopię.");
+                throw new AudioClipDestinationException("Folder zapisu kopii jest niedostępny.");
             if (Path.Exists(outputPath))
                 throw new IOException("Plik o tej nazwie już istnieje. Wybierz inną nazwę kopii.");
         }
@@ -122,7 +122,10 @@ internal static class AudioClipOriginalEditor
         }
 
         var operationId = Guid.NewGuid().ToString("N");
-        var prefix = Path.Combine(directory, $".{Path.GetFileNameWithoutExtension(outputPath)}.amc-cut-{operationId}");
+        // Never synchronize a working copy of the complete original.
+        var prefix = copying
+            ? Path.Combine(Path.GetTempPath(), $".amc-cut-{operationId}")
+            : Path.Combine(directory, $".{Path.GetFileNameWithoutExtension(outputPath)}.amc-cut-{operationId}");
         var firstPart = prefix + "-before" + extension;
         var secondPart = prefix + "-after" + extension;
         var resultPath = prefix + "-result" + extension;
@@ -140,7 +143,7 @@ internal static class AudioClipOriginalEditor
             // duration is estimated from the bitrate and file size.
             var sourceTimelineDuration = await ReadPacketTimelineDurationAsync(
                     executable,
-                    sourcePath,
+                    inputPath,
                     cancellationToken)
                 .ConfigureAwait(false);
             var effectiveEnd = ResolveEffectiveEnd(
@@ -225,11 +228,33 @@ internal static class AudioClipOriginalEditor
             {
                 try
                 {
-                    File.Move(resultPath, outputPath, overwrite: false);
+                    // Stage only the edited result on the destination volume.
+                    // CreateNew and a non-replacing rename also cover a racing writer.
+                    var staging = Path.Combine(directory, $".amc-{operationId}.part");
+                    await using (var input = File.OpenRead(resultPath))
+                    await using (var output = new FileStream(staging, FileMode.CreateNew,
+                        FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous))
+                    {
+                        temporaryPaths.Add(staging);
+                        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                        output.Flush(flushToDisk: true);
+                    }
+                    var digest = await AudioEditBackupRetention.ReadDigestAsync(resultPath, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (digest != await AudioEditBackupRetention.ReadDigestAsync(staging, cancellationToken)
+                            .ConfigureAwait(false))
+                        throw new IOException("Niepełny zapis kopii.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    File.Move(staging, outputPath, overwrite: false);
+                    temporaryPaths.Remove(staging);
                 }
                 catch (IOException) when (Path.Exists(outputPath))
                 {
                     throw new IOException("Plik o tej nazwie już istnieje. Wybierz inną nazwę kopii.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new AudioClipDestinationException("Nie można zapisać kopii w wybranym folderze.", ex);
                 }
             }
             else

@@ -468,3 +468,40 @@ def _optional_finite_nonnegative(value: object) -> float | None:
         return None
     converted = float(value)
     return converted if math.isfinite(converted) and converted >= 0.0 else None
+
+
+def _can_add_clip_file(directory: Path) -> bool:
+    """Check folder permissions without writing a probe or opening the audio."""
+    import os
+    if not directory.is_dir():
+        return False
+    if os.name != "nt":
+        return os.access(directory, os.W_OK)
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_dir = kernel.CreateFileW
+    open_dir.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                         ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    open_dir.restype = wintypes.HANDLE
+    # FILE_ADD_FILE, share read/write/delete, OPEN_EXISTING, BACKUP_SEMANTICS
+    handle = open_dir(str(directory), 2, 7, None, 3, 0x02000000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        return False
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle(handle)
+    return True
+
+
+def edited_copy_suggestion(source: Path, *, fallback=False):
+    """Offer a free sibling filename; never select the source for replacement."""
+    downloads = Path.home() / "Downloads"
+    folder = source.parent
+    if fallback or not _can_add_clip_file(folder):
+        folder = downloads if downloads.is_dir() else Path.home()
+    for number in range(1, 10001):
+        suffix = "" if number == 1 else f" ({number})"
+        name = f"{source.stem[:190]} - po edycji{suffix}{source.suffix}"
+        if not (folder / name).exists():
+            return folder, name
+    raise OSError("Brak wolnej nazwy kopii")

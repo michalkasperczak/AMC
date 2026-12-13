@@ -1747,6 +1747,10 @@ internal sealed class LiteEngineHandlers : IDisposable
                 keepBackup = result.KeepBackup
             };
         }
+        catch (AudioClipDestinationException exception)
+        {
+            return new { destinationUnavailable = true, message = exception.Message };
+        }
         catch (AudioClipCopyRequiredException exception)
         {
             Console.Error.WriteLine($"[lite-host] {LiteAudioClipOperations.RemoveOperation}: {exception.Message}");

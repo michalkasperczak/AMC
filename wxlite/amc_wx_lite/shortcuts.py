@@ -503,7 +503,7 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
     Action.CLIP_REMOVE: CommandPresentation(
         Action.CLIP_REMOVE,
         "Usuń zaznaczony fragment bez ponownego kodowania…",
-        "Usuń zaznaczony fragment. Gdy nie można bezpiecznie zmienić oryginału, zapisz kopię po edycji",
+        "Usuń zaznaczony fragment. Gdy nie można bezpiecznie zmienić oryginału, zapisz kopię po edycji obok oryginału. Gdy folder nie pozwala na zapis, wybierz inny.",
         "Ctrl+X",
         "Usuń zaznaczony fragment &bez ponownego kodowania… (Ctrl+X w odtwarzaczu)",
     ),

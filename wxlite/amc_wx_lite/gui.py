@@ -36816,15 +36816,22 @@ class LiteFrame(wx.Frame):
         )
 
     def _choose_audio_clip_copy_destination(
-        self, context: AudioClipContext, selection: AudioClipSelection, reason=None
+        self, context: AudioClipContext, selection: AudioClipSelection, reason=None, *, fallback=False
     ) -> None:
+        from .audio_clip import edited_copy_suggestion
         source = Path(context.source_path)
-        downloads = Path.home() / "Downloads"
+        try:
+            folder, name = edited_copy_suggestion(source, fallback=fallback)
+        except OSError:
+            self.announcer.say("Nie udało się wybrać nazwy kopii. Oryginał pozostaje bez zmian.")
+            return
+        if folder != source.parent:
+            reason = "Nie można zapisać kopii obok oryginału. Wybierz inny folder."
         with wx.FileDialog(
             self,
             (reason or "Oryginał jest chroniony.") + " Zapisz nagranie bez zaznaczonego fragmentu. Oryginał pozostanie bez zmian.",
-            defaultDir=str(downloads if downloads.is_dir() else Path.home()),
-            defaultFile=f"{source.stem} - po edycji{source.suffix}",
+            defaultDir=str(folder),
+            defaultFile=name,
             wildcard=f"Oryginalny format (*{source.suffix})|*{source.suffix}",
             style=wx.FD_SAVE,
         ) as dialog:
@@ -36864,6 +36871,13 @@ class LiteFrame(wx.Frame):
             self._audio_clip_edit_percent = 100
             self._audio_clip_edit_operation_id = None
             result = payload if isinstance(payload, dict) else {}
+            if result.get("destinationUnavailable") and copy_destination:
+                source_dir = Path(context.source_path).parent
+                if Path(copy_destination).parent == source_dir and source_dir != Path.home() / "Downloads":
+                    self._choose_audio_clip_copy_destination(context, selection, fallback=True)
+                else:
+                    failed(RuntimeError("Nie można zapisać nowego pliku w tym folderze."))
+                return
             if result.get("copyRequired") is True and copy_destination is None:
                 message = str(result.get("message") or "Możesz zapisać kopię po edycji.")
                 self.status_field.SetLabel(message)
