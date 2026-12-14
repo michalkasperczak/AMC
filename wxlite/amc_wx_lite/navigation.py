@@ -4246,7 +4246,11 @@ class Navigator:
         """Apply one verified result and retain the exact parent focus."""
 
         state = self.sessions[SessionId.SPOTIFY]
-        if not intent.load_more:
+        previous = state.spotify_context
+        refreshing = (state.library_view is LibraryView.SPOTIFY_CONTAINER
+                      and intent.kind == "playlist" and getattr(previous, "kind", None) == "playlist"
+                      and previous.service_id == intent.service_id)
+        if not intent.load_more and not refreshing:
             state.spotify_history.append(self._spotify_snapshot(state))
         state.library_view = LibraryView.SPOTIFY_CONTAINER
         state.library_playlist_id = None
@@ -4645,7 +4649,12 @@ class Navigator:
     ) -> list[object]:
         """Apply one verified online result and retain an exact Backspace path."""
         state = self.sessions[SessionId.TIDAL]
-        state.tidal_history.append(self._tidal_snapshot(state))
+        previous = state.tidal_context
+        refreshing = (state.library_view is LibraryView.TIDAL_CONTAINER
+                      and intent.kind == "playlist" and getattr(previous, "kind", None) == "playlist"
+                      and previous.service_id == intent.service_id)
+        if not refreshing:
+            state.tidal_history.append(self._tidal_snapshot(state))
         state.library_view = LibraryView.TIDAL_CONTAINER
         state.library_playlist_id = None
         state.library_return_view = heading

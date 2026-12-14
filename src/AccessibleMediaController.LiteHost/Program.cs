@@ -290,6 +290,7 @@ internal static class Program
                 LiteTidalCatalogContract.CollectionViewOperation,
                 LiteTidalCatalogContract.MembershipOperation,
                 LiteTidalCatalogContract.PlaylistRemoveItemsOperation,
+                LiteTidalCatalogContract.PlaylistPlaceOperation,
                 // Spotify uses the same authenticated Web API pattern, but
                 // this first layer contains reads only and never starts OAuth.
                 LiteSpotifyCatalogContract.SearchOperation,
@@ -301,6 +302,7 @@ internal static class Program
                 LiteSpotifyCatalogContract.PlaylistCreateOperation,
                 LiteSpotifyCatalogContract.PlaylistAddItemsOperation,
                 LiteSpotifyCatalogContract.PlaylistRemoveItemsOperation,
+                LiteSpotifyCatalogContract.PlaylistPlaceOperation,
                 // OAuth i odczyt konta YouTube są jawne, a synchronizacja
                 // używa świeżego podglądu i jednej transakcji bazy Podcastów.
                 LiteYouTubeAccountContract.LoginOperation,

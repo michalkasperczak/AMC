@@ -1650,7 +1650,7 @@ SONOS_SUPPORTED_ACTIONS |= _GLOBAL_PREVIEW_ACTIONS
 HEOS_SUPPORTED_ACTIONS |= _GLOBAL_PREVIEW_ACTIONS
 FRONTIER_SMART_SUPPORTED_ACTIONS |= _GLOBAL_PREVIEW_ACTIONS
 RADIOARCHIWISTA_SUPPORTED_ACTIONS |= _GLOBAL_PREVIEW_ACTIONS
-for _queue_actions in (Action.MOVE_LIST_ITEM_UP, Action.MOVE_LIST_ITEM_DOWN):
+for _queue_actions in (Action.MOVE_LIST_ITEM_UP, Action.MOVE_LIST_ITEM_DOWN, Action.CUT_FILE, Action.PASTE_OR_MOVE):
     TIDAL_SUPPORTED_ACTIONS |= {_queue_actions}
     SPOTIFY_SUPPORTED_ACTIONS |= {_queue_actions}
     RADIOARCHIWISTA_SUPPORTED_ACTIONS |= {_queue_actions}
@@ -2640,6 +2640,7 @@ def _resolve_default(
     radio_session: bool,
     radio_collection: bool = False,
     radio_playlist_contents: bool = False,
+    editable_order: bool = False,
     radio_recording_context: bool = False,
     podcast_inbox: bool = False,
     podcast_library: bool = False,
@@ -2672,6 +2673,8 @@ def _resolve_default(
     if youtube_broadcast_available is None:
         youtube_broadcast_available = youtube_account_available
     canonical = chord.canonical
+    if editable_order and not player_view and canonical in {"Ctrl+X","Ctrl+V","Alt+Up","Alt+Down","Delete"}:
+        return Action.REMOVE_SELECTED if canonical == "Delete" else LIST_VIEW[canonical]
     if radio_session and canonical == "Ctrl+Q":
         return None
     if canonical in MUSIC_CATEGORY_SHORTCUTS:
@@ -3175,9 +3178,9 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.COPY_ADDRESS: "Skopiuj adres lub ścieżkę",
         Action.RELINK_DOWNLOAD: "Wskaż plik przeniesiony lub przemianowany poza AMC",
         Action.CUT_FILE: (
-            "Wytnij plik albo zaznacz element ręcznej kolejności do przeniesienia"
+            "Wytnij plik albo zaznacz pozycje playlisty lub kolejki do przeniesienia przez Ctrl+V"
         ),
-        Action.PASTE_OR_MOVE: "Wstaw przenoszone pozycje przed bieżącym elementem",
+        Action.PASTE_OR_MOVE: "Wstaw zaznaczenie przed bieżącą pozycją tej samej playlisty lub kolejki",
         Action.MOVE_LIST_ITEM_UP: "Przenieś zaznaczenie wyżej w otwartej playliście lub kolejce",
         Action.MOVE_LIST_ITEM_DOWN: "Przenieś zaznaczenie niżej w otwartej playliście lub kolejce",
         Action.RENAME_LIBRARY_ITEM: (

@@ -104,6 +104,7 @@ from .collation import HostCollation
 from .cast_dialog import CastDeviceDialog
 from .mirror_dialog import MirrorDeviceDialog
 from . import tandem_outputs as tandem
+from . import list_order
 from .cast_session import CAST_SESSIONS, cast_action_available, cast_session_available
 from .network_output_cycle import adjacent_target_id
 from .cast_protocol import CastError
@@ -13601,8 +13602,12 @@ class LiteFrame(wx.Frame):
                 enabled = False
             if entry.action in (Action.MOVE_LIST_ITEM_UP, Action.MOVE_LIST_ITEM_DOWN) and not self._action_available_in_active_session(entry.action):
                 enabled = False
+            if entry.action in (Action.CUT_FILE, Action.PASTE_OR_MOVE) and self.navigator.active in (
+                SessionId.TIDAL, SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA
+            ) and not list_order.context(self.navigator):
+                enabled = False
             if entry.needs_manual_order_context and not (
-                playlist_contents or radio_collection
+                playlist_contents or radio_collection or list_order.context(self.navigator)
                 or entry.action in (Action.MOVE_LIST_ITEM_UP, Action.MOVE_LIST_ITEM_DOWN)
                 and session.library_view in (
                     LibraryView.LIVE_QUEUE, LibraryView.SAVED_QUEUE,
@@ -19789,6 +19794,7 @@ class LiteFrame(wx.Frame):
             radioarchiwista_session=self.navigator.active is SessionId.RADIOARCHIWISTA,
             shortcut_overrides=getattr(self, "shortcut_overrides", {}),
             radio_collection=radio_collection,
+            editable_order=bool(list_order.context(self.navigator) or LiteFrame._open_profile_playlist_context(self)),
             radio_playlist_contents=radio_playlist_contents,
             radio_recording_context=(
                 radio
@@ -34146,8 +34152,8 @@ class LiteFrame(wx.Frame):
         """
         state = self.navigator.session
         if (
-            state.view is View.LIST
-            and state.library_playlist_id
+            getattr(state, "view", None) is View.LIST
+            and getattr(state, "library_playlist_id", None)
         ):
             contract = None
             if state.library_view is LibraryView.PLAYLIST_CONTENTS:
@@ -34165,8 +34171,146 @@ class LiteFrame(wx.Frame):
                 return contract[0], state.library_playlist_id, contract[1]
         return None
 
+    def _order_command(self, command):
+        where = list_order.context(self.navigator)
+        if not where:
+            return False
+        state = self.navigator.session
+        view, playlist = where
+        if getattr(self, "_playlist_order_pending", False) or any(
+                getattr(self, "_" + name + "_playlist_removal_pending", False)
+                for name in ("spotify", "tidal")):
+            self.announcer.say("Zmiana listy już trwa.")
+            return True
+        if self.filter_box.GetValue().strip():
+            self.announcer.say("Wyczyść filtr klawiszem Escape przed przenoszeniem elementów.")
+            return True
+        rows = list_order.rows_for(self.navigator)
+        try:
+            if command == "paste":
+                cut = getattr(self, "_order_cut", None)
+                if cut is None or cut.where != where:
+                    raise ValueError("Najpierw naciśnij Ctrl+X na tej samej liście.")
+                target = getattr(state.model.selected_row, "item_id", None)
+            else:
+                cut = list_order.Cut.make(where, rows, self._selected_action_rows())
+                if command == "cut":
+                    self._order_cut = cut
+                    self._pending_internal_playlist_move = None
+                    self._pending_radio_collection_move = None
+                    self.announcer.say("Zaznaczono do przeniesienia. Wskaż miejsce i naciśnij Ctrl+V.")
+                    return True
+                start = cut.order.index(cut.picked[0])
+                end = cut.order.index(cut.picked[-1])
+                if end-start+1 != len(cut.picked):
+                    raise ValueError("Zaznacz sąsiadujące pozycje.")
+                if command < 0:
+                    if not start:
+                        raise ValueError("To początek listy.")
+                    target = cut.order[start-1]
+                else:
+                    if end+1 == len(rows):
+                        raise ValueError("To koniec listy.")
+                    # Move the next row before the selected block, including at the tail.
+                    target = cut.picked[0]
+                    cut = list_order.Cut.make(where, rows, [rows[end+1]])
+            order = cut.plan(where, rows, target)
+            if view is LibraryView.TIDAL_CONTAINER and len(cut.picked) > 20:
+                raise ValueError("TIDAL pozwala przenieść naraz do 20 pozycji.")
+            if view is LibraryView.SPOTIFY_CONTAINER:
+                start = cut.order.index(cut.picked[0])
+                if cut.order[start:start+len(cut.picked)] != cut.picked or len(cut.picked)>99:
+                    raise ValueError("W Spotify wybierz do 99 sąsiadujących pozycji.")
+        except ValueError as exc:
+            self.announcer.say(str(exc))
+            return True
+        by_id = {r.item_id:r for r in rows}
+        focus = target if command == 1 else cut.picked[0]
+        message = "Przeniesiono. " + by_id[focus].title
+        if view in (LibraryView.SPOTIFY_QUEUE, LibraryView.TIDAL_QUEUE):
+            spotify = view is LibraryView.SPOTIFY_QUEUE
+            previous = self._spotify_queue_rows if spotify else self._tidal_queue_rows
+            if tuple(r.item_id for r in previous) != cut.order:
+                self.announcer.say("Kolejka się zmieniła. Otwórz ją ponownie.")
+                return True
+            moved = [by_id[k] for k in order]
+            attr = "spotify_queue_items" if spotify else "tidal_queue_items"
+            old = getattr(self.state, attr)
+            setattr(self.state, attr, (spotify_queue_payload if spotify else tidal_queue_payload)(moved))
+            try:
+                self.store.save(self.state)
+            except OSError:
+                setattr(self.state, attr, old)
+                self.announcer.say("Nie zapisano kolejności kolejki.")
+                return True
+            setattr(self, "_spotify_queue_rows" if spotify else "_tidal_queue_rows", moved)
+            self._order_cut = None
+            state.model.replace(moved, preferred_id=focus)
+            self._sync_views()
+            self._announce_after_native_list_update(message)
+            return True
+
+        client = self.client
+        archive = self._radioarchiwista_source() if view is LibraryView.RADIOARCHIWISTA_QUEUE else None
+        if client is None and archive is None:
+            self.announcer.say("Nie można teraz zmienić listy.")
+            return True
+        service = self.navigator.active.value
+        container = getattr(state, service+"_context", None)
+        def work():
+            if playlist:
+                return client.place_service_items(service, playlist, [by_id[k] for k in cut.picked], by_id[target])
+            if archive:
+                return archive.place_queue(list(cut.order), order)
+            args = {"selectedItemIds":list(cut.picked), "targetItemId":target,
+                    "visibleItemIds":list(cut.order)}
+            if view is LibraryView.LIVE_QUEUE:
+                return client.call("queue.placeBefore", args)
+            args["sessionId"] = "podcasts" if view is LibraryView.PODCAST_QUEUE else "local"
+            return client.call("library.queue.placeBefore", args)
+
+        def done(payload):
+            self._playlist_order_pending = False
+            if payload.get("status", payload.get("reorderStatus"))!="moved":
+                self.announcer.say("Nie można przenieść pozycji. Sprawdź bieżący utwór, pierwszeństwo i kolejność listy.")
+                return
+            self._order_cut = None
+            if list_order.context(self.navigator)!=where or self.navigator.session is not state:
+                self.announcer.say(message)
+                return
+            if playlist:
+                opener = self._open_spotify_container if service=="spotify" else self._open_tidal_container
+                opener(replace(container, preferred_id=focus,
+                               preferred_track_service_id=by_id[focus].service_id if service=="spotify" else None),
+                       after_open=lambda:self.announcer.say(message))
+            elif archive:
+                updated = payload["rows"]
+                self.navigator.update_archive_playback_queue(updated)
+                self._run(self.navigator.apply_radioarchiwista_rows(view, updated, preferred_id=focus))
+                self._announce_after_native_list_update(message)
+            elif view is LibraryView.LIVE_QUEUE:
+                updated = [replace(r,duration_ticks=by_id[r.item_id].duration_ticks)
+                           if r.item_id in by_id else r for r in rows_from_queue_status(payload)]
+                state.model.replace(updated, preferred_id=focus)
+                self._sync_views()
+                self._announce_after_native_list_update(message)
+            else:
+                self._refresh_profile_view(preferred_id=focus, after_refresh=lambda:self.announcer.say(message))
+
+        def failed(error):
+            self._playlist_order_pending = False
+            self.announcer.say("Nie udało się potwierdzić zmiany kolejności. Odśwież listę i sprawdź uprawnienia do edycji.")
+        self._playlist_order_pending = True
+        self.runner.submit("place-list-items",work,done,failed)
+        return True
+
     def _cut_or_start_internal_playlist_move(self) -> None:
         """Ctrl+X: najpierw wewnętrzna kolejność, poza playlistą pliki."""
+        self._order_cut = None
+        if LiteFrame._order_command(self, "cut"):
+            return
+        if self.navigator.active in (SessionId.TIDAL, SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA):
+            return
         if LiteFrame._radio_manual_order_context(self) is not None:
             LiteFrame._cut_radio_collection_move(self)
             return
@@ -34224,6 +34368,9 @@ class LiteFrame(wx.Frame):
 
     def _move_playlist_selection(self, direction: int) -> None:
         """Alt+Up/Down in an open playlist or queue."""
+        if list_order.context(self.navigator) and self.navigator.session.library_view not in list_order.QUEUES:
+            LiteFrame._order_command(self, direction)
+            return
         if self.navigator.session.library_view in {
             LibraryView.LIVE_QUEUE, LibraryView.SAVED_QUEUE,
             LibraryView.PODCAST_QUEUE, LibraryView.SPOTIFY_QUEUE,
@@ -34445,6 +34592,8 @@ class LiteFrame(wx.Frame):
 
     def _paste_internal_playlist_move(self) -> None:
         """Ctrl+V: wstaw wcześniej wycięty blok przed bieżącym wierszem."""
+        if LiteFrame._order_command(self, "paste"):
+            return
         if LiteFrame._radio_manual_order_context(self) is not None:
             LiteFrame._paste_radio_collection_move(self)
             return
@@ -35601,16 +35750,10 @@ class LiteFrame(wx.Frame):
             self.announcer.say("Silnik nie działa, nie mogę zmienić playlisty Spotify")
             return
         label = rows[0].title if len(rows) == 1 else format_item_count(len(rows))
-        if wx.MessageBox(
-            f"Usunąć z playlisty Spotify {context.title}: {label}?\n\n"
-            "Utwory i odcinki pozostaną w katalogu Spotify oraz w innych playlistach.",
-            "Usuń z playlisty Spotify",
-            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-            self,
-        ) != wx.YES:
-            self._restore_focus_after_dialog()
+        if getattr(self,"_playlist_order_pending",False):
+            self.announcer.say("Zmiana kolejności już trwa.")
             return
-        self._restore_focus_after_dialog()
+        self._order_cut = None
         selected_ids = {row.item_id for row in rows}
         model_rows = list(self.navigator.session.model.rows)
         remaining = [row for row in model_rows if row.item_id not in selected_ids]
@@ -42767,16 +42910,10 @@ class LiteFrame(wx.Frame):
             self.announcer.say("Silnik nie działa, nie mogę zmienić playlisty TIDAL")
             return
         label = rows[0].title if len(rows) == 1 else format_item_count(len(rows))
-        if wx.MessageBox(
-            f"Usunąć z playlisty TIDAL {context.title}: {label}?\n\n"
-            "Utwory pozostaną w katalogu TIDAL i w innych playlistach.",
-            "Usuń z playlisty TIDAL",
-            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-            self,
-        ) != wx.YES:
-            self._restore_focus_after_dialog()
+        if getattr(self,"_playlist_order_pending",False):
+            self.announcer.say("Zmiana kolejności już trwa.")
             return
-        self._restore_focus_after_dialog()
+        self._order_cut = None
         selected_ids = {row.item_id for row in rows}
         remaining = [row for row in self.navigator.session.model.rows
                      if row.item_id not in selected_ids]
@@ -45012,6 +45149,7 @@ class LiteFrame(wx.Frame):
                 and self.navigator.active is SessionId.RADIO
                 and session.library_view in (None, LibraryView.FAVORITES)
             ),
+            editable_order=bool(list_order.context(self.navigator) or LiteFrame._open_profile_playlist_context(self)),
             radio_playlist_contents=(
                 not player
                 and self.navigator.active is SessionId.RADIO
@@ -45321,15 +45459,12 @@ class LiteFrame(wx.Frame):
                 self.options.session_order
             )
         if (
-            action in (Action.MOVE_LIST_ITEM_UP, Action.MOVE_LIST_ITEM_DOWN)
+            action in (Action.MOVE_LIST_ITEM_UP, Action.MOVE_LIST_ITEM_DOWN, Action.CUT_FILE, Action.PASTE_OR_MOVE)
             and self.navigator.active in (
                 SessionId.TIDAL, SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA,
             )
         ):
-            return self.navigator.session.library_view in (
-                LibraryView.TIDAL_QUEUE, LibraryView.SPOTIFY_QUEUE,
-                LibraryView.RADIOARCHIWISTA_QUEUE,
-            )
+            return bool(list_order.context(self.navigator))
         if (
             self.navigator.active.value in SERVICE_HISTORY_SESSIONS
             and action is Action.REMOVE_SELECTED

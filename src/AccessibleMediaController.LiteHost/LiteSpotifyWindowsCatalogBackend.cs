@@ -356,6 +356,28 @@ internal sealed class LiteSpotifyWindowsCatalogBackend :
         }
     }
 
+    public async Task<int> PlacePlaylistItemsAsync(
+        string playlistId,
+        IReadOnlyList<string> itemUris,
+        CancellationToken cancellationToken)
+    {
+        EnsureCatalogReady();
+        try
+        {
+            return await _integration.PlaceItemsInPlaylistAsync(
+                    playlistId, itemUris, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (SpotifyWriteBlockedException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw Translate(exception, cancellationToken);
+        }
+    }
+
     public async Task<int> RemovePlaylistItemsAsync(
         string playlistId,
         IReadOnlyList<string> itemUris,

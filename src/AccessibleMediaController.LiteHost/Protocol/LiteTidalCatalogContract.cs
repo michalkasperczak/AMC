@@ -24,6 +24,7 @@ public static class LiteTidalCatalogContract
     public const string MembershipOperation = "tidal.collectionMembership";
     public const string PlaylistCreateOperation = "tidal.playlistCreate";
     public const string PlaylistAddItemsOperation = "tidal.playlistAddItems";
+    public const string PlaylistPlaceOperation = "tidal.playlistPlaceBefore";
     public const string PlaylistRemoveItemsOperation = "tidal.playlistRemoveItems";
 
     private static readonly IReadOnlyDictionary<string, MediaItemKind> Kinds =

@@ -651,6 +651,8 @@ internal sealed class LiteEngineHandlers : IDisposable
                 RequireTidal().CreatePlaylist(request.Args),
             [LiteTidalCatalogContract.PlaylistAddItemsOperation] = (request, _) =>
                 RequireTidal().AddPlaylistItems(request.Args),
+            [LiteTidalCatalogContract.PlaylistPlaceOperation] = (request, _) =>
+                RequireTidal().PlacePlaylistItems(request.Args),
             [LiteTidalCatalogContract.PlaylistRemoveItemsOperation] = (request, _) =>
                 RequireTidal().RemovePlaylistItems(request.Args),
             [LiteSpotifyCatalogContract.CapabilitiesOperation] = (_, _) =>
@@ -687,6 +689,8 @@ internal sealed class LiteEngineHandlers : IDisposable
                 SpotifyPlaylistCreate(request.Args),
             [LiteSpotifyCatalogContract.PlaylistAddItemsOperation] = (request, _) =>
                 SpotifyPlaylistAddItems(request.Args),
+            [LiteSpotifyCatalogContract.PlaylistPlaceOperation] = (request, _) =>
+                RequireSpotify().PlacePlaylistItems(request.Args),
             [LiteSpotifyCatalogContract.PlaylistRemoveItemsOperation] = (request, _) =>
                 RequireSpotify().RemovePlaylistItems(request.Args),
             [LiteSpotifyPlaybackContract.PlayOperation] = (request, events) =>
@@ -910,6 +914,8 @@ internal sealed class LiteEngineHandlers : IDisposable
             ["queue.toggleMembership"] = (request, _) => QueueToggleMembership(request.Args, playNext: false),
             ["queue.addMembership"] = (request, _) => QueueAddMembership(request.Args),
             ["queue.removeMembership"] = (request, _) => QueueRemoveMembership(request.Args),
+            ["queue.placeBefore"] = (request, _) => PlaceQueueBefore(request.Args, true),
+            ["library.queue.placeBefore"] = (request, _) => PlaceQueueBefore(request.Args, false),
             ["queue.move"] = (request, _) => QueueMove(request.Args),
             ["queue.togglePlayNext"] = (request, _) => QueueToggleMembership(request.Args, playNext: true),
             ["queue.addPlayNext"] = (request, _) => QueueAddPlayNext(request.Args),
@@ -2232,6 +2238,20 @@ internal sealed class LiteEngineHandlers : IDisposable
     {
         var result = _queue.RemoveMembership(args);
         return QueuePayload(result.Status, added: false, changed: result.Changed);
+    }
+
+    private object PlaceQueueBefore(JsonElement args, bool live)
+    {
+        var ids = ReadRequiredIdArray(args, "selectedItemIds", "Wybierz pozycje kolejki.");
+        var visible = ReadRequiredIdArray(args, "visibleItemIds", "Brak kolejności.");
+        var target = LiteArgs.RequireText(args, "targetItemId");
+        if (ids.Contains(target) || !visible.Contains(target) || ids.Any(id => !visible.Contains(id)))
+            throw new LiteRequestException("Wybierz inne miejsce w tej kolejce.");
+        if (!live)
+            return RequireProfileMutations().MoveQueueItems(
+                LiteArgs.RequireText(args, "sessionId"), ids, visible, 1, target);
+        var result = _queue.PlaceBefore(ids, visible, target);
+        return QueuePayload(result.Status, reorderStatus: result.Outcome);
     }
 
     private object QueueMove(JsonElement args)

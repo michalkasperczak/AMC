@@ -1398,6 +1398,21 @@ class RadioarchiwistaSource:
                 temporary.replace(self._queue_path)
             return changed
 
+    def place_queue(self, expected, order):
+        with self._queue_lock:
+            queue = self.load_queue()
+            actual = [_clean_text(x.get("item_id")) for x in queue]
+            if actual != expected or sorted(actual)!=sorted(order) or len(set(actual))!=len(actual):
+                return {"status":"changed"}
+            by_id = dict(zip(actual,queue))
+            new = [by_id[k] for k in order]
+            if any(bool(a.get("play_next"))!=bool(b.get("play_next")) for a,b in zip(queue,new)):
+                return {"status":"priority"}
+            temporary = self._queue_path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(new, ensure_ascii=False, indent=2),encoding="utf-8")
+            temporary.replace(self._queue_path)
+        return {"status":"moved", "rows":self.queue_rows()}
+
     def move_queue(self, item_id: str, direction: int) -> str:
         """Move one saved recording; a missing or edge entry is unchanged."""
         with self._queue_lock:

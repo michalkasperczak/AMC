@@ -1220,6 +1220,40 @@ internal sealed class LiteQueueCoordinator
     }
 
     /// <summary>Move one entry within its priority group without restarting audio.</summary>
+    public QueueMoveResult PlaceBefore(string[] picked, string[] visible, string target)
+    {
+        lock (_gate)
+        {
+            var session = _session ?? throw new LiteRequestException("Kolejka jest pusta.");
+            var status = BuildStatus(session);
+            var rows = status.Rows.ToList();
+            var before = rows.Select(r => r.Id).ToArray();
+            if (!before.SequenceEqual(visible)) return new(status, "changed");
+            var selected = picked.ToHashSet(StringComparer.Ordinal);
+            var moved = rows.Where(r => !selected.Contains(r.Id)).ToList();
+            int insert = moved.FindIndex(r => r.Id == target);
+            if (insert < 0) return new(status, "missing");
+            moved.InsertRange(insert, rows.Where(r => selected.Contains(r.Id)));
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (_leading && rows[i].IsCurrent && rows[i].Id != moved[i].Id)
+                    return new(status, "playing");
+                if (rows[i].IsPlayNext != moved[i].IsPlayNext)
+                    return new(status, "priority");
+            }
+            var order = moved.Select(r => r.Id).ToArray();
+            if (order.SequenceEqual(before)) return new(status, "boundary");
+            session.SetQueueOrder(order);
+            var context = order.ToList();
+            if (_leading && session.HasCurrentItem
+                && !context.Contains(session.CurrentItem.Id, StringComparer.Ordinal))
+                context.Insert(0, session.CurrentItem.Id);
+            session.SetPlaybackContext(context, isQueueContext: true);
+            PersistLocked(session);
+            return new(BuildStatus(session), "moved");
+        }
+    }
+
     public QueueMoveResult Move(string itemId, int direction)
     {
         if (direction is not (-1 or 1))

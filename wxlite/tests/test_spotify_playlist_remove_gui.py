@@ -66,11 +66,9 @@ def test_delete_removes_selected_rows_and_restores_next_row(monkeypatch):
     assert spoken[-1] == "Usunięto z playlisty Spotify"
 
 
-def test_cancel_keeps_playlist_untouched(monkeypatch):
-    monkeypatch.setattr(gui.wx, "ICON_QUESTION", 0, raising=False)
-    monkeypatch.setattr(gui.wx, "NO_DEFAULT", 0, raising=False)
-    monkeypatch.setattr(gui.wx, "MessageBox", lambda *_args: -1, raising=False)
+def test_single_delete_without_confirmation(monkeypatch):
+    dialogs = []
+    monkeypatch.setattr(gui.wx, "MessageBox", lambda *args: dialogs.append(args), raising=False)
     frame, calls, _spoken, opened = _frame(lambda one, _two, _other: [one])
     gui.LiteFrame._remove_selected_items(frame)
-    assert calls == []
-    assert opened == []
+    assert not dialogs and len(calls) == 1 and len(opened) == 1

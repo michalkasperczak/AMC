@@ -232,6 +232,51 @@ public sealed class SpotifyPlaylistWriteClient(HttpClient? httpClient = null) : 
         return new SpotifyPlaylistWriteResult(uniqueUris.Length, outcomes);
     }
 
+    public async Task<int> PlaceBeforeAsync(
+        string accessToken,
+        string? grantedScope,
+        SpotifyPlaylistTarget target,
+        IReadOnlyList<string> itemUris,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(itemUris);
+        if (!target.CanEdit)
+            throw new SpotifyWriteBlockedException(
+                "Tej playlisty Spotify nie można edytować.",
+                SpotifyWriteBlockReason.Denied);
+        EnsureScope(grantedScope, target.IsPublic);
+        var denied = new SpotifyWriteBlockedException(
+            "Odśwież playlistę Spotify i wybierz sąsiednie pozycje bez duplikatów.",
+            SpotifyWriteBlockReason.Denied);
+        if (itemUris.Count is < 2 or > 100 || string.IsNullOrWhiteSpace(target.SnapshotId))
+            throw denied;
+        var entries = new List<string?>();
+        string url = $"{ApiRoot}/playlists/{Uri.EscapeDataString(target.Id)}/items";
+        string? next = url + "?limit=100";
+        int pages = 0;
+        while (!string.IsNullOrWhiteSpace(next))
+        {
+            if (++pages > MaxPages) throw denied;
+            using var doc = await GetJsonAsync(accessToken, next, cancellationToken).ConfigureAwait(false);
+            var root = doc.RootElement;
+            foreach (var entry in root.GetProperty("items").EnumerateArray())
+                entries.Add(ReadPlaylistItemUri(entry));
+            next = Text(root, "next");
+        }
+        int[] positions = itemUris.Select(x => entries.IndexOf(x)).ToArray();
+        if (positions.Any(i => i < 0 || entries.LastIndexOf(entries[i]) != i)) throw denied;
+        int start = positions[0], count = positions.Length - 1, before = positions[^1];
+        if (!positions.Take(count).SequenceEqual(Enumerable.Range(start, count))
+            || (before >= start && before <= start + count)) throw denied;
+        var payload = JsonSerializer.Serialize(new { range_start = start, range_length = count,
+            insert_before = before, snapshot_id = target.SnapshotId });
+        using var response = await SendAsync(HttpMethod.Put, url, accessToken, payload, cancellationToken)
+            .ConfigureAwait(false);
+        EnsureSuccess(response, "zmiany kolejności playlisty Spotify");
+        return count;
+    }
+
     public async Task<int> RemoveItemsAsync(
         string accessToken,
         string? grantedScope,

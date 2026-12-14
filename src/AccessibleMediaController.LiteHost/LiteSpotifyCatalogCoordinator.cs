@@ -759,6 +759,25 @@ internal sealed class LiteSpotifyCatalogCoordinator(
         }
     }
 
+    public object PlacePlaylistItems(JsonElement args)
+    {
+        var request = LiteSpotifyCatalogContract.ReadPlaylistRemoveRequest(args);
+        EnsureCatalogReady();
+        if (backend is not ILiteSpotifyWriteBackend writer)
+            throw new LiteRequestException("Ten silnik Spotify nie udostępnia zmiany playlist.");
+        try
+        {
+            var removed = writer.PlacePlaylistItemsAsync(
+                    request.PlaylistId, request.ItemUris, CancellationToken.None)
+                .GetAwaiter().GetResult();
+            return new { status = removed > 0 ? "moved" : "boundary" };
+        }
+        catch (Exception exception)
+        {
+            throw SafeRequestException(exception, LiteSpotifyCatalogContract.PlaylistPlaceOperation);
+        }
+    }
+
     public object RemovePlaylistItems(JsonElement args)
     {
         var request = LiteSpotifyCatalogContract.ReadPlaylistRemoveRequest(args);
@@ -928,6 +947,9 @@ internal interface ILiteSpotifyWriteBackend : ILiteSpotifyReadOnlyBackend
         IReadOnlyList<string> playlistIds,
         IReadOnlyList<MediaItem> items,
         CancellationToken cancellationToken);
+
+    Task<int> PlacePlaylistItemsAsync(string playlistId, IReadOnlyList<string> itemUris,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
 
     Task<int> RemovePlaylistItemsAsync(
         string playlistId,

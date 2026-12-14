@@ -1585,7 +1585,7 @@ internal sealed class LiteProfileMutationStore
         string sessionId,
         IReadOnlyList<string> selectedItemIds,
         IReadOnlyList<string> visibleItemIds,
-        int direction)
+        int direction, string? target = null)
     {
         var session = sessionId.Trim().ToLowerInvariant();
         if (session is not ("local" or "podcasts"))
@@ -1602,6 +1602,22 @@ internal sealed class LiteProfileMutationStore
             var order = ReadOrder(connection, transaction, "queue_order", session);
             var playNext = ReadOrder(connection, transaction, "queue_play_next_order", session)
                 .ToHashSet(StringComparer.Ordinal);
+            if (target is not null)
+            {
+                if (!visible.SequenceEqual(order) || selected.Contains(target)
+                    || !order.Contains(target) || selected.Any(id => !order.Contains(id)))
+                    return new { status = "changed" };
+                var originalPriority = order.Select(playNext.Contains).ToArray();
+                var resultBefore = LocalLibraryManualOrder.PlaceItemsBefore(order, selected, target);
+                if (resultBefore != ManualOrderPlacementResult.Moved)
+                    return new { status = "boundary" };
+                if (!originalPriority.SequenceEqual(order.Select(playNext.Contains)))
+                    return new { status = "priority" };
+                RewriteOrder(connection, transaction, "queue_order", session, order);
+                TouchMetadata(connection, transaction);
+                transaction.Commit();
+                return new { status = "moved" };
+            }
             var index = Array.IndexOf(visible, selected[0]);
             var adjacent = index + direction;
             if (selected.Length != 1 || index < 0)

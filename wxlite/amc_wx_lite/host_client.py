@@ -1274,6 +1274,19 @@ class LiteHostClient:
             timeout=180.0,
         )
 
+    def place_service_items(self, service, playlist, rows, target):
+        if service == "tidal":
+            return self.call("tidal.playlistPlaceBefore", {
+                "playlistExternalId":playlist,"itemIds":[r.item_id for r in rows],
+                "targetItemId":target.item_id}, timeout=180.0)
+        if service == "spotify":
+            items = [{"kind":r.kind,"externalId":r.service_id} for r in [*rows,target]]
+            if len({(i["kind"],i["externalId"]) for i in items}) != len(items):
+                raise ValueError("Pozycje nie są jednoznaczne.")
+            return self.call("spotify.playlistPlaceBefore", {"playlistId":playlist,
+                             "items":items},timeout=180.0)
+        raise ValueError("Nie można zmienić tej playlisty.")
+
     def spotify_playlist_remove_items(
         self, playlist_id: str, items: list[dict[str, Any]]
     ) -> Any:

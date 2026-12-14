@@ -30,6 +30,7 @@ public static class LiteSpotifyCatalogContract
     public const string PlaylistTargetsOperation = "spotify.playlistTargets";
     public const string PlaylistCreateOperation = "spotify.playlistCreate";
     public const string PlaylistAddItemsOperation = "spotify.playlistAddItems";
+    public const string PlaylistPlaceOperation = "spotify.playlistPlaceBefore";
     public const string PlaylistRemoveItemsOperation = "spotify.playlistRemoveItems";
 
     private const int MaximumQueryLength = 200;
