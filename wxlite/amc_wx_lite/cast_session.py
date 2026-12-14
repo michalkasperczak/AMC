@@ -184,6 +184,9 @@ class CastSessionRouter:
         else:
             source = str(item.get("source") or item.get("path") or item.get("url") or "")
             url, mime, path = cast_source(source)
+            if path is None:
+                from .cast_media import stream_mime
+                mime = stream_mime(url, mime)
             share = self._share(path, route.device.host, mime) if path else None
         try:
             route.connection.load(share.url if share else url, mime, str(item.get("title") or ""),

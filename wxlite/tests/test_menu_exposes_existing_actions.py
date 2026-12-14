@@ -281,6 +281,7 @@ def test_no_duplicate_labels_or_shortcuts() -> None:
         "Alt+D", "F5", "Ctrl+F5", "Ctrl+Shift+L", "Ctrl+Return",
             "Ctrl+Shift+U", "Ctrl+Shift+P",
         "B", "Shift+B", "Ctrl+Shift+B", "Ctrl+X", "Ctrl+V",
+        "Ctrl+Shift+[", "Ctrl+Shift+]",
         "Alt+Up", "Alt+Down", "F2", "Delete", "Right", "Return",
             "Ctrl+U", "Ctrl+P", "I", "O", "R", "S", "T", "End",
             "Prior", "Next"

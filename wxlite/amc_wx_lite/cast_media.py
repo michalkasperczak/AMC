@@ -18,6 +18,30 @@ _FORMATS = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
             ".opus": "audio/ogg", ".mp4": "video/mp4"}
 
 
+_HLS = "application/vnd.apple.mpegurl"
+_NETWORK = {**_FORMATS, ".m3u8": _HLS, ".aacp": "audio/aac", ".oga": "audio/ogg"}
+
+
+def stream_mime(source, fallback, *, probe=None):
+    """Probe only while loading a network item, never while building menus."""
+    from urllib.request import Request, urlopen
+    suffix = Path(urlsplit(source).path).suffix.casefold()
+    if suffix in _NETWORK:
+        return _NETWORK[suffix]
+    try:
+        with (probe or urlopen)(Request(source, method="HEAD"), timeout=2) as reply:
+            mime = reply.headers.get_content_type().casefold()
+            aliases = {"application/x-mpegurl": _HLS, "audio/mpegurl": _HLS,
+                       "audio/x-mpegurl": _HLS, "audio/x-flac": "audio/flac",
+                       "audio/aacp": "audio/aac", "audio/mp3": "audio/mpeg"}
+            mime = aliases.get(mime, mime)
+            if mime in _NETWORK.values():
+                return mime
+            return _NETWORK.get(Path(urlsplit(reply.geturl()).path).suffix.casefold(), fallback)
+    except (OSError, ValueError, TimeoutError):
+        return fallback
+
+
 def cast_source(source: str) -> tuple[str, str, Path | None]:
     parsed = urlsplit(source)
     if parsed.scheme in ("http", "https"):
@@ -28,7 +52,7 @@ def cast_source(source: str) -> tuple[str, str, Path | None]:
                        ("youtube.com", "youtu.be", "googlevideo.com", "spotify.com", "tidal.com"))):
             raise CastError("cast.error.source")
         # Radio URLs often omit an extension; the receiver validates playback.
-        return source, _FORMATS.get(Path(parsed.path).suffix.casefold(), "audio/mpeg"), None
+        return source, _NETWORK.get(Path(parsed.path).suffix.casefold(), "audio/mpeg"), None
     path = Path(source).resolve()
     mime = _FORMATS.get(path.suffix.casefold())
     if not mime:

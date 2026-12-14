@@ -163,6 +163,9 @@ class FakeClient:
         self.calls: list[tuple[str, dict]] = []
         self.fail = fail
 
+    def queue_configure_completion(self, remove):
+        self.remove = remove
+
     def configure_audio(self, **options):
         self.calls.append(("audio.configure", dict(options)))
         if self.fail:

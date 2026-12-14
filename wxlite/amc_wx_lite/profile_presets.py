@@ -128,10 +128,7 @@ class PresetChoice:
     @property
     def label(self) -> str:
         title = self.target_title if self.target_id is not None else i18n.tr("presets.empty")
-        return i18n.tr(
-            "presets.choice", slot=self.slot_label, title=title,
-            shortcut=self.spoken_shortcut_label,
-        )
+        return f"{self.slot}, {title}"
 
 
 @dataclass(frozen=True, slots=True)

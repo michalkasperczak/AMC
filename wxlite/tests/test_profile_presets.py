@@ -310,13 +310,13 @@ def test_choice_labels_are_explicit_user_text_for_all_twelve_slots() -> None:
     labels = [choice.label for choice in choices(entries)]
 
     assert len(labels) == 12
-    assert labels[0] == "1, Muzyka, Ctrl+Shift+1"
+    assert labels[0] == "1, Muzyka"
     radio = PresetEntry(8, "r8", "station", "Nazwa stacji", None)
-    assert choices((radio,))[7].label == "8, Nazwa stacji, Ctrl+Shift+8"
-    assert labels[1] == "2, pusty, Ctrl+Shift+2"
-    assert labels[9] == "0, pusty, Ctrl+Shift+0"
-    assert labels[10] == "-, pusty, Ctrl+Shift+minus"
-    assert labels[11] == "=, pusty, Ctrl+Shift+znak równości"
+    assert choices((radio,))[7].label == "8, Nazwa stacji"
+    assert labels[1] == "2, pusty"
+    assert labels[9] == "10, pusty"
+    assert labels[10] == "11, pusty"
+    assert labels[11] == "12, pusty"
     assert "PresetEntry" not in " ".join(labels)
     assert "target_id" not in " ".join(labels)
 
@@ -395,7 +395,7 @@ def test_sonos_preset_keeps_safety_fields_out_of_its_spoken_label() -> None:
         "player-a", "player-b"
     ]
     label = choices((entry,))[3].label
-    assert label == "4, Radio domowe, Ctrl+Shift+4"
+    assert label == "4, Radio domowe"
     assert "house-private" not in label
     assert "player-a" not in label
 
@@ -495,7 +495,7 @@ def test_radioarchiwista_defaults_and_overrides_without_legacy_profile() -> None
     assert effective_entries(missing, SessionId.RADIOARCHIWISTA, overrides) == (custom.as_entry(2),)
     assert effective_entries(missing, SessionId.RADIOARCHIWISTA, {SessionId.RADIOARCHIWISTA.value: []}) == ()
     assert choices((custom.as_entry(2),))[1].label == (
-        "2, Program 3, Ctrl+Shift+2"
+        "2, Program 3"
     )
 
 
@@ -586,7 +586,7 @@ def test_tidal_track_album_and_playlist_are_preset_targets() -> None:
         assert target.location == "123"
         entry = target.as_entry(4)
         assert entry.to_payload()["targetLocation"] == "123"
-        assert choices((entry,))[3].label == "4, TIDAL " + kind + ", Ctrl+Shift+4"
+        assert choices((entry,))[3].label == "4, TIDAL " + kind
     assert target_from_row(SessionId.TIDAL, Row(
         "tidal:loading", "Wczytaj więcej", "loadMore",
     )) is None

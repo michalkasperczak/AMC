@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from .airplay_adapter import AirPlayDevice, AirPlayUnavailable, close_airplay_receiver, discover_airplay_devices
 from .airplay_alac_compat import needs_alac, stream_file
+from .airplay_pcm import pcm_pipe
 from . import i18n
 from .mirror_core import MIRROR_SESSIONS, PLAY_OPERATIONS
 from .network_audio import play_session, source_for_session, retire_displaced_mirrors
@@ -22,7 +23,7 @@ from .network_audio import play_session, source_for_session, retire_displaced_mi
 def ffmpeg_command(executable: str, source: str, position: float) -> list[str]:
     return [executable, "-nostdin", "-hide_banner", "-loglevel", "error",
             "-ss", str(max(0.0, position)), "-i", source, "-vn",
-            "-f", "mp3", "-b:a", "192k", "pipe:1"]
+            "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"]
 
 
 @dataclass
@@ -100,7 +101,7 @@ class MirrorAirPlayRouter:
                 creationflags=flags,
             )
             stream_task = asyncio.create_task(
-                stream_file(receiver, process.stdout, alac=needs_alac(config)))
+                stream_file(receiver, pcm_pipe(process.stdout), alac=needs_alac(config)))
             while not stream_task.done():
                 await asyncio.sleep(0.1)
                 playback = await receiver.metadata.playing()
@@ -108,9 +109,8 @@ class MirrorAirPlayRouter:
                     route.ready.set()
                     break
             await stream_task
-            route.ready.set()
             return_code = await asyncio.to_thread(process.wait)
-            if return_code != 0 and not route.stopped:
+            if (return_code != 0 or not route.ready.is_set()) and not route.stopped:
                 raise RuntimeError("Nie udało się przygotować dźwięku dla AirPlay")
         finally:
             route.receiver = None

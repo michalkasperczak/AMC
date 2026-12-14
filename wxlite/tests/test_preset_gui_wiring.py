@@ -188,9 +188,9 @@ def test_english_preset_labels_menu_and_missing_target(tmp_path) -> None:
     try:
         i18n.configure("en")
         labels = choices(())
-        assert labels[0].label == "1, empty, Ctrl+Shift+1"
-        assert labels[10].label == "-, empty, Ctrl+Shift+minus"
-        assert labels[11].label == "=, empty, Ctrl+Shift+equals sign"
+        assert labels[0].label == "1, empty"
+        assert labels[10].label == "11, empty"
+        assert labels[11].label == "12, empty"
         menu = next(
             item for item in menu_model.menus_for_session(SessionId.TIDAL)
             if item.title == "Pres&ets"

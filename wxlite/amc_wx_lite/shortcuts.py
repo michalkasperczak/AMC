@@ -127,6 +127,8 @@ class Action(Enum):
     PREVIOUS_SESSION = "session.previous"
     NEXT_SESSION = "session.next"
     COMMAND_PALETTE = "view.commandPalette"
+    SONOS_ROOM_PREVIOUS = "sonos.room.previous"
+    SONOS_ROOM_NEXT = "sonos.room.next"
     SELECT_SONOS_TARGET = "sonos.target.select"
     FRONTIER_SMART_SELECT_MODE = "frontierSmart.mode.select"
     ACTIVATE = "activate"
@@ -296,6 +298,7 @@ class Action(Enum):
     WIIM_PREVIOUS_SOURCE = "wiim.source.previous"
     WIIM_NEXT_SOURCE = "wiim.source.next"
     ADD_WIIM_NETWORK_STREAM = "wiim.networkStreams.add"
+    PLAY_ON_WIIM_SPEAKER = "wiim.stream.speaker"
     EDIT_WIIM_NETWORK_STREAM = "wiim.networkStreams.edit"
     REMOVE_WIIM_NETWORK_STREAMS = "wiim.networkStreams.remove"
     IMPORT_WIIM_NETWORK_STREAMS = "wiim.networkStreams.import"
@@ -307,7 +310,9 @@ class Action(Enum):
     MOVE_WIIM_NETWORK_STREAM_DOWN = "wiim.networkStreams.moveDown"
     CUT_WIIM_NETWORK_STREAMS = "wiim.networkStreams.cut"
     PASTE_WIIM_NETWORK_STREAMS = "wiim.networkStreams.paste"
+    SAVE_SONOS_FAVORITE = "sonos.favorite.save"
     ADD_SONOS_OWN_STREAM = "sonos.ownStreams.add"
+    PLAY_ON_SONOS_SPEAKER = "sonos.stream.speaker"
     EDIT_SONOS_OWN_STREAM = "sonos.ownStreams.edit"
     REMOVE_SONOS_OWN_STREAMS = "sonos.ownStreams.remove"
     IMPORT_SONOS_OWN_STREAMS = "sonos.ownStreams.import"
@@ -1256,6 +1261,7 @@ APPLE_MUSIC_SUPPORTED_ACTIONS = frozenset({
 # WiiM jest autonomicznym odtwarzaczem sieciowym. Dopoki polecenie nie ma
 # jawnej drogi ``wiim.*`` w hoscie, nie moze trafic do lokalnego silnika audio.
 WIIM_SUPPORTED_ACTIONS = frozenset({
+    Action.PLAY_ON_WIIM_SPEAKER,
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SELECT_AUDIO_OUTPUT,
     Action.SESSION_FILES,
@@ -1352,6 +1358,7 @@ WIIM_SUPPORTED_ACTIONS = frozenset({
 # Sonos jest autonomicznym odtwarzaczem sieciowym. Polecenia spoza tej listy
 # nie mogą przypadkiem trafić do lokalnego silnika plików.
 SONOS_SUPPORTED_ACTIONS = frozenset({
+    Action.PLAY_ON_SONOS_SPEAKER,
     *SESSION_INDEPENDENT_ACTIONS,
     Action.SELECT_AUDIO_OUTPUT,
     Action.SESSION_FILES,
@@ -1375,6 +1382,8 @@ SONOS_SUPPORTED_ACTIONS = frozenset({
     Action.COMMAND_PALETTE,
     Action.SESSION_OPTIONS,
     Action.SELECT_SONOS_TARGET,
+    Action.SONOS_ROOM_PREVIOUS,
+    Action.SONOS_ROOM_NEXT,
     Action.ACTIVATE,
     Action.PARENT_FOLDER,
     Action.CLOSE_LIST_PREVIEW,
@@ -1443,6 +1452,7 @@ SONOS_SUPPORTED_ACTIONS = frozenset({
     Action.REMOVE_SELECTED,
     Action.VIEW_FAVORITES,
     Action.VIEW_PLAYLISTS,
+    Action.SAVE_SONOS_FAVORITE,
     Action.ADD_SONOS_OWN_STREAM,
     Action.EDIT_SONOS_OWN_STREAM,
     Action.REMOVE_SONOS_OWN_STREAMS,
@@ -2261,6 +2271,7 @@ TIDAL_COLLECTION_LIST_VIEW: dict[str, Action] = {
 # plik playlisty i zapisuje znalezione strumienie w AMC. Zapisane strumienie
 # nie potrzebują już osobnego skrótu: są drugim elementem Biblioteki źródeł.
 WIIM_SESSION_VIEW: dict[str, Action] = {
+    "Right": Action.PLAY_ON_WIIM_SPEAKER,
     "Shift+A": Action.SELECT_AUDIO_OUTPUT,
     # Jak w historycznym AMC: Ctrl+F5 prowadzi do urządzeń, a zwykłe F5
     # odświeża bieżący widok bez otwierania konfiguracji.
@@ -2330,6 +2341,8 @@ SONOS_SESSION_VIEW: dict[str, Action] = {
     "Shift+A": Action.SELECT_AUDIO_OUTPUT,
     # Jak w głównym AMC: grupy i głośniki są celem sterowania, nie Biblioteką.
     "Ctrl+F5": Action.SELECT_SONOS_TARGET,
+    "Ctrl+Shift+[": Action.SONOS_ROOM_PREVIOUS,
+    "Ctrl+Shift+]": Action.SONOS_ROOM_NEXT,
     "Ctrl+U": Action.VIEW_FAVORITES,
     "Ctrl+P": Action.VIEW_PLAYLISTS,
 }
@@ -2346,6 +2359,8 @@ HEOS_SESSION_VIEW: dict[str, Action] = {
 }
 
 SONOS_OWN_STREAMS_VIEW: dict[str, Action] = {
+    "Right": Action.PLAY_ON_SONOS_SPEAKER,
+    "Ctrl+Shift+U": Action.SAVE_SONOS_FAVORITE,
     "Ctrl+N": Action.ADD_SONOS_OWN_STREAM,
     "F2": Action.EDIT_SONOS_OWN_STREAM,
     "Delete": Action.REMOVE_SONOS_OWN_STREAMS,
@@ -2653,6 +2668,14 @@ def _resolve_default(
         return MUSIC_CATEGORY_SHORTCUTS[canonical]
     if spotify_session and canonical in {"Shift+,", "Shift+.", "Ctrl+."}:
         return None
+    if sonos_session and canonical in {"Ctrl+Shift+[", "Ctrl+Shift+]"}:
+        return SONOS_SESSION_VIEW[canonical]
+    if canonical == "Right" and (wiim_session or sonos_session):
+        if not player_view and wiim_session and wiim_streams:
+            return WIIM_SESSION_VIEW[canonical]
+        if not player_view and sonos_session and sonos_own_streams:
+            return SONOS_OWN_STREAMS_VIEW[canonical]
+        return None
     if canonical in NETWORK_AUDIO_SHORTCUTS:
         action = NETWORK_AUDIO_SHORTCUTS[canonical]
         return (action if not any((spotify_session,
@@ -2940,7 +2963,12 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.PREVIOUS_SESSION: "Poprzednia sesja",
         Action.NEXT_SESSION: "Następna sesja",
         Action.COMMAND_PALETTE: "Paleta poleceń",
-        Action.SELECT_SONOS_TARGET: "Wybierz grupę Sonos",
+        Action.PLAY_ON_SONOS_SPEAKER: "Odtwórz tę stację na wybranym głośniku Sonos",
+        Action.PLAY_ON_WIIM_SPEAKER: "Odtwórz tę stację na wybranym głośniku WiiM",
+        Action.SELECT_SONOS_TARGET: "Wybierz głośniki lub grupę Sonos",
+        Action.SONOS_ROOM_PREVIOUS: "Poprzedni głośnik w grupie lub razem",
+        Action.SAVE_SONOS_FAVORITE: "Dodaj stację do Ulubionych Sonos",
+        Action.SONOS_ROOM_NEXT: "Następny głośnik w grupie lub razem",
         Action.FRONTIER_SMART_SELECT_MODE: (
             "Wybierz tryb urządzenia Frontier Smart"
         ),
@@ -3366,6 +3394,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         FRONTIER_SMART_SESSION_VIEW,
         RADIOARCHIWISTA_SESSION_VIEW,
         SONOS_SESSION_VIEW,
+        SONOS_OWN_STREAMS_VIEW,
         HEOS_SESSION_VIEW,
         LIST_VIEW,
         RADIO_COLLECTION_LIST_VIEW,
@@ -3407,6 +3436,10 @@ def _help_entries() -> list[tuple[str, str, Action]]:
                 label = "Strzałka w prawo (Apple Music)"
             elif action is Action.VIEW_WIIM_NETWORK_STREAMS:
                 label = f"{label} (WiiM)"
+            elif action is Action.PLAY_ON_SONOS_SPEAKER:
+                label = "Strzałka w prawo (stacje Sonos)"
+            elif action is Action.PLAY_ON_WIIM_SPEAKER:
+                label = "Strzałka w prawo (stacje WiiM)"
             elif action is Action.SELECT_SONOS_TARGET:
                 label = f"{label} (Sonos)"
             elif action in {

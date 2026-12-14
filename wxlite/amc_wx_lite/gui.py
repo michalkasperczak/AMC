@@ -1394,6 +1394,8 @@ def chord_from_event(event: wx.KeyEvent) -> Chord:
             # Shift can turn the bracket key into a brace before CHAR_HOOK.
             # Keep the physical bracket for Cast/Mirror direction shortcuts.
             name = "[" if raw_code == 0xDB else "]"
+        elif raw_code in (0xDB, 0xDD) and ctrl and not alt:
+            name = "[" if raw_code == 0xDB else "]"
         elif raw_code == 0x49 and ctrl and not alt:
             # Ctrl+I is ASCII TAB (9). MSW can expose that control character
             # through CHAR_HOOK instead of the physical I key. Keep the two
@@ -8044,6 +8046,7 @@ class SessionOptionsDialog(wx.Dialog):
         self.pause = None
         self.resume = None
         self.rate = None
+        self.return_focus = None
         self.enter_behavior = None
         self.preset_behavior = None
         self.queue_completion = None
@@ -8053,7 +8056,7 @@ class SessionOptionsDialog(wx.Dialog):
         if self._caps.supports_player_entry_behavior:
             inherited_entry = (
                 "Jak ustawienie ogólne: otwieraj odtwarzacz"
-                if session_options.resolve_open_player_on_enter(options, overrides)
+                if session_options.resolve_open_player_on_enter(options, session_options.SessionPlaybackOverrides())
                 else "Jak ustawienie ogólne: pozostań na liście"
             )
             self.enter_behavior = self._add_choice(
@@ -8069,10 +8072,18 @@ class SessionOptionsDialog(wx.Dialog):
                 overrides.open_player_on_enter,
             )
 
+            inherited_focus = "odtwarzany materiał" if options.follow_playback_on_player_exit else "poprzednie miejsce"
+            self.return_focus = self._add_choice(
+                panel, grid, "Po powrocie na &listę:", "Po powrocie na listę",
+                ((f"Jak ustawienie ogólne — {inherited_focus}", None),
+                 ("Odtwarzany materiał", True), ("Poprzednie miejsce", False)),
+                overrides.follow_playback_on_player_exit,
+            )
+
         if self._caps.supports_preset_entry_behavior:
             inherited_preset = (
                 "Jak ustawienie ogólne: otwieraj odtwarzacz"
-                if session_options.resolve_open_player_on_preset(options, overrides)
+                if session_options.resolve_open_player_on_preset(options, session_options.SessionPlaybackOverrides())
                 else "Jak ustawienie ogólne: pozostań na liście"
             )
             self.preset_behavior = self._add_choice(
@@ -8092,7 +8103,7 @@ class SessionOptionsDialog(wx.Dialog):
             inherited_completion = (
                 "Jak ustawienie ogólne: usuwaj po odsłuchaniu"
                 if session_options.resolve_remove_from_queue_after_playback(
-                    options, overrides)
+                    options, session_options.SessionPlaybackOverrides())
                 else "Jak ustawienie ogólne: zachowaj w kolejce"
             )
             self.queue_completion = self._add_choice(
@@ -8353,6 +8364,7 @@ class SessionOptionsDialog(wx.Dialog):
             smooth_track_transitions=self._value(self.transitions),
             inter_track_silence_ms=self._value(self.silence),
             pause_on_player_exit=self._value(self.pause),
+            follow_playback_on_player_exit=self._value(self.return_focus),
             open_player_on_enter=self._value(self.enter_behavior),
             open_player_on_preset=self._value(self.preset_behavior),
             remove_from_queue_after_playback=self._value(self.queue_completion),
@@ -11237,18 +11249,18 @@ class GeneralPlaybackOptionsDialog(wx.Dialog):
         )
 
         activity_heading = wx.StaticText(
-            messages, label="Komunikaty stanu stacji radiowej"
+            messages, label="Komunikaty stanu na listach"
         )
-        activity_heading.SetName("Komunikaty stanu stacji radiowej")
+        activity_heading.SetName("Komunikaty stanu na listach")
         messages_layout.Add(activity_heading, 0, wx.TOP | wx.BOTTOM | wx.EXPAND, 8)
 
         playback_label = wx.StaticText(
-            messages, label="Stan &odtwarzania przy nazwie stacji:"
+            messages, label="Stan &odtwarzania na liście — Radio, Sonos i WiiM:"
         )
         self.playback_position = wx.Choice(
             messages, choices=list(STATE_POSITION_LABELS)
         )
-        self.playback_position.SetName("Stan odtwarzania przy nazwie stacji")
+        self.playback_position.SetName("Stan odtwarzania na liście — Radio, Sonos i WiiM")
         self.playback_position.SetSelection(
             state_position_index(options.radio_playback_state_position)
         )
@@ -13234,6 +13246,13 @@ class LiteFrame(wx.Frame):
                 self.navigator.active is not SessionId.WIIM
                 or session.library_view is not LibraryView.WIIM_NETWORK_STREAMS
                 or selected_kind != "wiimNetworkStream"
+            ):
+                enabled = False
+            if entry.action in (Action.PLAY_ON_SONOS_SPEAKER, Action.PLAY_ON_WIIM_SPEAKER):
+                enabled = enabled and self._action_available_in_active_session(entry.action)
+            if entry.action is Action.SAVE_SONOS_FAVORITE and (
+                not getattr(self, "_sonos_local_client", None) or not self._sonos_active_group_id
+                or self.navigator.view is View.PLAYER
             ):
                 enabled = False
             if entry.needs_sonos_own_stream and (
@@ -19229,7 +19248,7 @@ class LiteFrame(wx.Frame):
                 snapshot.get("householdId")
                 != getattr(self, "_sonos_active_household_id", "")
                 or snapshot.get("groupId") != getattr(self, "_sonos_active_group_id", "")
-                or provenance != "playbackItemId"
+                or provenance not in {"playbackItemId", "uriMatch"}
                 or not observed.startswith("sonos-stream:")
             ):
                 return ""
@@ -19272,6 +19291,8 @@ class LiteFrame(wx.Frame):
             return
         session = self.navigator.sessions[session_id]
         session.current_material_id = material_id
+        if session_id is SessionId.SONOS:
+            session.list_anchor_id = material_id
         session.pending_material_id = ""
         playback = str(snapshot.get("playbackState") or "").strip().casefold()
         if playback in {"playing", "play", "odtwarzanie"}:
@@ -19999,8 +20020,12 @@ class LiteFrame(wx.Frame):
             self._switch_session(target)
         elif action is Action.COMMAND_PALETTE:
             self._show_command_palette()
+        elif action in (Action.PLAY_ON_SONOS_SPEAKER, Action.PLAY_ON_WIIM_SPEAKER):
+            self._station_speaker()
         elif action is Action.SELECT_SONOS_TARGET:
-            self._select_sonos_target()
+            self._choose_sonos_room(0)
+        elif action in (Action.SONOS_ROOM_NEXT, Action.SONOS_ROOM_PREVIOUS):
+            self._choose_sonos_room(1 if action is Action.SONOS_ROOM_NEXT else -1)
         elif action is Action.ACTIVATE:
             self._activate_selected_if_ready()
         elif action is Action.OPEN_RECORDING_MONITOR:
@@ -20114,6 +20139,8 @@ class LiteFrame(wx.Frame):
             self._cut_wiim_network_streams()
         elif action is Action.PASTE_WIIM_NETWORK_STREAMS:
             self._paste_wiim_network_streams()
+        elif action is Action.SAVE_SONOS_FAVORITE:
+            self._save_sonos_favorite()
         elif action is Action.ADD_SONOS_OWN_STREAM:
             self._add_sonos_own_stream()
         elif action is Action.EDIT_SONOS_OWN_STREAM:
@@ -23355,7 +23382,7 @@ class LiteFrame(wx.Frame):
                     target=target.title,
                 ))
                 return
-            elif direct_slot is not None and occupied is None:
+            elif direct_slot is not None and occupied is None and not fixed_available:
                 slot = direct_slot
                 action = "replace"
                 fixed_selected = False
@@ -23421,7 +23448,10 @@ class LiteFrame(wx.Frame):
             if action == "remove":
                 self.announcer.say(f"Usunięto preset {spoken}")
             else:
-                self.announcer.say(f"Zapisano preset {spoken}: {target.title}")
+                detail = ""
+                if session is SessionId.SONOS:
+                    detail = ", stały zestaw" if fixed_selected else ", bieżąca grupa"
+                self.announcer.say(f"Zapisano preset {spoken}: {target.title}{detail}")
 
         def failed(error: Exception) -> None:
             if isinstance(error, profile_presets.PresetProfileError):
@@ -23616,7 +23646,6 @@ class LiteFrame(wx.Frame):
                 "sonos-playlist",
                 "sonos-own-stream",
             }:
-                self._last_preset_slot_by_session[session] = slot
                 self._activate_sonos_preset(entry, spoken)
                 return
 
@@ -24215,6 +24244,7 @@ class LiteFrame(wx.Frame):
         self._sonos_active_group_id = group_id
         self._play_sonos_material(PlaySonosMaterial(
             item_id=f"sonos-preset:{entry.slot}",
+            preset_slot=entry.slot, preset_group=group_id,
             title=entry.title or "Preset Sonos",
             household_id=household_id,
             kind=kind,
@@ -28244,6 +28274,145 @@ class LiteFrame(wx.Frame):
             or getattr(frame, "client", None)
         )
 
+    def _station_speaker(self):
+        session = self.navigator.session
+        row = session.model.selected_row
+        if session.view is not View.LIST or not row:
+            return
+        if self.navigator.active is SessionId.SONOS and session.library_view is LibraryView.SONOS_OWN_STREAMS:
+            self._choose_sonos_room(0, station=row)
+        elif self.navigator.active is SessionId.WIIM and session.library_view is LibraryView.WIIM_NETWORK_STREAMS:
+            devices = [d for d in session.wiim_device_rows if d.service_id and d.title]
+            if not devices:
+                self.announcer.say("Odśwież listę urządzeń WiiM")
+                return
+            with wx.SingleChoiceDialog(self, row.title, "Głośnik WiiM dla tej stacji",
+                                       [d.title for d in devices]) as dialog:
+                dialog.SetSelection(next((i for i, d in enumerate(devices)
+                                          if d.service_id == row.parent_id), 0))
+                if dialog.ShowModal() != wx.ID_OK or dialog.GetSelection() < 0:
+                    return
+                device = devices[dialog.GetSelection()]
+            self._station_activation(row, device=device.service_id)
+
+    def _station_activation(self, row, *, device=None, route=None):
+        state = self.navigator.session
+        if state.view is not View.LIST or state.model.selected_row != row:
+            self.announcer.say("Wybierz stację ponownie")
+            return
+        if device and self.navigator.active is SessionId.WIIM:
+            def target(intent):
+                return replace(intent, device_id=device) if isinstance(intent, PlayWiiMNetworkStream) else intent
+        elif route and self.navigator.active is SessionId.SONOS:
+            def target(intent):
+                return replace(intent, room_route=route) if isinstance(intent, PlaySonosMaterial) else intent
+        else:
+            return
+        self._run([target(intent) for intent in self.navigator.activate_selected(
+            open_player_on_activation=self._session_open_player_on_enter(self.navigator.active))])
+
+    def _choose_sonos_room(self, direction: int, station=None) -> None:
+        client = getattr(self, "_sonos_local_client", None)
+        house, group = self._sonos_active_household_id, self._sonos_active_group_id
+        if not group or not house or not hasattr(client, "room_choices"):
+            if not direction and station is None:
+                self._select_sonos_target()
+            else:
+                self.announcer.say("Wybierz lokalną grupę Sonos przez Control F5")
+            return
+        if self._sonos_request_pending or self._sonos_retry_pending:
+            self.announcer.say("Sonos jest zajęty. Spróbuj ponownie")
+            return
+        self._sonos_request_pending = True
+
+        def current():
+            return (self.navigator.active is SessionId.SONOS and
+                    (house, group) == (self._sonos_active_household_id, self._sonos_active_group_id))
+
+        def failed(_error):
+            self._finish_sonos_request()
+            if current():
+                self.announcer.say("Sprawdź skład grupy i wyciszenie głośników Sonos")
+
+        def finished(label):
+            self._finish_sonos_request()
+            if current():
+                self._sonos_status_poll_due = 0
+                self.announcer.say(label)
+
+        def unavailable(error):
+            if direction or station is not None:
+                failed(error)
+            else:
+                self._finish_sonos_request()
+                if current():
+                    self._select_sonos_target()
+
+        def choose(result):
+            if not current():
+                self._finish_sonos_request()
+                return
+            choices, active = result
+            key = (house, group, tuple(choices))
+            history = self.__dict__.setdefault("_sonos_last_selection", {})
+            index = next((i for i, (uid, _) in enumerate(choices) if uid == active), 0)
+            last = active or history.get(key)
+            if direction:
+                selected = choices[(index + direction) % len(choices)][0]
+            else:
+                labels = ["Wszystkie w grupie"] + [name for _, name in choices[1:]]
+                labels.append("Wybierz kilka głośników…")
+                if last:
+                    labels.append("Ostatni wybór w grupie")
+                if station is None:
+                    labels.append("Wyszukaj głośniki i grupy")
+                with wx.SingleChoiceDialog(self, station.title if station else "Gdzie ma być słychać odtwarzanie?",
+                                           "Głośniki Sonos", labels) as dialog:
+                    dialog.SetSelection(index if isinstance(active, str) else len(choices))
+                    index = dialog.GetSelection() if dialog.ShowModal() == wx.ID_OK else -1
+                if index < 0 or not current():
+                    self._finish_sonos_request()
+                    return
+                if index < len(choices):
+                    selected = choices[index][0]
+                elif index == len(choices):
+                    with wx.MultiChoiceDialog(self, "Spacja zaznacza głośnik", "Głośniki Sonos",
+                                              [name for _, name in choices[1:]]) as dialog:
+                        dialog.SetSelections([i for i, (uid, _) in enumerate(choices[1:])
+                            if active == "" or uid == active or isinstance(active, frozenset) and uid in active])
+                        if dialog.ShowModal() != wx.ID_OK or not current():
+                            self._finish_sonos_request()
+                            return
+                        ids = [choices[i+1][0] for i in dialog.GetSelections()]
+                    if not ids:
+                        self._finish_sonos_request()
+                        self.announcer.say("Nie wybrano głośnika")
+                        return
+                    selected = "" if len(ids) == len(choices)-1 else ids[0] if len(ids)==1 else frozenset(ids)
+                elif last and index == len(choices)+1:
+                    selected = last
+                else:
+                    self._finish_sonos_request()
+                    self._select_sonos_target()
+                    return
+            if station is not None:
+                self._finish_sonos_request()
+                if active is None:
+                    self.announcer.say("Najpierw wybierz głośniki przez Control F5")
+                    return
+                self._station_activation(station, route=(choices, selected))
+                return
+
+            def applied(label):
+                if selected or active:
+                    history[key] = selected or active
+                finished(label)
+
+            self.runner.submit("sonos-room-switch",
+                lambda: client.route_room(house, group, choices, selected), applied, failed)
+
+        self.runner.submit("sonos-room-list", lambda: client.room_choices(house, group), choose, unavailable)
+
     def _select_sonos_target(self) -> None:
         """Ctrl+F5: wyszukaj grupy lokalne; konto jest tylko starą rezerwą."""
         client = LiteFrame._sonos_control_client(self)
@@ -28806,6 +28975,23 @@ class LiteFrame(wx.Frame):
             announcement=announcement,
         )
 
+    def _save_sonos_favorite(self) -> None:
+        client = getattr(self, "_sonos_local_client", None)
+        house, group = self._sonos_active_household_id, self._sonos_active_group_id
+        rows = self._selected_sonos_own_stream_rows()
+        if len(rows) != 1:
+            self.announcer.say("Wybierz jedną stację")
+            return
+        if client is None or not house or not group or rows[0].parent_id != house:
+            self.announcer.say("Wybierz lokalną grupę Sonos przez Control F5")
+            return
+        station = rows[0].service_id
+        def failed(_error):
+            self.announcer.say("Nie potwierdzono zapisu. Sprawdź Ulubione w aplikacji Sonos")
+        self.runner.submit("sonos-save-favorite",
+            lambda: client.save_station_favorite(house, group, station),
+            self.announcer.say, failed)
+
     def _add_sonos_own_stream(self) -> None:
         client = self._profile_edit_client()
         if client is None:
@@ -29208,7 +29394,8 @@ class LiteFrame(wx.Frame):
         if self.navigator.active is not SessionId.SONOS:
             return
         if (
-            not self._sonos_active_group_id
+            (intent.preset_group and intent.preset_group != self._sonos_active_group_id)
+            or not self._sonos_active_group_id
             or self._sonos_active_household_id != intent.household_id
         ):
             self.announcer.say(
@@ -29234,19 +29421,32 @@ class LiteFrame(wx.Frame):
                 or group_id != self._sonos_active_group_id
                 or state.get("householdId") != household_id
                 or state.get("groupId") != group_id
-                or state.get("itemId") != f"sonos:{household_id}:{group_id}"
+                or state.get("itemId") not in {f"sonos:{household_id}:{group_id}", f"sonos-local:{household_id}:{group_id}"}
             ):
                 self._finish_sonos_request()
                 return
             session = self.navigator.sessions[SessionId.SONOS]
-            # Sonos returns the group as ``itemId``. It does not expose an
-            # observed material ID, so neither that group ID nor a successful
-            # load acknowledgement may mark an item or create its history.
+            # Only the observed material proof can mark a row or add history.
             self._sonos_last_material = (household_id, group_id, intent)
             self._sonos_snapshot = state
             if self.navigator.active is SessionId.SONOS:
-                state["message"] = intent.title
-                self._apply_sonos_snapshot(state, announce=True)
+                slot = intent.preset_slot
+                if slot and str(state.get("playbackState")).casefold() == "playing":
+                    self._last_preset_slot_by_session[SessionId.SONOS] = slot
+                    session.now_playing_id = state["itemId"]
+                    session.now_playing_title = sonos_now_playing_label(state, fallback_title=intent.title)
+                    enter = session.view is not View.PLAYER and self._session_open_player_on_preset(SessionId.SONOS)
+                    if enter:
+                        session.player_entry_anchor_id = session.model.selected_id
+                        session.view = View.PLAYER
+                    self._apply_sonos_snapshot(state, announce=False)
+                    if enter:
+                        self._sync_views()
+                    self.announcer.say(f"Preset {slot}" if self._detailed_hints else str(slot))
+                else:
+                    if not slot:
+                        state["message"] = intent.title
+                    self._apply_sonos_snapshot(state, announce=True)
             self._finish_sonos_request()
 
         def failed(error: Exception) -> None:
@@ -29281,14 +29481,18 @@ class LiteFrame(wx.Frame):
                 self._sync_views()
             self._finish_sonos_request()
 
+        def load():
+            args = (household_id, group_id, intent.kind, intent.material_id)
+            route = getattr(intent, "room_route", None)
+            if hasattr(client, "play_station_route"):
+                return client.play_station_route(*args, route)
+            if route:
+                raise ValueError("Wybierz lokalną grupę Sonos")
+            return client.sonos_load_material(*args)
+
         self.runner.submit(
             "sonos-material",
-            lambda: client.sonos_load_material(
-                household_id,
-                group_id,
-                intent.kind,
-                intent.material_id,
-            ),
+            load,
             done,
             failed,
         )
@@ -33418,6 +33622,17 @@ class LiteFrame(wx.Frame):
         )
         if row is not None and not left_fields:
             return
+        if self.navigator.active in (SessionId.TIDAL, SessionId.SPOTIFY):
+            status = getattr(self, "_transport_status_by_session", {}).get(self.navigator.active) or getattr(self, "_last_status", {})
+            if (status.get("sessionId") == self.navigator.active.value
+                    and (status.get("playing") or status.get("paused"))
+                    and (self.navigator.view is View.PLAYER or
+                         (row and row.item_id == status.get("itemId")))):
+                text = str(status.get("currentPlaybackText") or status.get("title") or "").strip()
+                if text:
+                    text = LiteFrame._soloist_status_text(self, text, status)
+                    self.announcer.say(LiteFrame._with_audio_parameters(text, status))
+                    return
         if self.navigator.active is SessionId.APPLE_MUSIC:
             if row is None:
                 self.announcer.say("Lista Apple Music jest pusta")
@@ -33509,16 +33724,10 @@ class LiteFrame(wx.Frame):
             self._announce_speaker_item_information(row)
             return
         if self.navigator.active is SessionId.SONOS:
-            if self.navigator.view is View.PLAYER and self._sonos_snapshot:
-                parts = [
-                    str(self._sonos_snapshot.get(name) or "").strip()
-                    for name in (
-                        "title", "source", "stateText", "volumeText",
-                        "positionText",
-                    )
-                ]
-                parts = list(dict.fromkeys(part for part in parts if part))
-                self.announcer.say(", ".join(parts) or "Brak informacji Sonos")
+            snapshot = getattr(self, "_sonos_snapshot", {})
+            if snapshot and (self.navigator.view is View.PLAYER or
+                    (row and row.item_id == getattr(self.navigator.session, "current_material_id", ""))):
+                self.announcer.say(sonos_playback_status_label(snapshot))
                 return
             self._announce_speaker_item_information(row)
             return
@@ -38676,6 +38885,15 @@ class LiteFrame(wx.Frame):
         Zapisana opcja zastepuje sama REGULE pauzy. Zaznaczenie, filtr i widok
         listy zostaja nietkniete -- to osobna droga (``back_to_list``).
         """
+        if session is SessionId.SONOS:
+            snapshot = getattr(self, "_sonos_snapshot", {})
+            if (str(snapshot.get("playbackState") or "").casefold() == "playing"
+                    and snapshot.get("groupId") == self._sonos_active_group_id
+                    and snapshot.get("householdId") == self._sonos_active_household_id
+                    and session_options.resolve_pause_on_player_exit(
+                        self.options, session_options.effective_overrides(self.state, session))):
+                self._sonos_transport("pause")
+            return
         client = self.client
         if client is None:
             return
@@ -38726,8 +38944,9 @@ class LiteFrame(wx.Frame):
         session = self.navigator.active
         if self.navigator.session.view is View.PLAYER:
             self._pause_on_player_exit_if_needed(session)
+        follow = session_options.effective_overrides(getattr(self, "state", None), session).follow_playback_on_player_exit
         self._run(self.navigator.back_to_list(
-            follow_playback=self.options.follow_playback_on_player_exit
+            follow_playback=self.options.follow_playback_on_player_exit if follow is None else follow
         ))
 
     def _choose_cast_output(self, *, refresh: bool = False) -> None:
@@ -40813,6 +41032,30 @@ class LiteFrame(wx.Frame):
 
     # ------------------------------------------------------------- status
 
+    @staticmethod
+    def _with_audio_parameters(text: str, status: dict) -> str:
+        duration = status.get("durationSeconds")
+        bitrate = status.get("bitrateKbps")
+        if type(duration) in (int, float) and 0 < duration < 31_536_000:
+            value = format_duration(duration)
+            if value not in text:
+                text += ", " + value
+        if (type(bitrate) in (int, float) and 1 <= bitrate <= 100000
+                and not any(unit in text.casefold() for unit in ("kb/s", "kbps", "kbit", "kilobit"))
+                and "Soloist" not in text):
+            text += f", {bitrate:.0f} kb/s"
+        return text
+
+    def _soloist_status_text(self, text: str, status: dict) -> str:
+        manager = getattr(self, "_spotify_soloist_manager", None)
+        report = getattr(manager, "decoder_report", None)
+        fallback = "Spotify Soloist, parametry strumienia niedostępne"
+        if status.get("sessionId") == "spotify" and status.get("playing") and text.startswith(fallback) and callable(report):
+            label = report()
+            if label:
+                return label+" "+text.removeprefix(fallback).lstrip(", ")
+        return text
+
     def _update_native_playback_status(self, payload: dict | None = None) -> None:
         """Wpisz do NVDA+End gotowy tekst hosta, bez wywolywania mowy.
 
@@ -40832,6 +41075,9 @@ class LiteFrame(wx.Frame):
             or status.get("title")
             or "Nic nie jest odtwarzane"
         ).strip()
+        text = LiteFrame._soloist_status_text(self, text, status)
+        if status.get("playing") or status.get("paused"):
+            text = LiteFrame._with_audio_parameters(text, status)
         bar = getattr(self, "status_bar", None)
         if bar is not None:
             bar.show(text)
@@ -41307,7 +41553,9 @@ class LiteFrame(wx.Frame):
             or not household_id
             or not group_id
             or self.navigator.active is not SessionId.SONOS
-            or self.navigator.view is not View.PLAYER
+            or (self.navigator.view is not View.PLAYER and
+                getattr(getattr(self.navigator, "session", None), "library_view", None)
+                not in {LibraryView.SONOS_OWN_STREAMS, LibraryView.SONOS_FAVORITES, LibraryView.SONOS_PLAYLISTS})
             or getattr(self, "_sonos_status_poll_pending", False)
             or getattr(self, "_sonos_request_pending", False)
             or getattr(self, "_sonos_retry_pending", False)
@@ -41319,7 +41567,7 @@ class LiteFrame(wx.Frame):
         # Jedna migawka Sonosa to kilka zapytań UPnP. Co sekundę konkurowały
         # one ze strzałkami i poleceniami; trzy sekundy nadal dają świeży stan,
         # ale odciążają głośnik i tor roboczy podczas nawigacji listy.
-        self._sonos_status_poll_due = now + 3.0
+        self._sonos_status_poll_due = now + (3.0 if self.navigator.view is View.PLAYER else 9.0)
         self._sonos_status_poll_pending = True
         self._sonos_request_pending = True
 
@@ -44730,6 +44978,18 @@ class LiteFrame(wx.Frame):
         )
 
     def _action_available_in_active_session(self, action: Action) -> bool:
+        if action in (Action.PLAY_ON_SONOS_SPEAKER, Action.PLAY_ON_WIIM_SPEAKER):
+            session = self.navigator.session
+            if session.view is not View.LIST or not session.model.selected_row:
+                return False
+            if action is Action.PLAY_ON_SONOS_SPEAKER:
+                return (self.navigator.active is SessionId.SONOS and
+                        session.library_view is LibraryView.SONOS_OWN_STREAMS and
+                        session.model.selected_row.kind == "sonosOwnStream" and
+                        bool(getattr(self, "_sonos_active_group_id", "")) and
+                        getattr(self, "_sonos_local_client", None) is not None)
+            return (self.navigator.active is SessionId.WIIM and session.library_view is LibraryView.WIIM_NETWORK_STREAMS
+                    and session.model.selected_row.kind == "wiimNetworkStream" and bool(session.wiim_device_rows))
         if action is Action.HEOS_OPEN_LOCAL_FILE:
             state = getattr(self, "_heos_state", None)
             target = state.selected_target if state is not None else None

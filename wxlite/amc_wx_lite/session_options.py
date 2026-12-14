@@ -184,7 +184,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_playback_rate=True,
         supports_resume_position=True,
         supports_player_exit_pause=True,
-        supports_player_entry_behavior=True,
+        supports_preset_entry_behavior=True, supports_player_entry_behavior=True,
         supports_automatic_track_announcements=True,
         supports_playback_messages=True,
         supports_rate_messages=True,
@@ -205,7 +205,7 @@ _CAPABILITIES: dict[SessionId, SessionCapabilities] = {
         supports_queue_completion_removal=True,
     ),
     SessionId.SONOS: SessionCapabilities(
-        False, False, False, True, supports_player_entry_behavior=True,
+        False, False, False, True, supports_preset_entry_behavior=True, supports_player_entry_behavior=True,
         playback_message_options=(
             "message_seek_messages", "message_volume_messages",
             "message_playback_messages",
@@ -294,6 +294,7 @@ class SessionPlaybackOverrides:
     smooth_track_transitions: bool | None = None
     inter_track_silence_ms: int | None = None
     pause_on_player_exit: bool | None = None
+    follow_playback_on_player_exit: bool | None = None
     open_player_on_enter: bool | None = None
     open_player_on_preset: bool | None = None
     remove_from_queue_after_playback: bool | None = None
@@ -338,6 +339,7 @@ class SessionPlaybackOverrides:
             "loudness_normalization",
             "smooth_track_transitions",
             "pause_on_player_exit",
+            "follow_playback_on_player_exit",
             "open_player_on_enter",
             "open_player_on_preset",
             "remove_from_queue_after_playback",
@@ -399,6 +401,8 @@ class SessionPlaybackOverrides:
             pause_on_player_exit=self.pause_on_player_exit
             if caps.supports_player_exit_pause
             else None,
+            follow_playback_on_player_exit=self.follow_playback_on_player_exit
+            if caps.supports_player_entry_behavior else None,
             open_player_on_enter=self.open_player_on_enter
             if caps.supports_player_entry_behavior
             else None,
@@ -427,6 +431,7 @@ SESSION_OPTION_IDS: tuple[str, ...] = (
     "smooth_track_transitions",
     "inter_track_silence_ms",
     "pause_on_player_exit",
+    "follow_playback_on_player_exit",
     "open_player_on_enter",
     "open_player_on_preset",
     "remove_from_queue_after_playback",
@@ -865,6 +870,10 @@ def describe_session_options(
         if overrides.open_player_on_enter is None:
             entry += " — jak ogólne"
         parts.append(entry)
+        follow = overrides.follow_playback_on_player_exit
+        if follow is None:
+            follow = options.follow_playback_on_player_exit
+        parts.append("powrót na odtwarzany materiał" if follow else "powrót na poprzednie miejsce")
     if caps.supports_preset_entry_behavior:
         preset = (
             "preset: otwieraj odtwarzacz"

@@ -58,6 +58,8 @@ def test_sonos_content_and_target_shortcuts_work_in_list_and_player() -> None:
         "Ctrl+U": Action.VIEW_FAVORITES,
         "Ctrl+P": Action.VIEW_PLAYLISTS,
         "Ctrl+F5": Action.SELECT_SONOS_TARGET,
+        "Ctrl+Shift+[": Action.SONOS_ROOM_PREVIOUS,
+        "Ctrl+Shift+]": Action.SONOS_ROOM_NEXT,
     }
     for player in (False, True):
         for chord, action in expected.items():
@@ -496,8 +498,7 @@ def test_sonos_nvda_end_uses_last_material_and_only_available_parameters() -> No
 
     text = playback_status_label(state, fallback_title="Radio domowe")
 
-    assert text == "Radio domowe, zatrzymane, głośność 35%"
-    assert "Salon" not in text
+    assert text == "Radio domowe, zatrzymane, głośność 35%, Salon"
     assert "kb/s" not in text
 
 
@@ -1351,3 +1352,41 @@ def test_new_group_selection_wins_over_busy_command_retry() -> None:
             del gui_module.wx.CallLater
         else:
             gui_module.wx.CallLater = original_call_later
+
+
+def test_favorite_write_available_only_in_my_stations():
+    for own in (True, False):
+        action = resolve(Chord("U", ctrl=True, shift=True), player_view=False,
+                         radio_session=False, sonos_session=True, sonos_own_streams=own)
+        assert action is (Action.SAVE_SONOS_FAVORITE if own else None)
+
+
+def test_local_preset_opens_player_without_speaking_extra_title():
+    for detailed, expected in ((False, "3"), (True, "Preset 3")):
+        submissions, spoken = [], []
+        frame = _queued_sonos_frame(submissions, spoken)
+        session = SimpleNamespace(view=View.LIST, model=ListModel(), current_material_id="")
+        frame.navigator.sessions = {SessionId.SONOS: session}
+        frame._last_preset_slot_by_session = {}
+        frame._session_open_player_on_preset = lambda _: True
+        frame._sync_views = lambda: None
+        frame._apply_sonos_snapshot = lambda state, announce: None
+        frame._detailed_hints = detailed
+        intent = PlaySonosMaterial("preset", "Muzyka", "house-1", "ownStream", "station", 3, "group-1")
+        LiteFrame._play_sonos_material(frame, intent)
+        assert not spoken and not frame._last_preset_slot_by_session
+        submissions[0][2]({"householdId": "house-1", "groupId": "group-1",
+            "itemId": "sonos-local:house-1:group-1", "playbackState": "playing"})
+        assert session.view is View.PLAYER
+        assert spoken == [expected]
+        assert frame._last_preset_slot_by_session[SessionId.SONOS] == 3
+
+
+def test_sonos_visible_streams_poll_without_moving_focus():
+    submissions = []
+    frame = _queued_sonos_frame(submissions, [])
+    frame.navigator.view = View.LIST
+    frame.navigator.session = SimpleNamespace(library_view=LibraryView.SONOS_OWN_STREAMS)
+    LiteFrame._refresh_sonos_status(frame)
+    LiteFrame._refresh_sonos_status(frame)
+    assert len(submissions) == 1

@@ -75,6 +75,7 @@ class LocalSonosClient:
         self._discovery_timeout = max(0.2, float(discovery_timeout))
         self._sleep = sleeper
         self._gate = threading.RLock()
+        self._room_defaults = {}
         self._groups: dict[tuple[str, str], _GroupTarget] = {}
         self._materials: dict[tuple[str, str, str], _Material] = {}
 
@@ -183,6 +184,149 @@ class LocalSonosClient:
                 "message": _count_message("grupę Sonos", "grupy Sonos", rows),
             }
 
+    def save_station_favorite(self, house: str, group: str, station: str) -> str:
+        from urllib.parse import urlsplit
+        from soco.data_structures import DidlAudioBroadcast, DidlResource
+        from soco.favorites import Favorites, FavoritesAlreadyAddedError
+        with self._gate:
+            target = self._target(house, group)
+            material = self._material(house, "ownStream", station)
+            address = _user_text(material.value.get("streamUrl"))
+            parsed = urlsplit(address)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
+                raise LocalSonosError("Potrzebny jest adres stacji HTTP lub HTTPS bez danych logowania")
+            speaker = target.group.coordinator
+            try:
+                favorites = speaker.music_library.get_sonos_favorites(complete_result=True)
+                for favorite in favorites:
+                    if any(res.uri == address for res in getattr(favorite, "resources", ())):
+                        return "Stacja już jest w Ulubionych Sonos"
+                station_item = DidlAudioBroadcast(material.title, "-1", "-1",
+                    resources=[DidlResource(address, "http-get:*:*:*")])
+                created = Favorites(speaker).add(station_item)
+                if created.item_id:
+                    return "Dodano do Ulubionych Sonos"
+            except FavoritesAlreadyAddedError:
+                return "Stacja już jest w Ulubionych Sonos"
+            except Exception:
+                pass
+            raise LocalSonosError("Nie potwierdzono zapisu. Sprawdź Ulubione w aplikacji Sonos")
+
+    def _rooms(self, house: str, group: str):
+        target = self._target(house, group)
+        current = getattr(target.group.coordinator, "group", target.group)
+        if _identifier(getattr(current, "uid", None)) != _identifier(getattr(target.group, "uid", None)):
+            raise LocalSonosError("Grupa się zmieniła. Odśwież głośniki.")
+        rooms = sorted(((_user_text(room.player_name), _identifier(room.uid), room)
+                        for room in current.members if getattr(room, "is_visible", True)),
+                       key=lambda item: (item[0].casefold(), item[1]))
+        if any(not name or not uid for name, uid, _ in rooms) or len({uid for _, uid, _ in rooms}) != len(rooms):
+            raise LocalSonosError("Odśwież nazwy głośników Sonos")
+        if len(rooms) < 2:
+            raise LocalSonosError("W grupie jest tylko jeden głośnik")
+        return rooms
+
+    def room_choices(self, house: str, group: str):
+        with self._gate:
+            rooms = self._rooms(house, group)
+            active = [uid for _, uid, room in rooms if not room.mute]
+            return [("", "Razem")] + [(uid, name) for name, uid, _ in rooms], (
+                active[0] if len(active) == 1 else "" if len(active) == len(rooms) else frozenset(active) or None)
+
+    def route_room(self, house: str, group: str, choices, selected):
+        with self._gate:
+            label = self._apply_rooms(house, group, choices, selected)
+            self._room_defaults.pop((house, group), None)
+            return label
+
+    def _apply_rooms(self, house, group, choices, selected):
+        """Keep the coordinator and queue. Only change individual room mute."""
+        with self._gate:
+            rooms = self._rooms(house, group)
+            ids = {uid for _, uid, _ in rooms}
+            wanted = ids if selected == "" else (
+                selected if isinstance(selected, frozenset) else {selected})
+            if not wanted or not wanted <= ids or choices[1:] != [(uid, name) for name, uid, _ in rooms]:
+                raise LocalSonosError("Skład grupy się zmienił. Wybierz głośnik ponownie")
+            changed = []
+            try:
+                for _, uid, room in rooms:
+                    mute = uid not in wanted
+                    before = bool(room.mute)
+                    if before != mute:
+                        changed.append((room, before))
+                        room.mute = mute
+                if any(bool(room.mute) != (uid not in wanted) for _, uid, room in rooms):
+                    raise ValueError()
+            except Exception as error:
+                for room, before in reversed(changed):
+                    try:
+                        room.mute = before
+                    except Exception:
+                        pass
+                raise LocalSonosError("Nie udało się przełączyć. Sprawdź wyciszenie głośników") from error
+            return choices[0][1] if selected == "" else ", ".join(
+                name for name, uid, _ in rooms if uid in wanted)
+
+    def play_station_route(self, house, group, kind, material, route):
+        key = (house, group)
+        args = (house, group, kind, material)
+        with self._gate:
+            previous = self._room_defaults.get(key)
+            if route or previous:
+                try:
+                    choices, active = self.room_choices(*key)
+                except LocalSonosError:
+                    self._room_defaults.pop(key, None)
+                    if route:
+                        raise
+                    return self.sonos_load_material(*args)
+                if previous and (choices, active) != previous[0]:
+                    self._room_defaults.pop(key, None)
+                    previous = None
+                if route:
+                    if active is None:
+                        raise LocalSonosError("Wybierz głośniki przez Control F5")
+                    default = previous[1] if previous else (choices, active)
+                    result = self._play_in_rooms(*args, route)
+                    self._room_defaults[key] = (route, default)
+                    return result
+                if previous:
+                    result = self._play_in_rooms(*args, previous[1])
+                    self._room_defaults.pop(key, None)
+                    return result
+            return self.sonos_load_material(*args)
+
+    def _play_in_rooms(self, house, group, kind, material, route):
+        choices, selected = route
+        with self._gate:
+            rooms = self._rooms(house, group)
+            if choices[1:] != [(uid, name) for name, uid, _ in rooms]:
+                raise LocalSonosError("Skład grupy się zmienił. Wybierz głośniki ponownie")
+            before = [(room, bool(room.mute)) for _, _, room in rooms]
+            try:
+                # Avoid playing the new station in a room outside the selection.
+                for room, muted in before:
+                    if not muted:
+                        room.mute = True
+                if any(not room.mute for room, _ in before):
+                    raise LocalSonosError("Nie można wyciszyć grupy")
+                result = self.sonos_load_material(house, group, kind, material)
+            except Exception:
+                for room, muted in before:
+                    try:
+                        room.mute = muted
+                    except Exception:
+                        pass
+                raise
+            try:
+                self._apply_rooms(house, group, choices, selected)
+            except Exception as error:
+                raise LocalSonosError(
+                    "Stacja mogła się uruchomić. Sprawdź wyciszenie głośników w aplikacji Sonos"
+                ) from error
+            return result
+
     def sonos_snapshot(self, household_id: str, group_id: str) -> dict[str, object]:
         with self._gate:
             target = self._target(household_id, group_id)
@@ -204,7 +348,10 @@ class LocalSonosClient:
             group = target.group
             coordinator = getattr(group, "coordinator")
             try:
-                if command == "toggle":
+                if command == "pause":
+                    if _transport_state(coordinator) == "PLAYING":
+                        coordinator.pause()
+                elif command == "toggle":
                     if _transport_state(coordinator) in {
                         "PLAYING", "TRANSITIONING"
                     }:
@@ -460,15 +607,17 @@ class LocalSonosClient:
                     item.casefold() for item in source_parts
                 }:
                     source_parts.append(value)
-            if not source_parts:
+            media = {}
+            if not source_parts or any(key[:2] == (target.household_id, "ownStream") for key in self._materials):
                 media_reader = getattr(
                     coordinator, "get_current_media_info", None
                 )
-                media = _mapping(
-                    media_reader() if callable(media_reader) else None
-                )
+                try:
+                    media = _mapping(media_reader() if callable(media_reader) else None)
+                except Exception:
+                    media = {}
                 channel = _user_text(media.get("channel"))
-                if channel:
+                if channel and not source_parts:
                     source_parts.append(channel)
             source = " — ".join(source_parts)
             volume = max(0, min(100, int(target.group.volume)))
@@ -484,6 +633,14 @@ class LocalSonosClient:
                 "Nie udało się odczytać stanu wybranej grupy Sonos."
             ) from error
 
+        # Do not expose either URI. Duplicate aliases cannot identify a row.
+        uris = {_user_text(media.get("uri")), _user_text(track.get("uri"))} - {""}
+        matches = [value.value.get("itemId") for (house, kind, _), value in self._materials.items()
+                   if house == target.household_id and kind == "ownStream"
+                   and isinstance(value.value, dict) and value.value.get("streamUrl") in uris]
+        proof = {}
+        if playback_state in {"playing", "paused"} and len(matches) == 1 and matches[0]:
+            proof = {"observedMaterialId": matches[0], "identityProvenance": "uriMatch"}
         position_text = _position_label(position, duration)
         volume_text = f"głośność {volume}%"
         if muted:
@@ -498,6 +655,7 @@ class LocalSonosClient:
             ),
             "householdId": target.household_id,
             "groupId": target.group_id,
+            **proof,
             "groupTitle": target.title,
             "title": title,
             "source": source,

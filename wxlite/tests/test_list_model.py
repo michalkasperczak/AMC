@@ -108,3 +108,10 @@ def test_station_rows_keep_user_identifiers() -> None:
     assert rows[0].item_id == "st-1"
     assert rows[0].kind == "station"
     assert not rows[0].is_openable, "Enter na stacji odtwarza, nie wchodzi"
+
+def test_filtered_prefix_ignores_playback_marker():
+    from amc_wx_lite.list_sync import RowText
+    model = ListModel()
+    shown = [RowText("a", ("Kasia",), "Kasia"), RowText("b", ("Gra, Kramer",), "Kramer")]
+    assert model.find_prefix("k", -1, visible=shown) == 0
+    assert model.find_prefix("kr", -1, visible=shown) == 1

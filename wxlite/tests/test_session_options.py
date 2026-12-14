@@ -165,7 +165,7 @@ def test_playback_speech_choices_roundtrip_and_invalid_values_inherit():
 
 def test_playback_speech_capabilities_match_actual_supported_sessions():
     supported = {
-        SessionId.FILES, SessionId.RADIO, SessionId.PODCASTS,
+        SessionId.FILES, SessionId.LISTEN, SessionId.RADIO, SessionId.PODCASTS,
         SessionId.TIDAL, SessionId.SPOTIFY, SessionId.RADIOARCHIWISTA,
     }
     for session in SessionId:

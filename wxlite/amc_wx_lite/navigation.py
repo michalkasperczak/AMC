@@ -832,6 +832,10 @@ class PlaySonosMaterial:
     household_id: str
     kind: str
     material_id: str
+    preset_slot: int | None = None
+    # Single activation only. Never persist speaker identifiers.
+    preset_group: str = ""
+    room_route: tuple | None = None
 
 
 @dataclass(slots=True)
@@ -4648,7 +4652,7 @@ class Navigator:
         jedynie „poczatek/koniec kolejki”.
         """
         state = self.session
-        if state.playback_uses_queue:
+        if state.playback_uses_queue and state.session_id is not SessionId.PODCASTS:
             return None
 
         rows = state.playback_source_rows
@@ -4657,7 +4661,7 @@ class Navigator:
             # zbudowaniem migawki zrodla. Wtedy pozwalamy zapytac jego zywa
             # kolejke. Dla znanego zwyklego pliku/zakladki (ma now_playing_id)
             # nie nazywamy go jednak kolejka.
-            if state.now_playing_id is None:
+            if state.now_playing_id is None and state.session_id is not SessionId.PODCASTS:
                 return None
             return [Announce(
                 "Brak następnego elementu listy źródłowej"

@@ -234,6 +234,7 @@ def _controls(dialog) -> dict:
         "pause": dialog.pause,
         "enter": dialog.enter_behavior,
         "preset": dialog.preset_behavior,
+        "focus": dialog.return_focus,
         "automatic_tracks": dialog.automatic_track_announcements,
         **dialog.message_controls,
     }
@@ -285,7 +286,7 @@ def test_podcasty_dostaja_kontrolki_dsp_ktore_maja_wykonawce():
         "resume", "rate", "loudness", "transitions", "silence", "pause", "enter"
     ):
         assert controls[name] is not None, f"Podcasty wykonuja {name}"
-    assert controls["preset"] is None, "Presety podcastów nie wykonują tej opcji"
+    assert controls["preset"] is not None
     assert controls["automatic_tracks"] is not None
 
 
@@ -300,7 +301,7 @@ def test_liczba_kontrolek_zgadza_sie_ze_zdolnosciami():
             1 if caps.supports_player_exit_pause else 0
         ) + (1 if caps.supports_resume_position else 0) + (
             1 if caps.supports_playback_rate else 0
-        ) + (1 if caps.supports_player_entry_behavior else 0) + (
+        ) + (2 if caps.supports_player_entry_behavior else 0) + (
             1 if caps.supports_preset_entry_behavior else 0
         ) + (1 if caps.supports_automatic_track_announcements else 0)
         expected += len(caps.message_option_ids)
@@ -509,7 +510,7 @@ def test_playback_message_choices_have_spoken_labels_and_stable_values():
         assert control.focused is False
         assert "SessionPlaybackOverrides" not in " ".join(control.choices)
     assert dialog.enter_behavior is None
-    assert dialog.automatic_track_announcements.focused
+    assert dialog.queue_completion.focused
     percent = dialog.message_controls["message_percent_announcement"]
     assert percent.choices[1:] == ["Tylko procent", "Tylko czas", "Procent i czas"]
 
@@ -688,3 +689,11 @@ def test_reading_fields_move_with_alt_arrows_and_keep_checked_state() -> None:
     })()
     fields._on_key_down(event)
     assert own.reading_override["list_left_fields"][:2] == ["duration", "bitrate"]
+
+def test_inherited_labels_do_not_describe_overrides():
+    for value in (True, False):
+        options = Options(stay_on_list_after_radio_enter=not value, open_player_when_activating_preset=value)
+        dialog = _build(SessionId.PODCASTS, options, session_options.SessionPlaybackOverrides(
+            open_player_on_enter=not value, open_player_on_preset=not value))
+        for field in (dialog.enter_behavior, dialog.preset_behavior):
+            assert ("otwieraj" in field.choices[0]) is value

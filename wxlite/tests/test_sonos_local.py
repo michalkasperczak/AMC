@@ -331,3 +331,82 @@ def test_own_stream_retries_as_direct_uri_when_radio_uri_is_rejected() -> None:
     assert state["playbackState"] == "playing"
 
 
+
+def test_room_routing_keeps_group_and_station_proof_is_unique():
+    client, player, group, host, _ = _client()
+    row = client.sonos_targets()["items"][0]
+    h, g = row["householdId"], row["groupId"]
+    for room in group.members:
+        room.mute = False
+    options, active = client.room_choices(h, g)
+    assert active == ""
+    for uid, name in options[1:] + options[:1]:
+        assert client.route_room(h, g, options, uid) == name
+        assert client.room_choices(h, g)[1] == uid
+    data = host.sonos_materials(h, "ownStreams")
+    client._remember_own_streams(h, data)
+    player.track["uri"] = data["items"][0]["streamUrl"]
+    state = client.sonos_snapshot(h,g)
+    assert state["observedMaterialId"] == data["items"][0]["itemId"]
+    assert "https://" not in str(state)
+    data["items"].append(dict(data["items"][0], materialId="second", itemId="sonos-stream:second"))
+    client._remember_own_streams(h, data)
+    assert "observedMaterialId" not in client.sonos_snapshot(h,g)
+
+
+def test_pause_never_resumes_and_favorite_uses_sonos_not_amc():
+    client, player, group, host, _ = _client()
+    row = client.sonos_targets()["items"][0]
+    h, g = row["householdId"], row["groupId"]
+    for _ in range(2):
+        client.sonos_transport(h,g,"pause")
+        assert player.transport_state == "PAUSED_PLAYBACK"
+    from unittest.mock import Mock
+    player.contentDirectory = Mock()
+    player.contentDirectory.CreateObject.return_value = {"ObjectID": "FV:2/1"}
+    client._remember_own_streams(h, host.sonos_materials(h, "ownStreams"))
+    assert client.save_station_favorite(h, g, "stream-private") == "Dodano do Ulubionych Sonos"
+    player.contentDirectory.CreateObject.assert_called_once()
+
+
+def test_station_route_restores_subset_but_respects_manual_change():
+    client, player, group, host, _ = _client()
+    extra = _Member("third", "Biuro")
+    group.members.add(extra)
+    for room in group.members:
+        room.mute = False
+    row = client.sonos_targets()["items"][0]
+    h, g = row["householdId"], row["groupId"]
+    choices, _ = client.room_choices(h, g)
+    streams = client.sonos_materials(h, "ownStream")
+    args = (h, g, "ownStream", streams["items"][0]["materialId"])
+    subset = frozenset([choices[1][0], choices[2][0]])
+    client.route_room(h, g, choices, subset)
+    assert client.room_choices(h, g)[1] == subset
+    client.play_station_route(*args, (choices, choices[3][0]))
+    assert client.room_choices(h, g)[1] == choices[3][0]
+    client.play_station_route(*args, None)
+    assert client.room_choices(h, g)[1] == subset
+    client.play_station_route(*args, (choices, ""))
+    extra.mute = True
+    client.play_station_route(*args, None)
+    assert extra.mute
+    assert (h, g) not in client._room_defaults
+
+
+def test_room_list_does_not_read_objects_or_route_to_stale_members():
+    import pytest
+    from amc_wx_lite.sonos_local import LocalSonosError
+    client, player, group, _, _ = _client()
+    row = client.sonos_targets()["items"][0]
+    key = (row["householdId"], row["groupId"])
+    for room in group.members:
+        room.mute = False
+    choices, _ = client.room_choices(*key)
+    player.player_name = object()
+    with pytest.raises(LocalSonosError):
+        client.room_choices(*key)
+    player.player_name = "Nowa nazwa"
+    with pytest.raises(LocalSonosError):
+        client.route_room(*key, choices, choices[1][0])
+    assert not any(room.mute for room in group.members)

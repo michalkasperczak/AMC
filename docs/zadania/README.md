@@ -1,5 +1,7 @@
 # Rejestr zadań AMC
 
+14.12.2026 – [Głośniki, sesje i stacje, kandydat na bazie alpha.567](CAST-SESJE-567-20261214.md).
+
 **AUDIO-EDIT 11.12.2026:** [bezpieczna kopia po edycji pliku synchronizowanego](AUDIO-EDIT-20261211-bezpieczna-kopia.md). Regresja i wydanie alpha.562.
 
 **Spotify / 08.12.2026, alpha.556.** Automatyczne przejście na domyślne wyjście Windows po utracie urządzenia. [Zachowanie i weryfikacja](SPOTIFY-WYJSCIE-DOMYSLNE-20261208.md).

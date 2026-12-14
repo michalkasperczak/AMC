@@ -215,11 +215,10 @@ def playback_status_label(state: dict, *, fallback_title: str = "") -> str:
 
     Lokalny interfejs Sonosa nie podaje wiarygodnego bitrate'u dla bieżącego
     materiału. Pokazujemy tylko zmierzone dane: materiał lub źródło, stan,
-    pozycję i głośność. Nazwa grupy zostaje wyłącznie ostatnim ratunkiem, gdy
-    nie znamy nawet ostatniego materiału uruchomionego w AMC.
+    pozycję i głośność. Grupa określa miejsce odtwarzania.
     """
     parts = [now_playing_label(state, fallback_title=fallback_title)]
-    for name in ("stateText", "positionText", "volumeText"):
+    for name in ("stateText", "positionText", "volumeText", "groupTitle"):
         value = _text(state.get(name))
         if value and value.casefold() not in {part.casefold() for part in parts}:
             parts.append(value)

@@ -257,15 +257,16 @@ class CastTests(unittest.TestCase):
         with self.assertRaises(CastError): router.select("files","stable-id")
         router.close()
 
-    def test_native_podcast_start_stops_cast_files_instead_of_mirroring(self):
+    def test_independent_podcast_decoder_leaves_cast_files_playing(self):
         router,calls,_=self.router()
         router.select('files','stable-id')
         connection=router.routes['files'].connection
         calls.clear()
-        router.call('media.play',{'source':'https://example.test/episode.mp3','id':'episode'})
-        self.assertEqual(calls[0][0],'media.play')
-        self.assertTrue(router.routes['files'].stopped)
-        self.assertIn('STOP',[op for op,_ in connection.commands])
+        result=router.call('media.play',{'source':'https://example.test/episode.mp3','id':'episode'})
+        self.assertIs(result, UNHANDLED)
+        self.assertFalse(calls)
+        self.assertFalse(router.routes['files'].stopped)
+        self.assertNotIn('STOP',[op for op,_ in connection.commands])
         router.close()
 
     def test_stopped_cast_restarts_the_material_on_play(self):
