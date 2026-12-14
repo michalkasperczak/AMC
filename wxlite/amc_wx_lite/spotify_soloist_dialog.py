@@ -40,8 +40,10 @@ class SpotifySoloistDialog(wx.Dialog):
             "Katalog Spotify używa osobnego Client ID. Do Soloist potrzebujesz "
             "własnego klucza z konta Spotify Premium. Wybierz oficjalny plik "
             "soloist.exe, zapisz klucz, uruchom urządzenie AMC i wybierz je "
-            "w aplikacji Spotify. AMC żąda jakości Lossless dla muzyki Premium; "
-            "rzeczywistej jakości Soloist nie podaje. Hasła nie wpisuj w AMC."
+            "w aplikacji Spotify. Każda osoba używa własnego konta Windows i klucza. "
+            "Klucz zapisują Menedżer poświadczeń Windows i Soloist od wersji 2.0. "
+            "AMC prosi o jakość bezstratną. Sprawdź połączenie, aby usłyszeć ostatni "
+            "odczyt dekodera. Może dotyczyć innego utworu. Hasła nie wpisuj w AMC."
         ))
         instruction.Wrap(620)
         layout.Add(instruction, 0, wx.ALL | wx.EXPAND, 12)
@@ -90,7 +92,7 @@ class SpotifySoloistDialog(wx.Dialog):
         self.start_button.Bind(wx.EVT_BUTTON, self._start)
         actions.Add(self.start_button, 0, wx.RIGHT, 8)
         self.check_button = wx.Button(self, label="Sprawdź połączenie")
-        self.check_button.SetName("Sprawdź stan odtwarzacza Spotify Soloist")
+        self.check_button.SetName("Sprawdź połączenie i ostatni odczyt dekodera Soloist")
         self.check_button.Bind(wx.EVT_BUTTON, self._check)
         actions.Add(self.check_button, 0, wx.RIGHT, 8)
         self.close_button = wx.Button(self, wx.ID_CANCEL, "Zamknij")

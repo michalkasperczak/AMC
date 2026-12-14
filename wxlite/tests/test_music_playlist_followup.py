@@ -155,7 +155,7 @@ def test_right_arrow_has_playable_track_and_album_options_for_both_services():
         ("spotify", "track"), ("spotify", "album"), ("tidal", "track"), ("tidal", "album"),
         ("spotify", "artist"),
     }
-    assert save_track_action("tidal").label == "Zapisz utwór w Bibliotece TIDAL"
+    assert save_track_action("tidal").label == "Dodaj utwór do Ulubionych TIDAL"
     assert save_track_action("appleMusic") is None
 
 
@@ -218,17 +218,71 @@ def test_ambiguous_proposal_keeps_focus_and_only_executes_an_explicit_choice():
     assert len(focuses) == 4
 
 
+@pytest.mark.parametrize("service", ["spotify", "tidal"])
+@pytest.mark.parametrize("outcome", ["closed", "changed", "cancel", "empty", "confirmed"])
+def test_recognized_playlist_requires_fresh_explicit_choice(monkeypatch, service, outcome):
+    import threading
+    from amc_wx_lite.service_picker import ServiceDestination, ServiceDestinationCache
+    calls, opened, focus = [], [], []
+    target = ServiceDestination("private-id", "Na wieczór", "Na wieczór")
+    origin = SimpleNamespace(IsShown=lambda: outcome != "closed")
+    row = track("known")
+
+    class Picker:
+        def __init__(self, parent, *, choices, target_label, provider):
+            assert parent is origin
+            assert not choices[0].selected
+            assert target_label == row.title
+            assert provider.casefold() == service
+            opened.append(True)
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def ShowModal(self):
+            return gui.wx.ID_CANCEL if outcome == "cancel" else gui.wx.ID_OK
+        selected_playlist_ids = [] if outcome == "empty" else ["private-id"]
+        new_playlists = []
+
+    def append(client, provider, targets, rows):
+        calls.append((provider, targets, rows))
+        return [("private-id", SimpleNamespace(missing=0, message="Dodano"))]
+
+    monkeypatch.setattr(gui, "SpotifyPlaylistDialog", Picker)
+    monkeypatch.setattr(gui, "streaming_playlist_targets", lambda *_: {"private-id": target})
+    monkeypatch.setattr(gui, "append_streaming_playlists", append)
+    frame = SimpleNamespace(
+        client=object(), _playlist_membership_pending=False,
+        _service_destination_cache=ServiceDestinationCache(), _playlist_write_lock=threading.Lock(),
+        state=SimpleNamespace(service_picker_destination_ids={service + ":playlists": ["private-id"]}),
+        _save_state=lambda: None,
+        runner=SimpleNamespace(submit=lambda name, work, done, failed: done(work())),
+    )
+    for _ in range(2):
+        gui.LiteFrame._choose_matched_playlist(
+            frame, service, (row,), origin=origin, announce=lambda msg: None,
+            focus=lambda: focus.append(True), still_selected=lambda: outcome != "changed",
+        )
+        assert not frame._playlist_membership_pending
+    assert len(opened) == len(focus) == (0 if outcome in ("closed","changed") else 2)
+    assert calls == ([(service, ["private-id"], (row,))] * 2 if outcome == "confirmed" else [])
+
 def test_recognition_opens_the_existing_playlist_picker_from_context():
+    from amc_wx_lite.recognition_actions import RecognitionAction, write_commands
     chosen = track("known")
     calls = []
+    commands = write_commands(RecognitionAction("test","TIDAL","show_amc","tidal","track"),playlist=True)
+    action = next(c for c in commands if c.operation == "save_playlist")
     window = SimpleNamespace(
-        _add_track_to_playlist_action=lambda *args, **kwargs: calls.append((args, kwargs)),
-        actions=SimpleNamespace(SetFocus=lambda: None),
-        _membership_status=lambda _message: None,
+        _choose_playlist=lambda *args, **kwargs: calls.append((args, kwargs)),
+        actions=SimpleNamespace(GetSelection=lambda:0, SetFocus=lambda: None),
+        _membership_status=lambda _message: None, _closing=False, _track_choice=None,
+        _write_commands=lambda: commands,
     )
-    action = save_track_action("tidal")
+    window._save_proposed_track = lambda cmd, row: gui.RecognitionActionsWindow._save_proposed_track(window, cmd, row)
     proposal = TrackProposal(TrackRequest("Kowalska Lights"), (chosen,), chosen)
-    gui.RecognitionActionsWindow._choose_track_to_save(window, action, proposal, playlist=True)
-    assert calls == [(("tidal", (chosen,)), {
-        "origin": window, "focus": window.actions.SetFocus, "announce": window._membership_status,
-    })]
+    gui.RecognitionActionsWindow._choose_track_to_save(window, action, proposal)
+    assert calls[0][0] == ("tidal", (chosen,))
+    assert calls[0][1]["origin"] is window and calls[0][1]["still_selected"]()
+    window._closing=True
+    assert not calls[0][1]["still_selected"]()

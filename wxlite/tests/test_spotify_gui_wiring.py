@@ -288,6 +288,10 @@ def test_library_shortcut_saves_open_album_instead_of_selected_track() -> None:
         artist="Wykonawca", public_uri="https://open.spotify.com/album/album-1",
     )
     track = Row("track-1", "Utwór", "track", service_id="track-1")
+    # A track may also exist on a different release, e.g. a compilation.
+    from dataclasses import replace
+    track = replace(track, related_album_service_id="another-edition",
+                    related_album_title="Inne wydanie")
     nav.apply_spotify_container(album, "Cały album", [track])
     frame = SimpleNamespace(
         navigator=nav,

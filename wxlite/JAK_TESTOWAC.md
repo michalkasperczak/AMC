@@ -1501,3 +1501,13 @@ Ctrl+Shift+K i menu Shift+F10.
 Sprawdź godzinę miejscową na liście najnowszych nagrań. Zaznacz kilka
 nagrań i naciśnij Ctrl+D. Ctrl+S służy do zapisania jednego nagrania pod
 wybraną nazwą. Sprawdź powrót fokusu po anulowaniu i historię pobierania.
+
+
+## Kandydat 14.12.2026 – odsłuch, rozpoznawanie i głośniki
+
+- Ctrl+Alt+S, prawa strzałka – wybierz propozycję Spotify lub TIDAL. Enter na utworze powinien wskazać nagranie w albumie, Backspace wskazać wydanie na liście albumów wykonawcy. Jeśli usługa zwróciła tylko album, lista może zawierać jedną pozycję.
+- Ctrl+Shift+L na propozycji utworu lub albumu – dodaj album do Biblioteki. Na wykonawcy dodaj wykonawcę. Ctrl+Shift+U na utworze – dodaj nagranie do Ulubionych. W historii rozpoznania te skróty niczego nie usuwają. Ctrl+Shift+P na propozycji utworu – wybierz playlistę. Sprawdź również Escape i powrót fokusu bez zapisu.
+- Soloist – prośba o bezstratną jakość nie potwierdza parametrów utworu. Odczyt dekodera może dotyczyć bufora. Nie kopiuj kluczy ani pełnych logów do zgłoszeń. Wymagana podpisana wersja Soloista obsługująca setup-api-key ze standardowego wejścia.
+- Ctrl+F5 w lokalnym Sonosie – sprawdź jeden pokój, kilka pokoi i wszystkie w istniejącej grupie. Zmienia to wyciszenie głośników. Ctrl+Shift+[ i Ctrl+Shift+] przełączają pokoje. Na liście własnych stacji Sonos lub WiiM prawa strzałka pozwala wybrać cel dla stacji. W WiiM wybór dotyczy jednego urządzenia.
+- AirPlay i Cast – sprawdź zwykły plik, stację HLS, zmianę stacji i zakończenie. Wydanie przesyła obsługiwane źródła AMC. Nie przechwytuje dźwięku innych aplikacji ani całego komputera.
+- Ctrl+Alt+Enter – sprawdź ustawienia sesji. Na liście presetów Sonosa powinny być numer i nazwa, po uruchomieniu sam numer lub pełna zapowiedź w trybie rozszerzonym. Sprawdź także poprzedni i następny odcinek w kolejce Podcastów, lewą strzałkę i NVDA+End. Parametry zależą od danych źródła.

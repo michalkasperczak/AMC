@@ -59,6 +59,7 @@ okno buduje PRAWDZIWY pasek stanu ramki, a nie kolejna etykiete. Zywy odczyt
 from __future__ import annotations
 
 import ast
+import pytest
 from pathlib import Path
 
 from test_gui_logic import install_wx_stub
@@ -105,15 +106,21 @@ class FakeNativeBar:
         return self.text
 
 
+@pytest.fixture(autouse=True)
+def active_status_parent(monkeypatch):
+    # The GUI module may already have imported real wx before the suite loads its stub.
+    monkeypatch.setattr(gui.wx, "GetTopLevelParent", lambda field: type(
+        "Owner", (), {"IsActive": lambda self: getattr(field, "active", True)}
+    )(), raising=False)
+
+
 def make_announcer(*, active: bool = True):
     field = FakeStatusField()
     bar = FakeNativeBar()
     events: list[tuple] = []
 
     # ``Announcer`` pyta o okno nadrzedne przez ``wx.GetTopLevelParent``.
-    import wx
-
-    wx.GetTopLevelParent = lambda _window: type("W", (), {"IsActive": lambda _self: active})()
+    field.active = active
 
     announcer = gui.Announcer(
         field,
@@ -171,9 +178,6 @@ def test_native_status_bar_never_raises_a_screen_reader_event() -> None:
 def test_missing_native_bar_does_not_break_announcements() -> None:
     """Brak paska (atrapy w testach, stare wywolania) nie moze wywalic mowy."""
     field = FakeStatusField()
-    import wx
-
-    wx.GetTopLevelParent = lambda _window: type("W", (), {"IsActive": lambda _self: True})()
     events: list[tuple] = []
     gui.Announcer(field, notify=lambda *a: events.append(a)).say("Gotowe")
     assert field.label == "Gotowe"

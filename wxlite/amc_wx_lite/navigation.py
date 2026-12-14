@@ -496,6 +496,7 @@ class TidalRelationChoice:
     label: str
     target: OpenTidalContainer
     open_artist_overview: bool = False
+    return_to_album: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -628,6 +629,7 @@ class SpotifyRelationChoice:
     label: str
     target: OpenSpotifyContainer
     open_artist_overview: bool = False
+    return_to_album: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -2281,6 +2283,36 @@ class Navigator:
             ))
         return tuple(choices)
 
+    def _album_parent_choice(self, row: Row):
+        """Offer the exact album in its artist list, without reopening the same album."""
+        state = self.session
+        if row.kind != "track":
+            return None
+        if state.session_id is SessionId.SPOTIFY:
+            history, album = state.spotify_history, state.spotify_context
+            choice_type, container = SpotifyRelationChoice, OpenSpotifyContainer
+        elif state.session_id is SessionId.TIDAL:
+            history, album = state.tidal_history, state.tidal_context
+            choice_type, container = TidalRelationChoice, OpenTidalContainer
+        else:
+            return None
+        if not history or not isinstance(album, container) or album.kind != "album":
+            return None
+        previous = history[-1]
+        artist = previous.context
+        if not isinstance(artist, container) or artist.kind != "artist":
+            return None
+        section = artist.section if isinstance(artist, OpenSpotifyContainer) else artist.artist_section
+        if section != "albums" or not any(
+            item.item_id == previous.selected_id and item.kind == "album"
+            and item.service_id == album.service_id for item in previous.rows
+        ):
+            return None
+        return choice_type(
+            f"Pokaż album {album.title} na liście albumów wykonawcy {artist.title}",
+            album, return_to_album=True,
+        )
+
     def tidal_relations(self) -> list[object]:
         """Right Arrow: show only relationships proved by the row model."""
         state = self.session
@@ -2292,6 +2324,9 @@ class Navigator:
         if row is None:
             return [Announce("Lista TIDAL jest pusta")]
         choices = self._tidal_relation_choices(row)
+        parent = self._album_parent_choice(row)
+        if parent is not None:
+            choices = (parent, *(c for c in choices if c.target.kind != "album"))
         if not choices:
             return [Announce(
                 "Ten element nie ma dostępnego albumu ani wykonawcy nadrzędnego"
@@ -2308,6 +2343,10 @@ class Navigator:
         """Execute one still-valid relation selected from the native menu."""
         state = self.session
         row = state.model.selected_row
+        if choice.return_to_album:
+            if row is not None and choice == self._album_parent_choice(row):
+                return self.go_to_parent()
+            return [Announce("Ten album nie jest już dostępny")]
         if (
             state.session_id is not SessionId.TIDAL
             or row is None
@@ -4478,6 +4517,9 @@ class Navigator:
         if row is None:
             return [Announce("Lista Spotify jest pusta")]
         choices = self._spotify_relation_choices(row)
+        parent = self._album_parent_choice(row)
+        if parent is not None:
+            choices = (parent, *(c for c in choices if c.target.kind != "album"))
         if not choices:
             return [Announce(
                 "Spotify nie podał miejsca, do którego można przejść z tego elementu"
@@ -4491,6 +4533,10 @@ class Navigator:
 
         state = self.session
         row = state.model.selected_row
+        if choice.return_to_album:
+            if row is not None and choice == self._album_parent_choice(row):
+                return self.go_to_parent()
+            return [Announce("Ten album nie jest już dostępny")]
         if (
             state.session_id is not SessionId.SPOTIFY
             or row is None

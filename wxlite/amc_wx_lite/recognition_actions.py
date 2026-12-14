@@ -312,6 +312,7 @@ class RecognitionAction:
     entity: str = ""
     url: str = ""
     quick: bool = False
+    shortcut: str = ""
 
     @property
     def needs_match(self) -> bool:
@@ -436,9 +437,31 @@ def save_track_action(service: str) -> RecognitionAction | None:
     if service not in DEFAULT_SERVICES:
         return None
     return RecognitionAction(
-        f"{service}.library.track", f"Zapisz utwór w Bibliotece {service_label(service)}",
-        "save_library", service, "track",
+        f"{service}.favorite.track", f"Dodaj utwór do Ulubionych {service_label(service)}",
+        "save_favorite", service, "track", shortcut="Ctrl+Shift+U",
     )
+
+
+def write_commands(action: RecognitionAction | None, *, playlist: bool) -> tuple[RecognitionAction, ...]:
+    """The recognized item, service and requested destination stay bound together."""
+    if (action is None or action.operation != "show_amc" or action.service not in DEFAULT_SERVICES
+            or action.entity not in ("artist", "album", "track")):
+        return ()
+    service = action.service
+    provider = service_label(service)
+    subject = "wykonawcę" if action.entity == "artist" else "cały album"
+    commands = [RecognitionAction(
+        f"{service}.library.{action.entity}", f"Dodaj {subject} do Biblioteki {provider}",
+        "save_library", service, action.entity, shortcut="Ctrl+Shift+L",
+    )]
+    if action.entity == "track":
+        commands.append(save_track_action(service))
+        if playlist:
+            commands.append(RecognitionAction(
+                f"{service}.playlist.track", f"Dodaj utwór do playlisty {provider}…",
+                "save_playlist", service, "track", shortcut="Ctrl+Shift+P",
+            ))
+    return tuple(commands)
 
 
 def quick_actions(

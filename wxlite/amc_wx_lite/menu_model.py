@@ -368,6 +368,11 @@ def menus_for_session(
         for entry in described.items:
             if entry.visible_sessions and session_id not in entry.visible_sessions:
                 continue
+            if entry.needs_radio_session and session_id is not SessionId.RADIO:
+                continue
+            if (entry.action in (Action.VIEW_FOLDERS, Action.VIEW_ALL_FILES)
+                    and session_id in (SessionId.PODCASTS, SessionId.RADIO)):
+                continue
             if entry.action is Action.REFRESH_RADIO_STREAM and player_view:
                 continue
             if entry.action is Action.OPEN_POLSKIE_RADIO and not catalog_available:

@@ -1519,6 +1519,10 @@ def test_library_shortcut_saves_open_tidal_album_instead_of_selected_track() -> 
     nav.active = SessionId.TIDAL
     album = OpenTidalContainer("recognized-album", "albums:44", "Cały album", "album")
     track = Row("track-1", "Utwór", "track", service_id="tracks:1")
+    # A track may also exist on a different release, e.g. a compilation.
+    from dataclasses import replace
+    track = replace(track, related_album_service_id="another-edition",
+                    related_album_title="Inne wydanie")
     nav.apply_tidal_container(album, "Cały album", [track])
     frame = SimpleNamespace(
         navigator=nav,

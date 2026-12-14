@@ -69,7 +69,7 @@ from .music_playlist_review import MusicPlaylistReviewDialog
 from .music_playlist_write import (
     PlaylistWriteError, append_streaming_playlists, streaming_playlist_targets,
 )
-from .recognition_actions import save_track_action as recognition_save_track_action
+from .recognition_actions import write_commands as recognition_write_commands
 from .audio_clip import (
     AudioEditSettingsReadError,
     AudioClipContext,
@@ -5536,6 +5536,13 @@ def relation_destination_labels(
     return tuple(result)
 
 
+def _confirmed_music_save(row: Row, service: str, favorite: bool) -> str:
+    subject = {"track": "utwór", "album": "album", "artist": "wykonawcę"}.get(row.kind, "element")
+    destination = "Ulubionych" if favorite else "Bibliotece"
+    artist = f", {row.artist_name}" if row.artist_name and row.kind != "artist" else ""
+    return f"{subject.capitalize()} {row.title}{artist}. Jest w {destination} {recognition_service_label(service)}."
+
+
 def relation_destination_details(
     choices: tuple[TidalRelationChoice | SpotifyRelationChoice, ...],
     *,
@@ -5563,6 +5570,9 @@ def relation_destination_details(
         links.append(exact_service_link(
             service, target.kind, target.service_id, target.public_uri,
         ))
+        if getattr(choice, "return_to_album", False):
+            labels.append(choice.label)
+            continue
         # Sekcje wykonawcy są kategoriami, nie drugim wierszem wykonawcy.
         section = (
             target.artist_section
@@ -8524,7 +8534,7 @@ class RecognitionActionsWindow(wx.Frame):
         playlist_proposal=None,
         submit_proposal=None,
         save_track=None,
-        add_track_to_playlist=None,
+        choose_playlist=None,
     ) -> None:
         style = (
             wx.DEFAULT_FRAME_STYLE
@@ -8545,7 +8555,7 @@ class RecognitionActionsWindow(wx.Frame):
         self._playlist_proposal = playlist_proposal
         self._submit_proposal = submit_proposal
         self._save_track_action = save_track
-        self._add_track_to_playlist_action = add_track_to_playlist
+        self._choose_playlist = choose_playlist
         self._playlist_proposals = {}
         self._action_labels = [action.label for action in actions]
         self._track_choice = None
@@ -8555,7 +8565,9 @@ class RecognitionActionsWindow(wx.Frame):
         panel = wx.Panel(self)
         layout = wx.BoxSizer(wx.VERTICAL)
         membership_hint = (
-            "Ctrl+Shift+L zapisuje album lub wykonawcę, "
+            "Enter na propozycji utworu otwiera album na tym nagraniu. "
+            "Backspace lub Escape na liście utworów wraca do albumów wykonawcy, jeśli są dostępne. "
+            "Ctrl+Shift+L dodaje cały album lub wykonawcę do Biblioteki, "
             "Ctrl+Shift+U zapisuje utwór w Ulubionych. "
             if any(action.operation == "show_amc" and action.service in DEFAULT_SERVICES
                    for action in actions) else ""
@@ -8565,9 +8577,8 @@ class RecognitionActionsWindow(wx.Frame):
             "Ctrl+C kopiuje nazwę działania, "
             "Ctrl+Shift+C kopiuje jego łącze. "
             + membership_hint
-            + ("Menu kontekstowe na propozycji pozwala zapisać utwór w Bibliotece "
-               "lub dodać do playlisty usługi. "
-               if save_track is not None or add_track_to_playlist is not None else "")
+            + ("Ctrl+Shift+P na utworze otwiera wybór playlisty. Menu kontekstowe pokazuje dostępne działania. "
+               if choose_playlist is not None else "")
             + "Strzałka w lewo lub Escape wraca."
         )
         self.actions = wx.ListBox(panel, choices=self._action_labels)
@@ -8588,7 +8599,7 @@ class RecognitionActionsWindow(wx.Frame):
             self.actions.SetSelection(0)
         self.actions.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.actions.Bind(wx.EVT_LISTBOX_DCLICK, self._on_activate)
-        self.actions.Bind(wx.EVT_CONTEXT_MENU, self._show_track_context_menu)
+        self.actions.Bind(wx.EVT_CONTEXT_MENU, self._show_track_save_menu)
         self.Bind(wx.EVT_CLOSE, self._on_close)
 
     def show_for_keyboard(self) -> None:
@@ -8613,7 +8624,7 @@ class RecognitionActionsWindow(wx.Frame):
                 track = proposal.exact
                 if action.entity == "track":
                     if track is not None:
-                        label = f"{track_label(track)}, pokaż w albumie {recognition_service_label(service)}"
+                        label = f"{track_label(track)}, proponowany utwór w {recognition_service_label(service)}"
                     else:
                         label = f"{action.label}, " + (
                             "kilka propozycji do sprawdzenia" if proposal.candidates else "brak propozycji"
@@ -8629,51 +8640,62 @@ class RecognitionActionsWindow(wx.Frame):
         self._submit_proposal(
             f"recognition-track-preview:{id(self)}:{service}",
             lambda: self._playlist_proposal(self._entry, service),
-            loaded, lambda _error: None,
+            loaded, lambda _error: loaded(TrackProposal(TrackRequest.recognized(self._entry), (), None)),
         )
 
-    def _show_track_context_menu(self, _event) -> None:
+    def _write_commands(self):
+        action = self._selected_action()
+        if not action or self._save_track_action is None or self._playlist_proposal is None:
+            return ()
+        caps = current_profile().capabilities
+        if f"session.{action.service}" not in caps:
+            return ()
+        return recognition_write_commands(
+            action, playlist=self._choose_playlist is not None and (
+                action.service != SPOTIFY or "spotify.playlists" in caps
+            ),
+        )
+
+    def _show_track_save_menu(self, _event) -> None:
         if self._track_choice is not None:
             return
-        action = self._selected_action()
-        if action is None or action.operation != "show_amc" or action.entity != "track":
+        commands = self._write_commands()
+        if not commands:
             return
-        command = recognition_save_track_action(action.service)
-        proposal = self._playlist_proposals.get(action.service)
-        if command is None or proposal is None or not proposal.candidates:
-            return
-        provider = recognition_service_label(action.service)
         menu = wx.Menu()
         try:
-            if self._save_track_action is not None:
-                item = menu.Append(wx.ID_ANY, command.label)
-                menu.Bind(wx.EVT_MENU, lambda _event:
-                          self._choose_track_to_save(command, proposal), item)
-            if self._add_track_to_playlist_action is not None:
-                item = menu.Append(wx.ID_ANY, f"Dodaj utwór do playlisty {provider}…")
-                menu.Bind(wx.EVT_MENU, lambda _event:
-                          self._choose_track_to_save(command, proposal, playlist=True), item)
-            if menu.GetMenuItemCount():
-                self.actions.PopupMenu(menu)
+            for command in commands:
+                item = menu.Append(wx.ID_ANY, f"{command.label}\t{command.shortcut}")
+                menu.Bind(wx.EVT_MENU, lambda _event, cmd=command: self._request_save(cmd), item)
+            self.actions.PopupMenu(menu)
         finally:
             menu.Destroy()
 
-    def _choose_track_to_save(self, action, proposal, *, playlist: bool = False) -> None:
+    def _request_save(self, command) -> None:
+        if self._closing or command not in self._write_commands():
+            return
+        proposal = self._playlist_proposals.get(command.service)
+        if proposal is None:
+            self._set_status("Trwa wyszukiwanie. Spróbuj ponownie po otrzymaniu propozycji.")
+            return
+        if not proposal.candidates:
+            self._set_status("Brak pasującego nagrania. Niczego nie zapisano.")
+            return
+        self._choose_track_to_save(command, proposal)
+
+    def _choose_track_to_save(self, action, proposal) -> None:
         if proposal.exact is None:
-            self._track_choice = (action, proposal.candidates, self.actions.GetSelection(), playlist)
+            self._track_choice = (action, proposal.candidates, self.actions.GetSelection())
             self.actions.Set([track_label(row) for row in proposal.candidates])
-            self.actions.SetName(
-                "Wybierz nagranie do dodania do playlisty" if playlist
-                else "Wybierz nagranie do zapisania w Bibliotece"
-            )
+            self.actions.SetName(f"Wybierz nagranie. {action.label}")
             self.actions.SetSelection(0)
             self.actions.SetFocus()
-            self._set_status("Enter wybiera nagranie, Escape wraca do propozycji.")
+            self._set_status(f"{action.label}. Enter potwierdza wybór nagrania, Escape wraca bez zapisu.")
             return
-        RecognitionActionsWindow._save_chosen_track(self, action, proposal.exact, playlist)
+        self._save_proposed_track(action, proposal.exact)
 
     def _finish_track_choice(self, *, append: bool) -> None:
-        action, candidates, original_index, playlist = self._track_choice
+        action, candidates, original_index = self._track_choice
         index = self.actions.GetSelection()
         self._track_choice = None
         self.actions.Set(self._action_labels)
@@ -8681,19 +8703,32 @@ class RecognitionActionsWindow(wx.Frame):
         self.actions.SetSelection(original_index)
         self.actions.SetFocus()
         if append and 0 <= index < len(candidates):
-            RecognitionActionsWindow._save_chosen_track(self, action, candidates[index], playlist)
-
-    def _save_chosen_track(self, action, track: Row, playlist: bool) -> None:
-        if playlist:
-            self._add_track_to_playlist_action(
-                action.service, (track,), origin=self,
-                focus=self.actions.SetFocus, announce=self._membership_status,
-            )
-        else:
-            self._save_proposed_track(action, track)
+            self._save_proposed_track(action, candidates[index])
 
     def _save_proposed_track(self, action, track: Row) -> None:
-        self._save_track_action(action.service, track, announce=self._membership_status)
+        if self._closing or action not in self._write_commands():
+            return
+        if track.kind != "track" or not track.service_id:
+            self._set_status("Brak potwierdzonego nagrania. Niczego nie zapisano.")
+            return
+        if action.operation == "save_playlist":
+            selected_index = self.actions.GetSelection()
+            self._choose_playlist(
+                action.service, (track,), origin=self, announce=self._membership_status,
+                still_selected=lambda: (
+                    not self._closing and self._track_choice is None
+                    and self.actions.GetSelection() == selected_index
+                    and action in self._write_commands()
+                ),
+                focus=lambda: self.actions.SetFocus() if not self._closing else None,
+            )
+        elif action.operation == "save_library":
+            self._change_membership_action(
+                action, recognition_match_from_row(action.service, track),
+                favorite=False, announce=self._membership_status,
+            )
+        elif action.operation == "save_favorite":
+            self._save_track_action(action.service, track, announce=self._membership_status)
 
     def _finish(self, executed: bool) -> None:
         if self._closing:
@@ -8754,30 +8789,6 @@ class RecognitionActionsWindow(wx.Frame):
         action = self._selected_action()
         if action is not None and self._copy_to_clipboard(action.label):
             self._set_status("Skopiowano nazwę działania")
-
-    def _change_membership(self, *, favorite: bool) -> None:
-        action = self._selected_action()
-        if (action is None or action.service not in DEFAULT_SERVICES
-                or action.operation != "show_amc"):
-            self._set_status("To działanie nie obsługuje Biblioteki ani Ulubionych")
-            return
-        if favorite and action.entity != "track":
-            self._set_status("Do Ulubionych wybierz utwór Spotify lub TIDAL")
-            return
-
-        def ready(match: dict | None) -> None:
-            if self._closing:
-                return
-            self._change_membership_action(
-                action, match, favorite=favorite, announce=self._membership_status
-            )
-
-        self._resolve_action(
-            self._entry, action, ready,
-            lambda _error: self._set_status(
-                f"Nie znaleziono dokładnego wyniku w {recognition_service_label(action.service)}"
-            ),
-        )
 
     def _copy_link(self) -> None:
         action = self._selected_action()
@@ -8842,10 +8853,12 @@ class RecognitionActionsWindow(wx.Frame):
             return
         if chord == "Ctrl+Shift+C":
             self._copy_link()
-        elif chord == "Ctrl+Shift+L":
-            self._change_membership(favorite=False)
-        elif chord == "Ctrl+Shift+U":
-            self._change_membership(favorite=True)
+        elif chord in ("Ctrl+Shift+L", "Ctrl+Shift+U", "Ctrl+Shift+P"):
+            command = next((c for c in self._write_commands() if c.shortcut == chord), None)
+            if command is None:
+                self._set_status("To polecenie nie jest dostępne dla wybranej propozycji.")
+            else:
+                self._request_save(command)
         elif chord == "Ctrl+C":
             self._copy_name()
         elif chord == "Return":
@@ -9067,7 +9080,7 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         internal_services: tuple[str, ...] = DEFAULT_SERVICES,
         playlist_proposal=None,
         save_track=None,
-        add_track_to_playlist=None,
+        choose_playlist=None,
     ) -> None:
         super().__init__(parent, title="Rozpoznane utwory", size=(760, 540))
         self._entries = entries
@@ -9078,7 +9091,7 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         self._change_membership_action = change_membership
         self._playlist_proposal = playlist_proposal
         self._save_track_action = save_track
-        self._add_track_to_playlist_action = add_track_to_playlist
+        self._choose_playlist = choose_playlist
         self._clip_info = clip_info
         self._clip_save = clip_save
         self._clip_preview = clip_preview
@@ -9098,14 +9111,14 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         layout = wx.BoxSizer(wx.VERTICAL)
         if self._internal_services:
             help_text = (
-                "Rozpoznane utwory. Enter otwiera utwór, Ctrl+Enter album w usłudze "
+                "Rozpoznane utwory. Enter otwiera utwór w usłudze domyślnej, Ctrl+Enter album w usłudze "
                 "domyślnej, prawa strzałka pokazuje nazwane utwory i łącze Apple Music, "
                 "lewa podaje krótką "
                 "informację. Ctrl+C kopiuje opis, Ctrl+Shift+C dokładne łącze "
                 "albo nazwany link wyszukiwania. "
                 "Ctrl+Shift+L zapisuje album utworu w Bibliotece, "
-                "Ctrl+Shift+U zmienia Ulubione. "
-                "Po prawej strzałce menu na utworze zapisuje go w Bibliotece Spotify lub TIDAL. "
+                "Ctrl+Shift+U dodaje utwór do Ulubionych. Oba skróty tylko dodają. "
+                "Po prawej strzałce Ctrl+Shift+P na utworze otwiera wybór playlisty Spotify lub TIDAL. "
                 "Przycisk Sprawdź fragment pozwala odsłuchać i zapisać dźwięk z bufora. "
                 "Alt+strzałka w górę lub w dół zmienia kolejność, Delete usuwa. "
                 "Tab przechodzi do filtra stacji."
@@ -9369,30 +9382,50 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
             lambda _error: fallback(),
         )
 
-    def _change_membership(self, *, favorite: bool) -> None:
-        entry = self._selected_entry()
-        if entry is None:
-            self._set_status("Brak wybranego wpisu")
-            return
-        if self._default_service not in self._internal_services:
-            self._set_status("Ta usługa nie obsługuje zapisu w bieżącym profilu AMC")
-            return
-        action = RecognitionAction(
+    def _history_commands(self):
+        if self._default_service not in self._internal_services or self._playlist_proposal is None:
+            return ()
+        return recognition_write_commands(RecognitionAction(
             "default.track.membership", "Rozpoznany utwór", "show_amc",
             self._default_service, "track",
-        )
+        ), playlist=False)
 
-        def ready(match: dict | None) -> None:
-            if not self._closing:
-                self._change_membership_action(
-                    action, match, favorite=favorite, announce=self._membership_status
-                )
+    def _save_from_history(self, command) -> None:
+        entry = self._selected_entry()
+        if entry is None or command not in self._history_commands():
+            self._set_status("Brak dostępnej propozycji do zapisania.")
+            return
+        if getattr(self, "_checking_save", False):
+            self._set_status("Trwa sprawdzanie nagrania.")
+            return
+        self._checking_save = True
+        self._set_status("Sprawdzam nagranie przed zapisem.")
 
-        self._resolve_action(
-            entry, action, ready,
-            lambda _error: self._set_status(
-                f"Nie znaleziono dokładnego utworu w {recognition_service_label(action.service)}"
-            ),
+        def ready(proposal):
+            self._checking_save = False
+            if self._closing:
+                return
+            if (self._selected_entry() is not entry or self._actions_window is not None
+                    or command not in self._history_commands()):
+                self._set_status("Wybór się zmienił. Niczego nie zapisano.")
+                return
+            if proposal is None or not proposal.candidates:
+                self._set_status("Brak potwierdzonego nagrania. Niczego nie zapisano.")
+                return
+            if proposal.exact is None:
+                self._show_actions()
+                window = self._actions_window
+                if window is not None and command in window._write_commands():
+                    window._choose_track_to_save(command, proposal)
+                return
+            self._change_membership_action(
+                command, recognition_match_from_row(command.service, proposal.exact),
+                favorite=command.operation == "save_favorite", announce=self._membership_status,
+            )
+
+        self._submit(
+            "recognition-save-check", lambda: self._playlist_proposal(entry, command.service),
+            ready, lambda _error: ready(None),
         )
 
     def _request_action(self, action: RecognitionAction) -> None:
@@ -9519,7 +9552,7 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
             playlist_proposal=getattr(self, "_playlist_proposal", None),
             submit_proposal=self._submit,
             save_track=getattr(self, "_save_track_action", None),
-            add_track_to_playlist=getattr(self, "_add_track_to_playlist_action", None),
+            choose_playlist=getattr(self, "_choose_playlist", None),
             copy_to_clipboard=self._copy_to_clipboard,
             resolve_action=self._resolve_action,
             execute_action=execute,
@@ -9636,11 +9669,9 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         add("Kopiuj opis\tCtrl+C", lambda _event: self._copy())
         add("Sprawdź i zapisz fragment radia…",
             lambda _event: self._show_clip())
-        if self._default_service in self._internal_services:
-            add("Zmień Bibliotekę albumu\tCtrl+Shift+L",
-                lambda _event: self._change_membership(favorite=False))
-            add("Zmień Ulubione utworu\tCtrl+Shift+U",
-                lambda _event: self._change_membership(favorite=True))
+        for command in self._history_commands():
+            add(f"{command.label}\t{command.shortcut}",
+                lambda _event, selected=command: self._save_from_history(selected))
         add(
             (
                 "Kopiuj łącze do utworu\tCtrl+Shift+C"
@@ -9682,10 +9713,12 @@ class RadioRecognitionHistoryDialog(wx.Dialog):
         chord = chord_from_event(event).canonical
         if chord == "Ctrl+Shift+C":
             self._copy_track_link()
-        elif chord == "Ctrl+Shift+L":
-            self._change_membership(favorite=False)
-        elif chord == "Ctrl+Shift+U":
-            self._change_membership(favorite=True)
+        elif chord in ("Ctrl+Shift+L", "Ctrl+Shift+U"):
+            command = next((c for c in self._history_commands() if c.shortcut == chord), None)
+            if command is not None:
+                self._save_from_history(command)
+            else:
+                self._set_status("Zapis jest niedostępny w bieżącym profilu.")
         elif chord == "Ctrl+C":
             self._copy()
         elif chord == "Alt+Up":
@@ -15667,6 +15700,9 @@ class LiteFrame(wx.Frame):
             LiteFrame._invalidate_tidal_membership_views(
                 self, rows, favorite=favorite
             )
+            if add is True and len(rows) == 1 and (payload or {}).get("added") is True and payload.get("changed") == 1:
+                say(_confirmed_music_save(rows[0], "tidal", favorite))
+                return
             message = str((payload or {}).get("message") or "").strip()
             say(message or "Nie otrzymano potwierdzenia zmiany kolekcji TIDAL")
 
@@ -15735,6 +15771,9 @@ class LiteFrame(wx.Frame):
         def done(payload: dict) -> None:
             self._spotify_membership_pending = False
             result = payload or {}
+            if add is True and len(rows) == 1 and (payload or {}).get("added") is True and payload.get("changed") == 1:
+                say(_confirmed_music_save(rows[0], "spotify", favorite))
+                return
             message = str(result.get("message") or "").strip()
             destination = "Ulubionych" if favorite else "Biblioteki"
             fallback = (
@@ -35267,18 +35306,15 @@ class LiteFrame(wx.Frame):
             return
         rows = self._selected_action_rows()
         if not favorite:
-            rows = [LiteFrame._album_of_track(row) or row for row in rows]
+            opened = LiteFrame._open_service_album_row(
+                SessionId.TIDAL, self.navigator.sessions[SessionId.TIDAL]
+            )
+            rows = [opened] if opened else [LiteFrame._album_of_track(row) or row for row in rows]
         allowed = {"track", "video"} if favorite else {"album", "artist", "playlist"}
         rows = [
             row for row in rows
             if row.kind in allowed and row.service_id and row.item_id
         ]
-        if not rows and not favorite:
-            album = LiteFrame._open_service_album_row(
-                SessionId.TIDAL, self.navigator.sessions[SessionId.TIDAL]
-            )
-            if album is not None:
-                rows = [album]
         if not rows:
             self.announcer.say(
                 "Do Ulubionych TIDAL wybierz utwór lub materiał wideo"
@@ -35388,7 +35424,10 @@ class LiteFrame(wx.Frame):
             return
         rows = self._selected_action_rows()
         if not favorite:
-            rows = [LiteFrame._album_of_track(row) or row for row in rows]
+            opened = LiteFrame._open_service_album_row(
+                SessionId.SPOTIFY, self.navigator.sessions[SessionId.SPOTIFY]
+            )
+            rows = [opened] if opened else [LiteFrame._album_of_track(row) or row for row in rows]
         allowed = {"track", "episode"} if favorite else {
             "album", "artist", "podcast", "episode"
         }
@@ -35396,12 +35435,6 @@ class LiteFrame(wx.Frame):
             row for row in rows
             if row.kind in allowed and row.service_id and row.item_id
         ]
-        if not rows and not favorite:
-            album = LiteFrame._open_service_album_row(
-                SessionId.SPOTIFY, self.navigator.sessions[SessionId.SPOTIFY]
-            )
-            if album is not None:
-                rows = [album]
         if not rows:
             self.announcer.say(
                 "Do Ulubionych Spotify wybierz utwór albo odcinek"
@@ -38053,7 +38086,7 @@ class LiteFrame(wx.Frame):
 
     def _choose_matched_playlist(
         self, service: str, rows: tuple,
-        *, origin=None, focus=None, announce=None, finished=None,
+        *, origin=None, focus=None, announce=None, finished=None, still_selected=None,
     ) -> None:
         """One destination picker for reviewed text, recognition and Apple Music."""
         finished = finished or (lambda: None)
@@ -38143,23 +38176,35 @@ class LiteFrame(wx.Frame):
             if origin is not None and not LiteFrame._search_dialog_alive(origin):
                 release()
                 return
+            if still_selected is not None and not still_selected():
+                release()
+                announce("Wybór się zmienił. Niczego nie zapisano.")
+                return
             selected = set(remembered_destination_ids(self.state, scope))
             choices = [
                 SpotifyPlaylistChoice(
                     item.destination_id, item.name, item.accessible_label,
-                    selected=item.destination_id in selected,
+                    selected=still_selected is None and item.destination_id in selected,
                 )
                 for item in cache.snapshot(scope)
             ]
             with SpotifyPlaylistDialog(
                 parent, choices=choices, target_label=target_label, provider=provider,
             ) as dialog:
-                if dialog.ShowModal() != wx.ID_OK:
-                    focus()
-                    release()
-                    return
-                targets, new_playlists = dialog.selected_playlist_ids, dialog.new_playlists
+                confirmed = dialog.ShowModal() == wx.ID_OK
+                if confirmed:
+                    targets, new_playlists = dialog.selected_playlist_ids, dialog.new_playlists
+            if origin is not None and not LiteFrame._search_dialog_alive(origin):
+                release()
+                return
             focus()
+            if not confirmed or (still_selected is not None and not still_selected()):
+                release()
+                return
+            if not targets and not new_playlists:
+                release()
+                announce("Nie wybrano playlisty. Niczego nie zapisano.")
+                return
             announce(f"Zapisuję wybrane pozycje w {provider}.")
             self.runner.submit(
                 "matched-playlist-save", lambda: save(targets, new_playlists), saved, failure,
@@ -41078,6 +41123,12 @@ class LiteFrame(wx.Frame):
         text = LiteFrame._soloist_status_text(self, text, status)
         if status.get("playing") or status.get("paused"):
             text = LiteFrame._with_audio_parameters(text, status)
+        fallback = "Spotify Soloist, parametry strumienia niedostępne"
+        if payload_session == "spotify" and text.startswith(fallback) and status.get("playing"):
+            manager = getattr(self, "_spotify_soloist_manager", None)
+            report = manager.decoder_report() if manager else ""
+            if report:
+                text = report + " " + text.removeprefix(fallback).lstrip(", ")
         bar = getattr(self, "status_bar", None)
         if bar is not None:
             bar.show(text)
@@ -43295,7 +43346,7 @@ class LiteFrame(wx.Frame):
             change_membership=self._change_recognition_membership,
             playlist_proposal=self._recognition_track_proposal if can_resolve_playlists else None,
             save_track=self._save_recognized_track if can_resolve_playlists else None,
-            add_track_to_playlist=self._choose_matched_playlist if can_resolve_playlists else None,
+            choose_playlist=self._choose_matched_playlist if can_resolve_playlists else None,
             clip_info=lambda token: self.client.radio_recognition_clip_info(token),
             clip_save=lambda token, first, last, path, save_format:
                 self.client.save_radio_recognition_clip(token, first, last, path, save_format),
@@ -43348,11 +43399,9 @@ class LiteFrame(wx.Frame):
             session_id, row,
             remote_kind="spotifyCatalog" if session_id is SessionId.SPOTIFY else "tidalCatalog",
         )
-        self._complete_remote_search_result_action(
-            [entry],
-            SearchResultAction.FAVORITE if favorite else SearchResultAction.LIBRARY,
-            announce=announce,
-        )
+        change = (self._change_spotify_search_result_membership if session_id is SessionId.SPOTIFY
+                  else self._change_tidal_search_result_membership)
+        change([entry], favorite=favorite, add=True, announce=announce)
 
     def _resolve_recognition_match(self, entry: dict, service: str) -> dict | None:
         """Resolve one exact public/catalogue identity only on user request."""
@@ -43479,9 +43528,16 @@ class LiteFrame(wx.Frame):
             self._sync_views()
             open_album()
 
+        def open_known_album() -> None:
+            # One confirmed edition is still a valid parent when the catalogue fails.
+            apply = (self.navigator.apply_spotify_container if service == SPOTIFY
+                     else self.navigator.apply_tidal_container)
+            apply(artist_intent, f"{artist_name}, znany album", [])
+            open_album_after_artist()
+
         if service == SPOTIFY:
             album_intent = OpenSpotifyContainer(
-                item_id=f"{track.item_id}:recognized-album",
+                item_id=album_item_id,
                 service_id=album_id,
                 title=album_title,
                 kind="album",
@@ -43491,19 +43547,22 @@ class LiteFrame(wx.Frame):
                 preferred_track_service_id=track.service_id,
             )
             open_album = lambda: self._open_spotify_container(album_intent)
-            if action.entity == "album" and artist_id and artist_name:
-                self._open_spotify_container(OpenSpotifyContainer(
+            if artist_id and artist_name:
+                artist_intent = OpenSpotifyContainer(
                     item_id=f"recognition:spotify:artist:{artist_id}:albums",
                     service_id=artist_id,
                     title=artist_name,
                     kind="artist",
                     section="albums",
-                ), after_open=open_album_after_artist, on_failure=open_album)
+                )
+                self._open_spotify_container(
+                    artist_intent, after_open=open_album_after_artist, on_failure=open_known_album,
+                )
             else:
                 open_album()
         else:
             album_intent = OpenTidalContainer(
-                item_id=f"{track.item_id}:recognized-album",
+                item_id=album_item_id,
                 service_id=album_id,
                 title=album_title,
                 kind="album",
@@ -43513,14 +43572,17 @@ class LiteFrame(wx.Frame):
                 preferred_track_service_id=track.service_id,
             )
             open_album = lambda: self._open_tidal_container(album_intent)
-            if action.entity == "album" and artist_id and artist_name:
-                self._open_tidal_container(OpenTidalContainer(
+            if artist_id and artist_name:
+                artist_intent = OpenTidalContainer(
                     item_id=f"recognition:tidal:artist:{artist_id}:albums",
                     service_id=artist_id,
                     title=artist_name,
                     kind="artist",
                     artist_section="albums",
-                ), after_open=open_album_after_artist, on_failure=open_album)
+                )
+                self._open_tidal_container(
+                    artist_intent, after_open=open_album_after_artist, on_failure=open_known_album,
+                )
             else:
                 open_album()
 

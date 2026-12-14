@@ -320,7 +320,7 @@ def test_new_playlist_dialog_prepares_clear_selected_row_and_instruction() -> No
         def ShowModal(self) -> int:
             return gui.wx.ID_OK
 
-    dialog = object.__new__(SpotifyPlaylistDialog)
+    dialog = SimpleNamespace()
     dialog._temporary_counter = 0
     dialog._choices = []
     dialog.status = object()

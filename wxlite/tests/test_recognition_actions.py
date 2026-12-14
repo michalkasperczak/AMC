@@ -117,38 +117,83 @@ def test_recognized_match_rejects_other_album_and_ambiguous_editions() -> None:
     assert select_catalog_match(unknown_album, editions) is None
 
 
-def test_recognized_shortcuts_mutate_selected_service_without_opening_it() -> None:
+def test_recognized_shortcuts_use_the_displayed_recording_in_both_profiles(monkeypatch):
+    from amc_wx_lite.release_profile import TEST_PROFILE, PUBLIC_PROFILE
+    from amc_wx_lite.music_playlist_import import TrackProposal, TrackRequest
+    from amc_wx_lite.recognition_actions import write_commands
+    from amc_wx_lite.shortcuts import Chord
     calls = []
-    for service in (SPOTIFY, TIDAL):
-        action = next(item for item in quick_actions(_entry(), service)
-                      if item.service == service and item.entity == "track")
-        match = match_from_row(service, _spotify_row())
-        window = SimpleNamespace(
-            _selected_action=lambda: action,
-            _entry=_entry(), _closing=False,
-            _set_status=lambda message: calls.append(("status", message)),
-            _membership_status=lambda message: calls.append(("confirmed", message)),
-            _resolve_action=lambda _entry, _action, ready, _failed: ready(match),
-            _change_membership_action=lambda selected, resolved, **options:
-                calls.append((selected.service, resolved["serviceId"],
-                              options["favorite"])),
-        )
-        RecognitionActionsWindow._change_membership(window, favorite=False)
-        RecognitionActionsWindow._change_membership(window, favorite=True)
-    assert calls == [
-        (SPOTIFY, "track-1", False), (SPOTIFY, "track-1", True),
-        (TIDAL, "track-1", False), (TIDAL, "track-1", True),
-    ]
+    for profile in (TEST_PROFILE, PUBLIC_PROFILE):
+        monkeypatch.setattr(gui_module, "current_profile", lambda: profile)
+        for service in (SPOTIFY, TIDAL):
+            action = next(item for item in quick_actions(_entry(), service)
+                          if item.service == service and item.entity == "track")
+            track = _spotify_row()
+            proposal = TrackProposal(TrackRequest.recognized(_entry()), (track,), track)
+            window = SimpleNamespace(
+                _selected_action=lambda: action, _closing=False, _track_choice=None,
+                actions=SimpleNamespace(GetSelection=lambda: 0),
+                _playlist_proposal=lambda *_: proposal, _playlist_proposals={service: proposal},
+                _membership_status=lambda text: None,
+                _set_status=lambda text: calls.append(text),
+                _save_track_action=lambda target, row, **kw: calls.append((target, "U", row)),
+                _choose_playlist=lambda target, rows, **kw: calls.append((target, "P", rows[0])),
+                _change_membership_action=lambda cmd, match, **kw: calls.append(
+                    (cmd.service, "L", match["albumServiceId"])),
+            )
+            for name in ("_write_commands", "_request_save", "_choose_track_to_save",
+                         "_save_proposed_track"):
+                setattr(window, name, getattr(RecognitionActionsWindow, name).__get__(window))
+            commands = window._write_commands()
+            assert [c.shortcut for c in commands] == ["Ctrl+Shift+L","Ctrl+Shift+U","Ctrl+Shift+P"]
+            assert all(c.label and service.upper() in c.label.upper() for c in commands)
+            monkeypatch.setattr(gui_module, "chord_from_event", lambda event: event)
+            for key in ("L", "U", "P"):
+                RecognitionActionsWindow._on_key(window, Chord(key, ctrl=True, shift=True))
+            assert calls[-3:] == [(service, "L", "album-1"), (service, "U", track), (service, "P", track)]
+            for entity in ("album", "artist"):
+                from dataclasses import replace
+                selected = replace(action, entity=entity)
+                assert [c.shortcut for c in write_commands(selected, playlist=True)] == ["Ctrl+Shift+L"]
+            assert not write_commands(replace(action, service=APPLE_MUSIC), playlist=True)
+            window._playlist_proposals.clear()
+            window._request_save(commands[-1])
+            assert "wyszukiwanie" in calls[-1]
+            window._playlist_proposals[service] = TrackProposal(proposal.request, (), None)
+            window._request_save(commands[0])
+            assert "Niczego nie zapisano" in calls[-1]
+
+
+def test_history_rechecks_target_before_writing_and_never_toggles():
+    from amc_wx_lite.music_playlist_import import TrackProposal, TrackRequest
+    current = [_entry()]
+    results, pending = [], []
+    track = _spotify_row()
+    proposal = TrackProposal(TrackRequest.recognized(current[0]), (track,), track)
+    dialog = SimpleNamespace(
+        _selected_entry=lambda: current[0], _closing=False, _actions_window=None,
+        _default_service=SPOTIFY, _internal_services=(SPOTIFY,), _playlist_proposal=lambda *_: proposal,
+        _set_status=lambda text: None, _membership_status=lambda text: None,
+        _submit=lambda name, work, done, failed: pending.append(lambda: done(work())),
+        _change_membership_action=lambda cmd, match, **kw: results.append(kw["favorite"]),
+    )
+    dialog._history_commands = RadioRecognitionHistoryDialog._history_commands.__get__(dialog)
+    for command in dialog._history_commands():
+        RadioRecognitionHistoryDialog._save_from_history(dialog, command)
+        current[0] = dict(current[0])
+        pending.pop()()
+        RadioRecognitionHistoryDialog._save_from_history(dialog, command)
+        pending.pop()()
+    assert results == [False, True]
 
 
 def test_recognized_collection_command_uses_confirmed_search_mutation() -> None:
     calls = []
-    frame = SimpleNamespace(
-        _complete_remote_search_result_action=lambda entries, action, **options:
-            calls.append((entries[0].session_id, entries[0].row.kind,
-                          entries[0].row.service_id, action.name,
-                          options["announce"])),
-    )
+    def record(entries, *, favorite, add, announce):
+        calls.append((entries[0].session_id, entries[0].row.kind,
+                      entries[0].row.service_id, favorite, add, announce))
+    frame = SimpleNamespace(_change_spotify_search_result_membership=record,
+                            _change_tidal_search_result_membership=record)
     say = lambda message: calls.append(("spoken", message))
     for service, session in ((SPOTIFY, SessionId.SPOTIFY),
                              (TIDAL, SessionId.TIDAL)):
@@ -162,8 +207,8 @@ def test_recognized_collection_command_uses_confirmed_search_mutation() -> None:
             frame, action, match, favorite=True, announce=say
         )
         assert calls[-2:] == [
-            (session, "album", "album-1", "LIBRARY", say),
-            (session, "track", "track-1", "FAVORITE", say),
+            (session, "album", "album-1", False, True, say),
+            (session, "track", "track-1", True, True, say),
         ]
 
 
@@ -407,44 +452,70 @@ def test_apple_music_context_action_uses_same_copy_and_search_fallback() -> None
     assert spoken == ["Skopiowano link wyszukiwania Apple Music"]
 
 
-def test_named_track_action_selects_exact_track_in_album_without_playing() -> None:
+def test_track_proposal_opens_edition_and_returns_to_artist_without_reloading():
+    from dataclasses import replace
+    from amc_wx_lite.shortcuts import Chord, resolve
     for service, session in ((SPOTIFY, SessionId.SPOTIFY), (TIDAL, SessionId.TIDAL)):
-        match = match_from_row(service, _spotify_row())
-        action = next(item for item in quick_actions(_entry(), service)
-                      if item.service == service and item.entity == "track")
-        calls = []
-        navigator = Navigator()
-        state = navigator.sessions[session]
-        state.model.replace([Row("library", "Moja biblioteka", "folder")])
-        exact = Row("album-track", "Kto Dał Nam Deszcz (1980)", "track",
-                    service_id="track-1", service_kind="track")
-        other = Row("other", exact.title, "track", service_id="track-2", service_kind="track")
-        apply_container = (
-            navigator.apply_spotify_container if service == SPOTIFY
-            else navigator.apply_tidal_container
-        )
+        for path in ("Back", "Escape", "relation", "failed_artist"):
+            nav = Navigator()
+            nav.active = session
+            nav.session.model.replace([Row("root", "Biblioteka", "folder")])
+            hit = _spotify_row()
+            match = match_from_row(service, hit)
+            action = next(a for a in quick_actions(_entry(), service)
+                          if a.service == service and a.entity == "track")
+            apply = nav.apply_spotify_container if service == SPOTIFY else nav.apply_tidal_container
+            calls = []
 
-        def opened(intent):
-            calls.append(intent)
-            apply_container(intent, "Pasujący album", [other, exact],
-                            preferred_id=intent.preferred_id)
+            def open_container(intent, *, after_open=None, on_failure=None):
+                calls.append(intent.kind)
+                if intent.kind == "artist":
+                    if path == "failed_artist":
+                        on_failure()
+                        return
+                    apply(intent, "Albumy", [
+                        Row("other", "Inne wydanie", "album", service_id="another"),
+                        Row("edition", "Wydanie", "album", service_id=hit.related_album_service_id),
+                    ])
+                    after_open()
+                else:
+                    apply(intent, "Album", [
+                        replace(hit, item_id="wrong", service_id="other-recording"),
+                        replace(hit, item_id="correct", related_album_service_id=None,
+                                related_album_title=None),
+                    ], preferred_id=intent.preferred_id)
 
-        frame = SimpleNamespace(
-            navigator=navigator,
-            options=SimpleNamespace(session_order=(SessionId.FILES, session)),
-            announcer=SimpleNamespace(say=lambda message: calls.append(message)),
-            _switch_session=lambda value, *, initialize_if_empty: (
-                calls.append((value, initialize_if_empty)), navigator.switch_session(value)
-            ),
-            _open_spotify_container=opened,
-            _open_tidal_container=opened,
-        )
-        LiteFrame._show_recognition_match_in_amc(frame, action, match)
-        assert calls[0] == (session, False)
-        assert len(calls) == 2 and calls[1].service_id == "album-1"
-        assert calls[1].preferred_track_service_id == "track-1"
-        assert state.model.selected_row is exact
-        assert not state.now_playing_id
+            frame = SimpleNamespace(
+                options=SimpleNamespace(session_order=(session,)), navigator=nav,
+                _switch_session=lambda *args, **kw: None, _sync_views=lambda: None,
+                _open_spotify_container=open_container, _open_tidal_container=open_container,
+                _transient_preview_return=object(), _run=lambda result: None,
+            )
+            LiteFrame._show_recognition_match_in_amc(frame, action, match)
+            assert frame._transient_preview_return is None
+            assert nav.session.model.selected_row.item_id == "correct"
+            relation = nav.spotify_relations if service == SPOTIFY else nav.tidal_relations
+            activate = nav.activate_spotify_relation if service == SPOTIFY else nav.activate_tidal_relation
+            choices = relation()[0].choices
+            labels, names, links = gui_module.relation_destination_details(
+                choices, service=service, detailed_hints=False)
+            assert hit.related_album_title in labels[0] and "liście albumów" in labels[0]
+            assert "album-1" not in labels[0]
+            assert names[0] == hit.related_album_title
+            if path == "relation":
+                activate(choices[0])
+            else:
+                key = "Back" if path == "failed_artist" else path
+                command = resolve(Chord(key), player_view=False, radio_session=False,
+                                  spotify_session=service == SPOTIFY, tidal_session=service == TIDAL)
+                LiteFrame._dispatch(frame, command)
+            assert nav.session.model.selected_row.service_id == hit.related_album_service_id
+            assert activate(choices[0])
+            assert nav.session.model.selected_row.service_id == hit.related_album_service_id
+            assert calls == ["artist", "album"]
+            nav.go_to_parent()
+            assert nav.session.model.selected_row.item_id == "root"
+
 
 def test_direct_album_handoff_does_not_start_competing_root_load() -> None:
     action = next(

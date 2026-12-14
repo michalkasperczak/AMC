@@ -191,15 +191,15 @@ def test_global_stop_recordings_has_one_contract_in_every_session() -> None:
 
 def test_recognition_history_has_one_contract_in_every_session() -> None:
     expected = (
-        "Pokaż rozpoznane utwory. Fokus zaczyna na liście; Tab przechodzi "
-        "do filtra stacji, Shift+Tab wraca do utworów. Enter otwiera utwór, "
-        "Ctrl+Enter otwiera album. Prawa strzałka pokazuje propozycje "
-        "Spotify i TIDAL. Otwórz propozycję utworu, aby zaznaczyć go na "
-        "liście albumu. Możesz też skopiować link Apple Music. "
-        "W AMC Test Ctrl+Shift+L zmienia Bibliotekę albumu, Ctrl+Shift+U Ulubione utworu "
-        "Spotify lub TIDAL; Ctrl+Shift+C kopiuje dokładny albo nazwany link wyszukiwania. "
-        "Menu propozycji pozwala zapisać utwór w Bibliotece lub dodać go "
-        "do playlisty Spotify albo TIDAL. Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
+        "Pokaż rozpoznane utwory. Tab przechodzi do filtra, Shift+Tab wraca. Prawa strzałka "
+        "pokazuje propozycje usług. W Spotify i TIDAL Enter na propozycji utworu otwiera album "
+        "na tym nagraniu. Ctrl+Enter w historii otwiera album domyślnej usługi. W historii i na"
+        " propozycjach Ctrl+Shift+L dodaje cały album lub wskazanego wykonawcę do Biblioteki, "
+        "Ctrl+Shift+U dodaje utwór do Ulubionych. Te skróty niczego tu nie usuwają. Na "
+        "propozycji utworu Ctrl+Shift+P otwiera wybór playlisty. Przy kilku dopasowaniach "
+        "wybierz nagranie i naciśnij Enter. Escape anuluje wybór. W otwartym albumie Backspace "
+        "lub Escape wraca do albumów wykonawcy, jeśli są dostępne. Ctrl+Shift+C kopiuje łącze. "
+        "Dostępny fragment radia można odsłuchać i zapisać jako WAV lub MP3"
     )
     chord = Chord("S", ctrl=True, alt=True)
     for session in SessionId:
@@ -284,7 +284,7 @@ def test_ctrl_f5_has_one_precise_contextual_contract_on_every_surface() -> None:
         SessionId.SPOTIFY: (
             Action.SESSION_CONFIGURE_CURRENT,
             "Konto Spotify",
-            "Otwórz konto Spotify, zapisz lub skopiuj Client ID, zaloguj albo wyloguj konto oraz skonfiguruj odtwarzacz Soloist",
+            "Otwórz konto Spotify, zapisz lub skopiuj Client ID, zaloguj albo wyloguj konto oraz skonfiguruj odtwarzacz Soloist i sprawdź ostatni odczyt dekodera",
             "spotify_session",
         ),
         SessionId.TIDAL: (
@@ -529,7 +529,7 @@ def test_spotify_playlist_command_matches_palette_and_contextual_keyboard_help()
     assert "Dodaj do playlist Spotify lub utwórz playlistę" in message
     assert "Ctrl+Shift+P" in message
     assert dict(describe("Spotify"))["Ctrl+Shift+P"] == (
-        "Dodaj do playlist Spotify lub utwórz playlistę. Polecenie działa także na pasujących wynikach wyszukiwania. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
+        "Dodaj do playlist Spotify lub utwórz playlistę. Polecenie działa także na pasujących wynikach wyszukiwania i propozycjach utworów po Ctrl+Alt+S i prawej strzałce. Litery wybierają nazwę, Enter dodaje do wskazanej playlisty, a Spacja pozwala zaznaczyć kilka celów. Ostatni potwierdzony wybór jest zapamiętywany"
     )
 
 
@@ -571,3 +571,20 @@ def test_radio_browser_has_one_english_command_name() -> None:
         assert palette.shortcut == "Ctrl+F5"
     finally:
         i18n.configure(previous_language)
+
+
+def test_profile_menus_hide_foreign_radio_actions_and_preserve_bookmark_names(monkeypatch):
+    for profile in ("test", "public"):
+        monkeypatch.setenv("AMC_RELEASE_PROFILE", profile)
+        for session in SessionId:
+            for player in (False, True):
+                menus = menu_model.menus_for_session(session, player_view=player)
+                for menu in menus:
+                    assert menu.items and not menu.items[0].is_separator and not menu.items[-1].is_separator
+                    assert not any(a.is_separator and b.is_separator for a,b in zip(menu.items,menu.items[1:]))
+                    if session is not SessionId.RADIO:
+                        assert not any(i.needs_radio_session for i in menu.items)
+                if session is not SessionId.RADIO:
+                    for command in entries_for_session(session, player_view=player):
+                        if command.action in (Action.ADD_BOOKMARK, Action.ADD_NAMED_BOOKMARK):
+                            assert "nagrania" not in command.name
