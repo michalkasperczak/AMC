@@ -12,6 +12,7 @@ import threading
 from typing import Callable
 
 from . import i18n
+from . import tandem_outputs as tandem
 from .airplay_adapter import AirPlayDevice, AirPlayUnavailable
 from .cast_session import UNHANDLED
 from .mirror_airplay import MirrorAirPlayRouter
@@ -100,9 +101,9 @@ class PrimaryAirPlayRouter:
             return {"name": i18n.tr("cast.local")}
         previous = self.routes.get(session)
         if previous is not None and previous.device.device_id == device_id:
-            return {"name": "AirPlay: " + previous.device.name}
+            return {"name": tandem.display(previous.device)}
         try:
-            devices = self.devices(refresh=True)
+            devices = self.devices(refresh=not device_id.startswith(tandem.PREFIX))
         except Exception:
             raise AirPlayUnavailable(i18n.tr("mirror.airplayDiscoveryFailed")) from None
         device = next((item for item in devices if item.device_id == device_id), None)
@@ -136,10 +137,12 @@ class PrimaryAirPlayRouter:
                 self.stream.enable(session, device_id,
                                    volume=0 if muted else volume)
             self.routes[session] = state
-            return {"name": "AirPlay: " + device.name}
+            return {"name": tandem.display(device)}
         except Exception:
             if muted_for_selection:
                 self._restore_local(session, state)
+            if device_id.startswith(tandem.PREFIX):
+                raise AirPlayUnavailable("Nie udało się połączyć z " + device.name) from None
             raise AirPlayUnavailable(i18n.tr(
                 "airplay.primary.startFailed", name=device.name)) from None
 

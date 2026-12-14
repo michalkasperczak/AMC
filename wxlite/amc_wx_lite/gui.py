@@ -103,6 +103,7 @@ from .post_update_playback import normalize_snapshot
 from .collation import HostCollation
 from .cast_dialog import CastDeviceDialog
 from .mirror_dialog import MirrorDeviceDialog
+from . import tandem_outputs as tandem
 from .cast_session import CAST_SESSIONS, cast_action_available, cast_session_available
 from .network_output_cycle import adjacent_target_id
 from .cast_protocol import CastError
@@ -39046,7 +39047,7 @@ class LiteFrame(wx.Frame):
         def prepared(snapshot) -> None:
             if not is_current():
                 return
-            devices = snapshot["devices"]
+            devices = tandem.preferred(self, snapshot["devices"])
             information = snapshot["information"]
             selected = client.network_selected_target_id(session.value)
             with CastDeviceDialog(self, session_options.session_display_name(session), devices, selected) as dialog:
@@ -39069,6 +39070,7 @@ class LiteFrame(wx.Frame):
             def applied(payload: dict) -> None:
                 if not is_current():
                     return
+                tandem.remember(self, device_id)
                 self.announcer.say(i18n.tr("cast.selected", name=(
                     i18n.tr("cast.local") if device_id is None else payload.get("name", i18n.tr("cast.devices")))))
                 if payload.get("warning"):
@@ -39109,7 +39111,7 @@ class LiteFrame(wx.Frame):
         def prepared(snapshot) -> None:
             if not is_current():
                 return
-            devices = snapshot["devices"]
+            devices = tandem.preferred(self, snapshot["devices"])
             information = snapshot["information"]
             if session is SessionId.TIDAL and (
                     not getattr(self, "_tidal_native_has_playback", False)
@@ -39138,6 +39140,7 @@ class LiteFrame(wx.Frame):
                 if target_id is None:
                     self.announcer.say(payload.get("warning") or i18n.tr("mirror.stopped"))
                 else:
+                    tandem.remember(self, target_id)
                     self.announcer.say(i18n.tr("mirror.started", name=payload["name"]))
                     if payload.get("warning"):
                         self.announcer.say(str(payload["warning"]))
@@ -39262,8 +39265,27 @@ class LiteFrame(wx.Frame):
             native_tidal=session is SessionId.TIDAL,
         )
 
-        def prepared(payload: dict) -> None:
+        use_network = session.value in CAST_SESSIONS and hasattr(client, "network_output_snapshot")
+
+        def load():
+            payload = client.audio_outputs(previous_device_id, session.value)
+            if not use_network:
+                return payload, (), None
+            try:
+                snapshot = client.network_output_snapshot(session.value)
+                return payload, snapshot["devices"], client.network_selected_target_id(session.value)
+            except Exception:
+                return payload, (), client.network_selected_target_id(session.value)
+
+        def prepared(data) -> None:
+            if self.navigator.active is not session or self.client is not client:
+                return
+            payload, receivers, active = data
             choices = choices_from_payload(payload)
+            receivers = tandem.preferred(self, receivers)
+            network = {item.device_id: item for item in receivers}
+            choices = tuple(choices) + tuple(AudioOutputChoice(d.device_id, d.label,
+                                     getattr(d, "available", True)) for d in receivers)
             if not choices:
                 self.announcer.say("Nie udało się odczytać urządzeń audio")
                 return
@@ -39271,7 +39293,7 @@ class LiteFrame(wx.Frame):
                 self,
                 session_name,
                 choices,
-                previous_device_id,
+                active or previous_device_id,
             )
             selected: AudioOutputChoice | None = None
             try:
@@ -39280,7 +39302,24 @@ class LiteFrame(wx.Frame):
             finally:
                 dialog.Destroy()
             self._restore_focus_after_dialog()
-            if selected is None:
+            if selected is None or self.navigator.active is not session or self.client is not client:
+                return
+            if selected.device_id in network or active:
+                if not selected.available:
+                    self.announcer.say("Urządzenie jest niedostępne.")
+                    return
+                target = selected.device_id if selected.device_id in network else None
+                def applied(result):
+                    if self.navigator.active is not session or self.client is not client:
+                        return
+                    if target is None:
+                        self._apply_audio_output_choice(client, session, session_name, previous_device_id, selected)
+                    else:
+                        tandem.remember(self, target)
+                        self.announcer.say(result.get("name") or selected.label)
+                        self._refresh_status()
+                self.runner.submit("audio-network", lambda: client.select_network_output(session.value, target),
+                                   applied, lambda error: self.announcer.say("Nie udało się przełączyć wyjścia."))
                 return
             self._apply_audio_output_choice(
                 client,
@@ -39290,9 +39329,11 @@ class LiteFrame(wx.Frame):
                 selected,
             )
 
+        if use_network:
+            self.announcer.say("Wyszukiwanie urządzeń audio")
         self.runner.submit(
             "audio-output-list",
-            lambda: client.audio_outputs(previous_device_id, session.value),
+            load,
             prepared,
             lambda error: self.announcer.say(
                 f"Nie udało się odczytać urządzeń audio: {error}"

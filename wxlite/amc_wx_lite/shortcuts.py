@@ -641,15 +641,15 @@ _STATIC_COMMAND_PRESENTATIONS: dict[Action, CommandPresentation] = {
     ),
     Action.CAST_SESSION: CommandPresentation(
         Action.CAST_SESSION,
-        "Wyjście bezprzewodowe (Cast lub AirPlay)…",
-        "Wybierz jedno główne wyjście bieżącej sesji: komputer, Google Cast lub AirPlay; lista oznacza wybrany cel, a dostępność zależy od źródła i odbiornika",
+        "Wyjście bezprzewodowe (Cast, AirPlay lub UPnP)…",
+        "Wybierz jedno główne wyjście bieżącej sesji: komputer, Google Cast, AirPlay lub UPnP; lista oznacza wybrany cel, a dostępność zależy od źródła i odbiornika",
         "Shift+C",
-        "Wyjście &bezprzewodowe: Cast lub AirPlay…",
+        "Wyjście &bezprzewodowe: Cast, AirPlay lub UPnP…",
     ),
     Action.MIRROR_SESSION: CommandPresentation(
         Action.MIRROR_SESSION,
         "Dublowanie dźwięku (Mirror)…",
-        "Wybierz dodatkowe wyjście lokalne, Google Cast albo AirPlay dla Plików, Radia, Podcastów, Radio Archiwisty lub natywnego TIDAL; lista oznacza wybrany cel, może być opóźnienie",
+        "Wybierz dodatkowe wyjście lokalne, Google Cast, AirPlay lub UPnP dla Plików, Radia, Podcastów, Radio Archiwisty lub natywnego TIDAL; Spacja zaznacza do ośmiu odbiorników AirTandem, Enter zatwierdza. Możliwe opóźnienia",
         "Shift+M",
         "Dublowanie dźwięku (&Mirror)…",
     ),
@@ -3336,7 +3336,7 @@ def _help_entries() -> list[tuple[str, str, Action]]:
             "zależnie od możliwości sesji"
         ),
         Action.SELECT_AUDIO_OUTPUT: (
-            "Wybierz urządzenie audio dla bieżącej sesji"
+            "Wybierz urządzenie audio dla bieżącej sesji, także bezprzewodowe, jeśli obsługiwane"
         ),
         Action.CAST_SESSION: _STATIC_COMMAND_PRESENTATIONS[Action.CAST_SESSION].description,
         Action.MIRROR_SESSION: _STATIC_COMMAND_PRESENTATIONS[Action.MIRROR_SESSION].description,
@@ -3678,7 +3678,7 @@ def describe_action(
         tidal_labels = {
             Action.QUEUE_NEXT: "Przejdź do następnego utworu TIDAL",
             Action.QUEUE_PREVIOUS: "Przejdź do poprzedniego utworu TIDAL",
-            Action.SELECT_AUDIO_OUTPUT: "Wybierz lokalne wyjście dźwięku dla utworu TIDAL w AMC",
+            Action.SELECT_AUDIO_OUTPUT: "Wybierz wyjście lokalne lub bezprzewodowe dla utworu TIDAL w AMC",
             Action.SEEK_INPUT_TIME: "Skocz do czasu utworu TIDAL. Okno podaje pozycję i całkowity czas trwania",
             Action.SEEK_INPUT_PERCENT: "Skocz do procentu utworu TIDAL. Okno podaje bieżący procent odtwarzania",
             Action.TRACK_START: "Przejdź na początek utworu TIDAL w AMC",

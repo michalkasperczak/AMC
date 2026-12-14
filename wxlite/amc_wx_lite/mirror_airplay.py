@@ -16,6 +16,7 @@ from .airplay_adapter import AirPlayDevice, AirPlayUnavailable, close_airplay_re
 from .airplay_alac_compat import needs_alac, stream_file
 from .airplay_pcm import pcm_pipe
 from . import i18n
+from . import tandem_outputs as tandem
 from .mirror_core import MIRROR_SESSIONS, PLAY_OPERATIONS
 from .network_audio import play_session, source_for_session, retire_displaced_mirrors
 
@@ -63,7 +64,14 @@ class MirrorAirPlayRouter:
         if not Path(self.ffmpeg).is_file():
             return ()
         if self._devices is None or refresh:
-            self._devices = tuple(asyncio.run(self.discover()))
+            try:
+                self._devices = tuple(asyncio.run(self.discover()))
+            except Exception:
+                if self.discover is not discover_airplay_devices or not tandem.scan(refresh):
+                    raise
+                self._devices = ()
+            if self.discover is discover_airplay_devices:
+                self._devices += tandem.scan(refresh)
         return self._devices
 
     def selected_device_id(self, session: str) -> str | None:
@@ -143,7 +151,12 @@ class MirrorAirPlayRouter:
 
         def run() -> None:
             try:
-                asyncio.run(self._stream(route, position))
+                if route.device.device_id.startswith(tandem.PREFIX):
+                    if route.stopped:
+                        return
+                    asyncio.run(tandem.stream(route, position, ffmpeg_command))
+                else:
+                    asyncio.run(self._stream(route, position))
             except asyncio.CancelledError:
                 pass
             except Exception as error:
@@ -153,7 +166,7 @@ class MirrorAirPlayRouter:
                     self.routes.pop(session, None)
                     if self.event is not None:
                         self.event("mirror.failed", {"sessionId": session,
-                                                     "message": "Utracono AirPlay; odtwarzanie lokalne trwa dalej"})
+                                                     "message": "Utracono dodatkowe wyjście. Odtwarzanie lokalne trwa dalej."})
             finally:
                 route.ready.set()
         route.worker = threading.Thread(target=run, name="AMC AirPlay", daemon=True)
@@ -165,6 +178,8 @@ class MirrorAirPlayRouter:
             route.stop()
             if isinstance(route.error, AirPlayUnavailable):
                 raise route.error
+            if route.device.device_id.startswith(tandem.PREFIX):
+                raise AirPlayUnavailable("Nie udało się przesłać dźwięku do " + route.device.name) from None
             raise AirPlayUnavailable(i18n.tr("mirror.airplayPlaybackFailed", name=route.device.name)) from None
 
     def enable(self, session: str, device_id: str, *, volume: int | None = None) -> dict:
@@ -173,10 +188,10 @@ class MirrorAirPlayRouter:
         previous = self.routes.get(session)
         if previous and previous.device.device_id == device_id:
             return {"name": previous.device.name, "synchronized": False}
-        device = next((item for item in self.devices(refresh=True) if item.device_id == device_id), None)
+        device = tandem.group(device_id, self.devices(refresh=False if device_id.startswith(tandem.PREFIX) else True))
         if device is None:
             raise RuntimeError("Nie znaleziono wybranego odbiornika AirPlay")
-        if any(key != session and route.device.device_id == device_id
+        if any(key != session and tandem.overlaps(route.device.device_id, device_id)
                for key, route in self.routes.items()):
             raise RuntimeError("Odbiornik AirPlay jest już używany przez AMC")
         status = self.native("transport.status", {"sessionId": session})
@@ -230,7 +245,7 @@ class MirrorAirPlayRouter:
             self.disable(session)
             if self.event is not None:
                 self.event("mirror.failed", {"sessionId": session,
-                                             "message": "Utracono AirPlay; odtwarzanie lokalne trwa dalej"})
+                                             "message": "Utracono dodatkowe wyjście. Odtwarzanie lokalne trwa dalej."})
 
     def close(self) -> None:
         for session in tuple(self.routes):

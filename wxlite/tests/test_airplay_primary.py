@@ -160,7 +160,7 @@ def test_receiver_failure_on_first_idle_play_restores_local(route):
     native.status.update(source=None, title="", playing=False)
     router.select("radio", "private-one")
     stream.fail = True
-    with pytest.raises(RuntimeError, match="Utracono AirPlay"):
+    with pytest.raises(RuntimeError, match="Utracono połączenie z głośnikiem"):
         router.call("radio.play", {"url": "https://radio.example/next",
                                    "title": "Następna", "volume": 55})
     assert router.selected_device_id("radio") is None

@@ -14,6 +14,8 @@ naszego logu, nie do parsera.
 
 from __future__ import annotations
 
+from . import tandem_outputs as tandem
+
 import json
 import os
 import queue
@@ -467,7 +469,8 @@ class LiteHostClient:
             from .airplay_adapter import _library
             from .airplay_ffmpeg import find_airplay_ffmpeg
             from .airplay_primary import PrimaryAirPlayRouter
-            _library(None)
+            if not tandem.HELPER.is_file():
+                _library(None)
             ffmpeg = find_airplay_ffmpeg()
             if not ffmpeg:
                 raise ValueError(i18n.tr("mirror.airplayNoEncoder"))
@@ -517,9 +520,9 @@ class LiteHostClient:
                                            name=cast_route.device.name), False))
         try:
             choices.extend(NetworkOutputChoice("airplay:" + item.device_id,
-                         "AirPlay: " + item.label)
+                         tandem.display(item))
                          for item in self._primary_airplay_router().devices(refresh=refresh)
-                         if item.device_id not in mirrored_airplay)
+                         if not any(tandem.overlaps(item.device_id, other) for other in mirrored_airplay))
         except ValueError:
             notes.append(i18n.tr("mirror.airplayNoEncoder"))
         except AirPlayUnavailable:
@@ -575,7 +578,7 @@ class LiteHostClient:
             if self.mirror_selected_target_id(session_id) is not None:
                 raise ValueError("Najpierw wyłącz dublowanie dźwięku przez Shift+M")
             if (getattr(self, "_airplay_mirror", None) is not None
-                    and any(route.device.device_id == device_id
+                    and any(tandem.overlaps(route.device.device_id, device_id)
                             for route in self._airplay_mirror.routes.values())):
                 raise ValueError(i18n.tr("airplay.primary.mirrored"))
             router = self._primary_airplay_router()
@@ -663,7 +666,8 @@ class LiteHostClient:
         try:
             from .airplay_adapter import _library
             from .airplay_ffmpeg import find_airplay_ffmpeg
-            _library(None)
+            if not tandem.HELPER.is_file():
+                _library(None)
             ffmpeg = find_airplay_ffmpeg()
             if ffmpeg:
                 if getattr(self, "_airplay_mirror", None) is None:
@@ -672,7 +676,7 @@ class LiteHostClient:
                         self._network_native,
                         ffmpeg, self._on_event)
                 airplay = [MirrorChoice("airplay:" + item.device_id,
-                                        "AirPlay: " + item.label)
+                                        tandem.display(item))
                            for item in self._airplay_mirror.devices(refresh=refresh)
                            if not (getattr(self, "_airplay_primary", None)
                                    and any(state.device.device_id == item.device_id
@@ -742,7 +746,7 @@ class LiteHostClient:
             if self.cast_active(session_id):
                 raise ValueError("Najpierw wybierz Ten komputer przez Shift+C")
             if (getattr(self, "_airplay_primary", None) is not None
-                    and any(state.device.device_id == device_id
+                    and any(tandem.overlaps(state.device.device_id, device_id)
                             for state in self._airplay_primary.routes.values())):
                 from . import i18n
                 raise ValueError(i18n.tr("airplay.primary.alreadyMain"))

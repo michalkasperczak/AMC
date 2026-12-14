@@ -509,7 +509,7 @@ def test_wireless_picker_reopens_with_airplay_selected_and_friendly_names():
                                   "airplay:private-air") as dialog:
                 assert dialog.devices.GetStringSelection() == "AirPlay: Gabinet, wybrane"
                 assert dialog.selected_device_id == "airplay:private-air"
-                assert dialog.devices.GetName() == "Komputer, Google Cast i AirPlay"
+                assert dialog.devices.GetName() == "Komputer, Google Cast, AirPlay i UPnP"
                 assert "private" not in " ".join(dialog.devices.GetStrings())
                 assert not dialog.IsShown()
     finally:

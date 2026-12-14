@@ -160,6 +160,8 @@ class AppAudioFrame(wx.Frame):
             try:
                 sources=labels(msg["sources"])
                 targets=labels(msg["speakers"])
+                from .tandem_outputs import share_scan
+                share_scan(msg)
             except (KeyError,ValueError):
                 self.on_data(gen,"failed")
                 return

@@ -170,7 +170,7 @@ fn selection(line: &str, sources: usize, devices: usize) -> Option<(usize, Vec<u
     idx.dedup();
     Some((app, idx))
 }
-fn run() -> Result<(), ()> {
+fn discover() -> Vec<Target> {
     let wait = Duration::from_secs(3);
     let a = thread::spawn(move || air::discover(wait));
     let c = thread::spawn(move || cast::discover(wait));
@@ -186,32 +186,74 @@ fn run() -> Result<(), ()> {
         .collect();
     targets.retain(|d| airtandem_upnp::is_local(d.address()));
     targets.sort_by_key(Target::label);
-    let mut apps = choices().map_err(|_| ())?;
+    targets
+}
+
+// A rediscovery must match the label, protocol and interface address.
+// Never reuse the numeric index from an earlier scan.
+fn identity(t: &Target) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    (t.address(), t.label()).hash(&mut hash);
+    format!("{:016x}", hash.finish())
+}
+
+fn run(pcm: bool) -> Result<(), ()> {
+    let mut targets = discover();
+    let mut apps = if pcm {
+        vec![]
+    } else {
+        choices().map_err(|_| ())?
+    };
     apps.sort_by_key(|a| a.label().to_lowercase());
     emit(
         json!({"sources":apps.iter().map(|a|a.label()).collect::<Vec<_>>(),
-             "speakers":targets.iter().map(Target::label).collect::<Vec<_>>() }),
+             "keys":targets.iter().map(identity).collect::<Vec<_>>(), "speakers":targets.iter().map(Target::label).collect::<Vec<_>>() }),
     )?;
     let mut line = String::new();
     if io::stdin().read_line(&mut line).map_err(|_| ())? == 0 {
         return Ok(());
     }
-    let (i, ids) = selection(&line, apps.len(), targets.len()).ok_or(())?;
+    let (i, ids) = selection(&line, if pcm { 1 } else { apps.len() }, targets.len()).ok_or(())?;
     let mut addresses = std::collections::HashSet::new();
     if ids.iter().any(|i| !addresses.insert(targets[*i].address())) {
         emit(json!("duplicate"))?;
         return Ok(());
     }
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut cmd = String::new();
-        let _ = io::stdin().lock().read_line(&mut cmd);
-        let _ = tx.send(());
-    });
     let hub = Hub::new();
-    let mut source = match apps.remove(i).start_to(hub.clone()) {
-        Ok(s) => s,
-        Err(_) => return emit(json!("lost")),
+    let mut source = if pcm {
+        let sink = hub.clone();
+        thread::spawn(move || {
+            use std::io::Read;
+            let mut input = io::stdin().lock();
+            // Twenty milliseconds of signed little-endian stereo plus a gain byte.
+            let mut frame = [0u8; 3529];
+            let mut floats = [0f32; 1764];
+            let mut next = Instant::now();
+            while input.read_exact(&mut frame).is_ok() {
+                let gain = f32::from(frame[0].min(100)) / 3276800.0;
+                for (pair, out) in frame[1..].chunks_exact(2).zip(floats.iter_mut()) {
+                    *out = f32::from(i16::from_le_bytes([pair[0], pair[1]])) * gain;
+                }
+                thread::sleep(next.saturating_duration_since(Instant::now()));
+                sink.push(&floats);
+                next =
+                    next.max(Instant::now() - Duration::from_millis(5)) + Duration::from_millis(20);
+            }
+            let _ = tx.send(());
+        });
+        None
+    } else {
+        thread::spawn(move || {
+            let mut cmd = String::new();
+            let _ = io::stdin().lock().read_line(&mut cmd);
+            let _ = tx.send(());
+        });
+        match apps.remove(i).start_to(hub.clone()) {
+            Ok(s) => Some(s),
+            Err(_) => return emit(json!("lost")),
+        }
     };
     let (send, recv) = mpsc::channel();
     for id in ids.iter().rev() {
@@ -233,7 +275,7 @@ fn run() -> Result<(), ()> {
         if rx.try_recv().is_ok() {
             break "stopped";
         }
-        if !source.valid() {
+        if source.as_mut().is_some_and(|s| !s.valid()) {
             break "lost";
         }
         if links.len() != ids.len() {
@@ -267,10 +309,12 @@ fn run() -> Result<(), ()> {
     Ok(())
 }
 fn main() {
-    if std::env::args().nth(1).as_deref() != Some("--session") {
-        return;
-    }
-    if run().is_err() {
+    let pcm = match std::env::args().nth(1).as_deref() {
+        Some("--session") => false,
+        Some("--pcm") => true,
+        _ => return,
+    };
+    if run(pcm).is_err() {
         let _ = emit(json!("failed"));
     }
 }

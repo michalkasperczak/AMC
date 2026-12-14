@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -59,6 +59,7 @@ internal sealed class FfmpegLocalAudioWaveStream : WaveStream
     private readonly string _diagnosticSource;
     private readonly long _length;
     private readonly bool _liveStream;
+    private NetworkPcmBuffer? _networkBuffer;
     private readonly bool _limitMp3Peaks;
     private Process? _process;
     private Stream? _audio;
@@ -316,7 +317,7 @@ internal sealed class FfmpegLocalAudioWaveStream : WaveStream
 
             var read = _liveStream
                 ? ReadLiveFromBuffer(buffer, offset, alignedCount)
-                : _audio.Read(buffer, offset, alignedCount);
+                : _networkBuffer?.Read(buffer, offset, alignedCount) ?? _audio.Read(buffer, offset, alignedCount);
             if (read > 0)
             {
                 _decoderBytesRead += read;
@@ -383,6 +384,14 @@ internal sealed class FfmpegLocalAudioWaveStream : WaveStream
                 // Zywa transmisja: od tej chwili dzwiek zbiera watek do zapasu,
                 // a karta dzwiekowa bierze z zapasu, nie wprost z ffmpeg.
                 if (_liveStream) StartLivePumpLocked();
+                else if (networkSource)
+                {
+                    _networkBuffer = new NetworkPcmBuffer(_audio!, _prefetchedAudio,
+                        WaveFormat.AverageBytesPerSecond, WaveFormat.BlockAlign, position > TimeSpan.Zero);
+                    _decoderBytesRead = 0;
+                    _prefetchedAudio = [];
+                    _prefetchedAudioOffset = 0;
+                }
                 return;
             }
             catch (Exception exception) when (
@@ -746,6 +755,12 @@ internal sealed class FfmpegLocalAudioWaveStream : WaveStream
     private void DisposeDecoderLocked()
     {
         if (_liveStream) StopLivePumpLocked();
+        if (_networkBuffer != null)
+        {
+            _networkBuffer.Dispose();
+            _networkBuffer = null;
+            try { if (_process is { HasExited: false }) _process.Kill(true); } catch (Exception) { }
+        }
         try { _audio?.Dispose(); } catch (Exception) { }
         _audio = null;
         _prefetchedAudio = [];
@@ -827,5 +842,116 @@ internal sealed class FfmpegLocalAudioWaveStream : WaveStream
             return TimeSpan.FromSeconds(length * 8d / (bitrateKbps * 1000d));
         }
         throw new InvalidDataException("Nie udało się określić czasu dostępnej części pliku.");
+    }
+}
+
+// Finite remote streams have a real EOF and seek position. Never insert silence
+// or advance their timeline while waiting for a delayed segment.
+internal sealed class NetworkPcmBuffer : IDisposable
+{
+    private readonly object gate = new();
+    private readonly byte[] ring;
+    private readonly Thread worker;
+    private readonly Stream input;
+    private readonly int alignment;
+    private int head, size, stalls;
+    private bool closed, ended;
+    private Exception? failure;
+
+    public NetworkPcmBuffer(Stream source, byte[] initial, int bytesPerSecond, int blockAlign, bool seeking)
+    {
+        input = source;
+        alignment = blockAlign;
+        ring = new byte[checked(12 * bytesPerSecond)];
+        initial.CopyTo(ring, 0);
+        size = initial.Length;
+        worker = new Thread(Pump) { IsBackground = true, Name = "AMC network PCM" };
+        worker.Start();
+        var timer = Stopwatch.StartNew();
+        var target = seeking ? bytesPerSecond / 2 : bytesPerSecond * 5 / 2;
+        lock (gate)
+        {
+            while (size < target && !ended && timer.ElapsedMilliseconds < (seeking ? 600 : 3000))
+                Monitor.Wait(gate, 30);
+        }
+    }
+
+    private void Pump()
+    {
+        try
+        {
+            while (true)
+            {
+                int tail, count;
+                lock (gate)
+                {
+                    while (!closed && size == ring.Length) Monitor.Wait(gate);
+                    if (closed) return;
+                    tail = (head + size) % ring.Length;
+                    count = Math.Min(65536, Math.Min(ring.Length - size, ring.Length - tail));
+                }
+                int read = input.Read(ring, tail, count);
+                if (read == 0) return;
+                lock (gate)
+                {
+                    if (closed) return;
+                    size += read;
+                    Monitor.PulseAll(gate);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            lock (gate) failure = ex;
+        }
+        finally
+        {
+            lock (gate) { ended = true; Monitor.PulseAll(gate); }
+        }
+    }
+
+    public int Read(byte[] data, int offset, int count)
+    {
+        int copied = 0;
+        var wait = Stopwatch.StartNew();
+        lock (gate)
+        {
+            while (copied < count && !closed)
+            {
+                if (size < alignment)
+                {
+                    if (ended)
+                    {
+                        if (failure != null && copied == 0)
+                            throw new IOException("Przerwano odczyt strumienia.", failure);
+                        break;
+                    }
+                    if (wait.ElapsedMilliseconds >= 3000)
+                    {
+                        if (copied != 0) break;
+                        throw new IOException("Brak danych dźwiękowych przez 3 sekundy po wyczerpaniu zapasu.");
+                    }
+                    Monitor.Wait(gate, 25);
+                    continue;
+                }
+                int n = Math.Min(count - copied, Math.Min(size, ring.Length - head));
+                n -= n % alignment;
+                if (n == 0) break;
+                Buffer.BlockCopy(ring, head, data, offset + copied, n);
+                copied += n;
+                size -= n;
+                head = (head + n) % ring.Length;
+                Monitor.PulseAll(gate);
+            }
+        }
+        if (wait.ElapsedMilliseconds >= 50 && (++stalls <= 10 || stalls % 25 == 0))
+            DiagnosticLog.Warning("network-pcm", $"Oczekiwanie na dźwięk {wait.ElapsedMilliseconds} ms, zdarzenie {stalls}.");
+        return copied;
+    }
+
+    public void Dispose()
+    {
+        lock (gate) { closed = true; Monitor.PulseAll(gate); }
+        // The owner terminates FFmpeg to release any pending pipe read.
     }
 }

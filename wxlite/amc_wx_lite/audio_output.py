@@ -35,6 +35,9 @@ class AudioOutputChoice:
     label: str
     available: bool = True
 
+    def __str__(self):
+        return self.label
+
 
 def read_output_overrides(
     raw: object, *, include_tidal_native: bool = False
