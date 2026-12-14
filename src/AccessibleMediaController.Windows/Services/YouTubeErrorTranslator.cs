@@ -31,6 +31,8 @@ internal static class YouTubeErrorTranslator
     internal static string Describe(string ytDlpError)
     {
         var text = ytDlpError ?? string.Empty;
+        if (text.Contains("channel is not currently live", StringComparison.OrdinalIgnoreCase))
+            return "Kanał YouTube nie nadaje teraz na żywo. Spróbuj ponownie w czasie transmisji.";
         if (DescribePremiere(text) is { } premiere) return premiere;
 
         // Kolejnosc ma znaczenie: frazy szczegolowe PRZED ogolnymi.

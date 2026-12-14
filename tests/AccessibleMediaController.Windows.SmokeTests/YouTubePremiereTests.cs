@@ -6,6 +6,9 @@ internal static class YouTubePremiereTests
     private const string Url = "https://www.youtube.com/watch?v=Wo9LmGPN6ko";
     internal static void Run()
     {
+        var offline = YouTubeErrorTranslator.Describe("ERROR: [youtube:tab] example: The channel is not currently live");
+        if (offline != "Kanał YouTube nie nadaje teraz na żywo. Spróbuj ponownie w czasie transmisji.")
+            throw new Exception("Nie rozpoznano przerwy w transmisji kanału.");
         var observed = "ERROR: [youtube] Wo9LmGPN6ko: Premieres in 18 hours\n";
         if (YouTubeErrorTranslator.Describe(observed) != Notice)
             throw new Exception("Premiera jest opisana jako ogólna niedostępność zamiast jasnego komunikatu o oczekiwaniu.");

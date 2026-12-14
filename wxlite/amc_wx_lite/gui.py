@@ -7730,6 +7730,16 @@ class SessionSelectionDialog(wx.Dialog):
         self.configure_button.SetName("Osobna konfiguracja wybranej sesji")
         cancel_button = wx.Button(self, wx.ID_CANCEL, label="&Zamknij")
         cancel_button.SetName("Zamknij Menedżer sesji")
+        audio_button = wx.Button(self, label="Przesyłanie &dźwięku aplikacji…")
+        audio_button.SetName("Przesyłanie dźwięku aplikacji")
+        self.open_app_audio = False
+
+        def audio_session(_event):
+            self.open_app_audio = True
+            self.EndModal(wx.ID_CANCEL)
+
+        audio_button.Bind(wx.EVT_BUTTON, audio_session)
+        layout.Add(audio_button, 0, wx.LEFT | wx.BOTTOM, 12)
         for button in (
             select_button,
             self.toggle_button,
@@ -20023,6 +20033,8 @@ class LiteFrame(wx.Frame):
         elif action is Action.SESSION_HEOS:
             self._transient_preview_return = None
             self._switch_session(SessionId.HEOS)
+        elif action is Action.APP_AUDIO:
+            self._open_app_audio()
         elif action is Action.SESSION_LIST:
             self._show_session_list()
         elif action is Action.SESSION_ENABLE:
@@ -26829,6 +26841,16 @@ class LiteFrame(wx.Frame):
             lambda _error: completed(item, "Nie udało się zmienić odtwarzania. Sprawdź urządzenie"),
         )
 
+    def _open_app_audio(self):
+        from .app_audio import AppAudioFrame
+        frame = getattr(self, "_app_audio_window", None)
+        if frame is None or not frame:
+            frame = AppAudioFrame(self)
+            self._app_audio_window = frame
+        frame.Show()
+        frame.Raise()
+        (frame.stop_button if frame.active else frame.apps).SetFocus()
+
     def _show_session_list(self, *, focus_inactive: bool = False) -> None:
         """Ctrl+Shift+S: show saved output names with session and shortcut."""
         if getattr(self, "_session_manager_pending", False):
@@ -26901,6 +26923,9 @@ class LiteFrame(wx.Frame):
                 result = dialog.ShowModal()
                 selected = dialog.selected_session
                 configure = dialog.configure_session
+                if getattr(dialog, "open_app_audio", False):
+                    wx.CallAfter(self._open_app_audio)
+                    return
                 if result not in (wx.ID_OK, wx.ID_APPLY):
                     self._restore_focus_after_dialog()
                     return
@@ -45581,6 +45606,9 @@ class LiteFrame(wx.Frame):
         if self._youtube_surface is not None:
             self._stop_youtube_video()
         self.timer.Stop()
+        window = getattr(self, "_app_audio_window", None)
+        if window:
+            window.finish(None)
         history_dialog = self._radio_recognition_history_dialog
         self._radio_recognition_history_dialog = None
         if history_dialog is not None:

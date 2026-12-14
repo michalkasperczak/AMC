@@ -310,7 +310,7 @@ LISTEN_SUPPORTED_ACTIONS = frozenset({
     Action.SEARCH_CURRENT, Action.SEARCH_ALL, Action.COMMAND_PALETTE,
     Action.PLAY_PAUSE, Action.TOGGLE_MUTE, Action.SHOW_PLAYER,
     Action.SHOW_LIST, Action.SHOW_ACTIVE_PLAYBACK,
-    Action.SESSION_LIST, Action.SESSION_ENABLE,
+    Action.SESSION_LIST, Action.APP_AUDIO, Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT, Action.PREVIOUS_SESSION,
     Action.NEXT_SESSION, Action.VIEW_BACK, Action.VIEW_FORWARD,
     Action.SELECT_AUDIO_OUTPUT, Action.PREVIOUS_AUDIO_OUTPUT,
@@ -2009,6 +2009,8 @@ def build_menus(
                 shortcut="Ctrl+Shift+S",
                 accelerator=False,
             ),
+            MenuItem("Przesyłanie dźwięku aplikacji…", Action.APP_AUDIO,
+                     shortcut="Ctrl+Alt+F5", accelerator=False),
             MenuItem("&Włącz sesję…", Action.SESSION_ENABLE),
             MenuItem(
                 "Wyłącz bieżącą &sesję…",

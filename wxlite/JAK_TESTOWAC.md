@@ -1511,3 +1511,14 @@ wybraną nazwą. Sprawdź powrót fokusu po anulowaniu i historię pobierania.
 - Ctrl+F5 w lokalnym Sonosie – sprawdź jeden pokój, kilka pokoi i wszystkie w istniejącej grupie. Zmienia to wyciszenie głośników. Ctrl+Shift+[ i Ctrl+Shift+] przełączają pokoje. Na liście własnych stacji Sonos lub WiiM prawa strzałka pozwala wybrać cel dla stacji. W WiiM wybór dotyczy jednego urządzenia.
 - AirPlay i Cast – sprawdź zwykły plik, stację HLS, zmianę stacji i zakończenie. Wydanie przesyła obsługiwane źródła AMC. Nie przechwytuje dźwięku innych aplikacji ani całego komputera.
 - Ctrl+Alt+Enter – sprawdź ustawienia sesji. Na liście presetów Sonosa powinny być numer i nazwa, po uruchomieniu sam numer lub pełna zapowiedź w trybie rozszerzonym. Sprawdź także poprzedni i następny odcinek w kolejce Podcastów, lewą strzałkę i NVDA+End. Parametry zależą od danych źródła.
+
+
+## Przesyłanie dźwięku aplikacji
+
+Ctrl+Alt+F5 otwiera dodatkową sesję w osobnym oknie. Można ją otworzyć również w Menedżerze sesji pod Ctrl+Shift+S oraz z palety Ctrl+Shift+K. Powrót do głównego okna AMC pozostawia sesję aktywną. Nie trzeba uruchamiać osobno programu AirTandem.
+
+Uruchom odtwarzanie w aplikacji, wybierz ją na liście, naciśnij Tab i zaznacz Spacją od jednego do ośmiu odbiorników. Dla jednego urządzenia wybierz jeden protokół. Enter prosi o potwierdzenie. Program pozostawia lokalny dźwięk. Głośniki mogą zastąpić dotychczasowe odtwarzanie. Odbiorniki nie muszą być zsynchronizowane. Urządzenia AirPlay wymagające hasła są pomijane. Głośnik musi być osiągalny w sieci lokalnej. Google Cast i UPnP odbierają strumień WAV z lokalnego serwera dostępnego dla danego urządzenia.
+
+Przesyłany jest dźwięk procesu i jego procesów potomnych, w przeglądarce mogą to być też inne karty. Użyj aplikacji bez rozmów i prywatnych powiadomień. Identyczne nazwy kilku procesów nie są wybierane automatycznie. F5 odświeża listy przed rozpoczęciem. Ctrl+S zatrzymuje. Escape zamyka okno i zatrzymuje przesyłanie. Po utracie aplikacji lub głośnika sesja kończy przesyłanie bez przełączania na cały komputer. Na odbiorniku może być jeszcze słyszalny zbuforowany dźwięk. F1 otwiera pomoc.
+
+Radio z kanału YouTube – gdy kanał nie nadaje, spróbuj ponownie w czasie transmisji. Sam ten komunikat nie oznacza zmiany adresu.

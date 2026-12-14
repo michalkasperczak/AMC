@@ -211,14 +211,14 @@ def test_activation_visibility_and_context_help_for_podcast_preset():
     from amc_wx_lite.shortcuts import keyboard_help_announcement
 
     assert "appleMusic" not in PUBLIC_PROFILE.session_ids
-    assert "heos" not in PUBLIC_PROFILE.session_ids
+    assert "heos" in PUBLIC_PROFILE.session_ids and "session.heos" in PUBLIC_PROFILE.capabilities
     for session in SessionId:
         menu_actions = {
             item.action
             for menu in menu_model.menus_for_session(session)
             for item in menu.items if item.action is not None
         }
-        if session is SessionId.APPLE_MUSIC:
+        if session in (SessionId.APPLE_MUSIC, SessionId.LISTEN):
             assert Action.PRESET_1 not in menu_actions
         else:
             assert Action.PRESET_1 in menu_actions

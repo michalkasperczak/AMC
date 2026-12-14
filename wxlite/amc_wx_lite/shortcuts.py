@@ -118,6 +118,7 @@ class Action(Enum):
     SESSION_APPLE_MUSIC = "session.appleMusic"
     SESSION_HEOS = "session.heos"
     SESSION_LIST = "session.list"
+    APP_AUDIO = "session.applicationAudio"
     SESSION_ENABLE = "session.enable"
     SESSION_DISABLE_CURRENT = "session.disableCurrent"
     SESSION_CONFIGURE_CURRENT = "session.configureCurrent"
@@ -894,6 +895,7 @@ TIDAL_SUPPORTED_ACTIONS = frozenset({
     Action.SESSION_APPLE_MUSIC,
     Action.SESSION_HEOS,
     Action.SESSION_LIST,
+    Action.APP_AUDIO,
     Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT,
     Action.SESSION_CONFIGURE_CURRENT,
@@ -1072,6 +1074,7 @@ SPOTIFY_SUPPORTED_ACTIONS = frozenset({
     Action.SESSION_APPLE_MUSIC,
     Action.SESSION_HEOS,
     Action.SESSION_LIST,
+    Action.APP_AUDIO,
     Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT,
     Action.SESSION_CONFIGURE_CURRENT,
@@ -1218,6 +1221,7 @@ APPLE_MUSIC_SUPPORTED_ACTIONS = frozenset({
     Action.SESSION_APPLE_MUSIC,
     Action.SESSION_HEOS,
     Action.SESSION_LIST,
+    Action.APP_AUDIO,
     Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT,
     Action.SESSION_CONFIGURE_CURRENT,
@@ -1277,6 +1281,7 @@ WIIM_SUPPORTED_ACTIONS = frozenset({
     Action.SESSION_APPLE_MUSIC,
     Action.SESSION_HEOS,
     Action.SESSION_LIST,
+    Action.APP_AUDIO,
     Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT,
     Action.SESSION_CONFIGURE_CURRENT,
@@ -1374,6 +1379,7 @@ SONOS_SUPPORTED_ACTIONS = frozenset({
     Action.SESSION_APPLE_MUSIC,
     Action.SESSION_HEOS,
     Action.SESSION_LIST,
+    Action.APP_AUDIO,
     Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT,
     Action.SESSION_CONFIGURE_CURRENT,
@@ -1489,7 +1495,7 @@ HEOS_SUPPORTED_ACTIONS = frozenset({
     Action.SESSION_TIDAL, Action.SESSION_WIIM, Action.SESSION_SONOS,
     Action.SESSION_SPOTIFY, Action.SESSION_FRONTIER_SMART,
     Action.SESSION_RADIOARCHIWISTA, Action.SESSION_APPLE_MUSIC,
-    Action.SESSION_HEOS, Action.SESSION_LIST, Action.SESSION_ENABLE,
+    Action.SESSION_HEOS, Action.SESSION_LIST, Action.APP_AUDIO, Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT, Action.SESSION_CONFIGURE_CURRENT,
     Action.PREVIOUS_SESSION, Action.NEXT_SESSION, Action.COMMAND_PALETTE,
     Action.SESSION_OPTIONS,
@@ -1532,6 +1538,7 @@ FRONTIER_SMART_SUPPORTED_ACTIONS = frozenset({
     Action.SESSION_APPLE_MUSIC,
     Action.SESSION_HEOS,
     Action.SESSION_LIST,
+    Action.APP_AUDIO,
     Action.SESSION_ENABLE,
     Action.SESSION_DISABLE_CURRENT,
     Action.SESSION_CONFIGURE_CURRENT,
@@ -1712,6 +1719,7 @@ LIST_VIEW: dict[str, Action] = {
     "Ctrl+Shift+K": Action.COMMAND_PALETTE,
     "Ctrl+F11": Action.REPORT_PROBLEM,
     "Ctrl+Shift+S": Action.SESSION_LIST,
+    "Ctrl+Alt+F5": Action.APP_AUDIO,
     "Ctrl+Prior": Action.PREVIOUS_SESSION,
     "Ctrl+Next": Action.NEXT_SESSION,
     "Ctrl+1": Action.SESSION_FILES,
@@ -1937,6 +1945,7 @@ PLAYER_VIEW: dict[str, Action] = {
     "Ctrl+Shift+K": Action.COMMAND_PALETTE,
     "Ctrl+F11": Action.REPORT_PROBLEM,
     "Ctrl+Shift+S": Action.SESSION_LIST,
+    "Ctrl+Alt+F5": Action.APP_AUDIO,
     "Ctrl+Prior": Action.PREVIOUS_SESSION,
     "Ctrl+Next": Action.NEXT_SESSION,
     "Ctrl+1": Action.SESSION_FILES,
@@ -2438,6 +2447,7 @@ _PROTECTED_SHORTCUT_ACTIONS = frozenset({
     Action.SESSION_APPLE_MUSIC,
     Action.SESSION_HEOS,
     Action.SESSION_LIST,
+    Action.APP_AUDIO,
     Action.PREVIOUS_SESSION,
     Action.NEXT_SESSION,
     Action.PRESET_1,
@@ -2947,6 +2957,11 @@ def _help_entries() -> list[tuple[str, str, Action]]:
         Action.SESSION_RADIOARCHIWISTA: "Radio Archiwista",
         Action.SESSION_APPLE_MUSIC: "Apple Music",
         Action.SESSION_HEOS: "HEOS",
+        Action.APP_AUDIO: (
+            "Przesyłanie dźwięku aplikacji. Wybierz aplikację, Tab przechodzi do głośników. "
+            "Spacja zaznacza głośnik, Enter uruchamia po potwierdzeniu. "
+            "F5 odświeża, Ctrl+S zatrzymuje, Escape zamyka i zatrzymuje przesyłanie."
+        ),
         Action.SESSION_LIST: (
             "Menedżer sesji pokazuje numer, skrót, stan i urządzenie. "
             "Enter przełącza, Spacja włącza lub wyłącza, "

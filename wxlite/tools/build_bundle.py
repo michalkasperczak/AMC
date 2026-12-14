@@ -1224,6 +1224,15 @@ def main() -> int:
         target, args.host, args.host_subdir,
         include_apple_music_web="session.apple-music" in profile.capabilities,
     )
+    if "amc_app_audio.exe" not in host_hashes:
+        raise SystemExit("Brak zbudowanego modułu przesyłania dźwięku aplikacji.")
+    for name in ("LICENSE-AirTandem.txt", "app-audio-notices.txt"):
+        source = Path(args.host) / name
+        if not source.is_file():
+            raise SystemExit(f"Brak licencji dźwięku aplikacji: {name}")
+        if f"{args.host_subdir}/{name}" not in host_files:
+            shutil.copy2(source, target / args.host_subdir / name)
+            host_files.append(f"{args.host_subdir}/{name}")
     manifest["files"] += host_files
     manifest["hostHashes"] = host_hashes
     manifest["hostFolder"] = args.host_subdir

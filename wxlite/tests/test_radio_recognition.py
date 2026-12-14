@@ -104,6 +104,7 @@ def test_clip_save_sends_selected_mp3_format_and_filename(monkeypatch, tmp_path)
         def GetPath(self):
             return str(selected_path)
 
+    monkeypatch.setattr(gui.wx, "FD_SAVE", getattr(gui.wx, "FD_SAVE", 2), raising=False)
     monkeypatch.setattr(gui.wx, "FileDialog", FileDialog)
     dialog = SimpleNamespace(
         _busy=False, _range=lambda: (0, 3),

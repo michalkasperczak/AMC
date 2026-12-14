@@ -104,7 +104,7 @@ def test_enabling_apple_music_as_tenth_session_is_saved_with_ctrl_zero() -> None
     first_nine = [
         session.value
         for session in SessionId
-        if session not in (SessionId.APPLE_MUSIC, SessionId.HEOS)
+        if session not in (SessionId.APPLE_MUSIC, SessionId.HEOS, SessionId.LISTEN)
     ]
     frame = _frame(first_nine, SessionId.FILES)
 
@@ -119,7 +119,7 @@ def test_enabling_apple_music_as_tenth_session_is_saved_with_ctrl_zero() -> None
 
 
 def test_enabling_eleventh_session_persists_without_renumbering() -> None:
-    first_ten = [session.value for session in SessionId if session is not SessionId.HEOS]
+    first_ten = [session.value for session in SessionId if session not in (SessionId.HEOS, SessionId.LISTEN)]
     frame = _frame(first_ten, SessionId.FILES)
 
     changed, message = LiteFrame._toggle_session_enabled(frame, SessionId.HEOS)

@@ -175,6 +175,7 @@ try {
         "-p:NuGetAudit=false", "-o", $updater
     )
 
+    & (Join-Path $PSScriptRoot "Build-AppAudio.ps1") -Destination $hostOutput -BuildDirectory (Join-Path $operationRoot "artifacts-app-audio")
     $bundleArguments = @(
         $bundleTool,
         "--out", $candidate,

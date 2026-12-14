@@ -1,0 +1,17 @@
+[package]
+name = "amc-app-audio-pilot"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+airtandem-audio = { git = "https://github.com/kieranlittle667/airtandem", rev = "46eeb769dba34477e87b4c01240c094c2d539d24" }
+airtandem-airplay = { git = "https://github.com/kieranlittle667/airtandem", rev = "46eeb769dba34477e87b4c01240c094c2d539d24" }
+airtandem-cast = { git = "https://github.com/kieranlittle667/airtandem", rev = "46eeb769dba34477e87b4c01240c094c2d539d24" }
+airtandem-upnp = { git = "https://github.com/kieranlittle667/airtandem", rev = "46eeb769dba34477e87b4c01240c094c2d539d24" }
+serde_json = "1"
+windows = { version = "0.62", features = ["Win32_Foundation","Win32_System_Threading"] }
+
+[[bin]]
+name = "amc_app_audio"
+path = "src/main.rs"
