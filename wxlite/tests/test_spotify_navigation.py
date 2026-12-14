@@ -494,7 +494,7 @@ def test_session_switch_preserves_nested_list_and_focus() -> None:
     nav.switch_session(SessionId.FILES)
     event = nav.switch_session(SessionId.SPOTIFY)[0]
 
-    assert event == Announce("Spotify, lista, Utwór 2")
+    assert event == Announce("Spotify, lista, Utwór 2", "session_change")
     assert nav.session.library_view is LibraryView.SPOTIFY_CONTAINER
     assert nav.session.model.selected_row == tracks[1]
 

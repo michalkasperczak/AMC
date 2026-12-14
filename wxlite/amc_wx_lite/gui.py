@@ -1789,6 +1789,12 @@ class Announcer:
             pass
 
 
+def concise_parameters(text: str, detailed: bool = False) -> str:
+    if detailed:
+        return text
+    return re.sub(r"(?<!\w)około\s+(?=\d{1,6}\s*(?:kb/s|kbps|kilobit(?:y|ów)?\b))", "", text)
+
+
 class NativeStatusBar:
     """Trzyma aktualny status w NATYWNYM pasku stanu okna -- dla ``NVDA+End``.
 
@@ -1825,10 +1831,12 @@ class NativeStatusBar:
 
     def __init__(self, bar) -> None:
         self._bar = bar
+        self.detailed = False
         self._text = ""
 
     def show(self, text: str) -> None:
         text = i18n.spoken_audio_units(i18n.ui_text((text or "").strip()))
+        text = concise_parameters(text, self.detailed)
         if not text or text == self._text:
             return
         self._text = text
@@ -12696,6 +12704,7 @@ class LiteFrame(wx.Frame):
         # czytnika -- NVDA znajduje go sam.
         self.CreateStatusBar(1, style=wx.STB_DEFAULT_STYLE)
         self.status_bar = NativeStatusBar(self.GetStatusBar())
+        self.status_bar.detailed = self._detailed_hints
         self.status_bar.show("Gotowe")
 
         # Kanal mowy zostaje bez zmian; pasek stanu jest DODATKIEM obok niego,
@@ -16099,6 +16108,8 @@ class LiteFrame(wx.Frame):
 
     def _apply_detailed_hints(self) -> None:
         """Ustaw pomoc UI Automation bez rozdmuchiwania nazwy kontrolki."""
+        if getattr(self, "status_bar", None) is not None:
+            self.status_bar.detailed = self._detailed_hints
         self.filter_box.SetHelpText(
             list_filter.FILTER_HELP_TEXT if self._detailed_hints else ""
         )
@@ -33558,6 +33569,9 @@ class LiteFrame(wx.Frame):
     def _announce_spotify_information(self, row: Row, fields: tuple[str, ...]) -> None:
         """Read an album's real track durations before announcing its length."""
 
+        if row.kind == "album" and "duration" in fields and not getattr(self, "_detailed_hints", False):
+            fields = ("duration",)
+
         def announce_available(*, duration_ticks: int | None = None) -> None:
             message = spotify_information_text(row, duration_ticks=duration_ticks, fields=fields)
             if message:
@@ -33610,6 +33624,9 @@ class LiteFrame(wx.Frame):
 
     def _announce_tidal_information(self, row: Row, fields: tuple[str, ...]) -> None:
         """Read cached facts; fetch album tracks only after an explicit Left Arrow."""
+        if row.kind == "album" and "duration" in fields and not getattr(self, "_detailed_hints", False):
+            fields = ("duration",)
+
         def speak(current: Row, duration_ticks: int) -> None:
             parts: list[str] = []
             has_duration = duration_ticks > 0 and "duration" in fields
@@ -33637,7 +33654,8 @@ class LiteFrame(wx.Frame):
 
         requested_id = row.item_id
         client = self.client
-        self.announcer.say("Sprawdzam czas albumu")
+        if getattr(self, "_detailed_hints", False):
+            self.announcer.say("Sprawdzam czas albumu")
 
         def work():
             return container_result_from_host(client.tidal_container_items(
@@ -33702,7 +33720,8 @@ class LiteFrame(wx.Frame):
                 text = str(status.get("currentPlaybackText") or status.get("title") or "").strip()
                 if text:
                     text = LiteFrame._soloist_status_text(self, text, status)
-                    self.announcer.say(LiteFrame._with_audio_parameters(text, status))
+                    self.announcer.say(concise_parameters(
+                        LiteFrame._with_audio_parameters(text, status), getattr(self, "_detailed_hints", False)))
                     return
         if self.navigator.active is SessionId.APPLE_MUSIC:
             if row is None:
@@ -43639,6 +43658,21 @@ class LiteFrame(wx.Frame):
                 continue
             candidate["album"] = candidate.get("albumTitle", "")
             candidates.append(candidate)
+        found = select_recognition_match(entry, candidates)
+        if found is not None or service != SPOTIFY:
+            return found
+        from .recognition_actions import spotify_refined_query
+        refined = spotify_refined_query(entry)
+        if not refined or refined == query:
+            return None
+        # Keep the first pool for ambiguity checks. A filtered search alone
+        # can hide another equally good recording in the first response.
+        extra = spotify_container_result_from_payload(client.spotify_search(refined))
+        for row in extra.rows:
+            if row.kind == "track":
+                item = recognition_match_from_row(service, row)
+                if item:
+                    candidates.append({**item, "album": item.get("albumTitle", "")})
         return select_recognition_match(entry, candidates)
 
     @staticmethod

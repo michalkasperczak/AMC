@@ -295,11 +295,13 @@ internal sealed class LitePodcastRefreshCoordinator : IDisposable
     {
         if (!Uri.TryCreate(target.FeedUrl, UriKind.Absolute, out var address))
             throw new InvalidDataException("Zapisany adres kanału jest nieprawidłowy.");
+        if (target.SourceKind is PodcastSourceKind.Rss or PodcastSourceKind.SoundCloudPodcast)
+        {
+            var feed = await _rssClient!.FetchAsync(address, cancellationToken).ConfigureAwait(false);
+            return BindFetchedRss(target, address, feed);
+        }
         return target.SourceKind switch
         {
-            PodcastSourceKind.Rss or PodcastSourceKind.SoundCloudPodcast => await _rssClient!
-                .FetchAsync(address, cancellationToken)
-                .ConfigureAwait(false),
             PodcastSourceKind.YouTubeChannel or PodcastSourceKind.YouTubePlaylist =>
                 (await _youTubeClient!
                     .FetchAsync(address, cancellationToken)
@@ -310,6 +312,29 @@ internal sealed class LitePodcastRefreshCoordinator : IDisposable
             _ => throw new InvalidOperationException(
                 "Publiczne medium internetowe jest sprawdzane ponownie przy każdym odtwarzaniu.")
         };
+    }
+
+    // The parser resolves relative media URLs against the final HTTP address.
+    // A redirect must not create a new parent or change the feed-specific keys
+    // of deleted episodes. Bind only the response fetched for this exact target.
+    internal static PodcastFeedDocument BindFetchedRss(
+        PodcastRefreshTarget target, Uri requested, PodcastFeedDocument feed)
+    {
+        if (target.SourceKind is not (PodcastSourceKind.Rss or PodcastSourceKind.SoundCloudPodcast)
+            || !string.Equals(requested.OriginalString, target.FeedUrl, StringComparison.Ordinal))
+            throw new InvalidDataException("Odpowiedź nie pasuje do adresu kanału.");
+        if (string.Equals(requested.AbsoluteUri, feed.FeedUri.AbsoluteUri, StringComparison.Ordinal))
+            return feed with { Id = target.SubscriptionId };
+
+        // This is the same key as PodcastFeedParser.StableId. The protocol
+        // suite compares it with a real parse of the original feed address.
+        var episodes = feed.Episodes.Select(episode =>
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes($"{requested.AbsoluteUri}\n{episode.SourceIdentifier}");
+            var digest = System.Security.Cryptography.SHA256.HashData(bytes);
+            return episode with { Id = "podcast-episode:" + Convert.ToHexString(digest).ToLowerInvariant() };
+        }).ToArray();
+        return feed with { Id = target.SubscriptionId, FeedUri = requested, Episodes = episodes };
     }
 
     private static PodcastRefreshIssue FailureIssue(

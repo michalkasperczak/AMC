@@ -15,6 +15,7 @@ internal static class PodcastProgressStoreTests
         Directory.CreateDirectory(root);
         try
         {
+            TestRedirectedFeed(root);
             var freshDatabase = Path.Combine(root, "fresh", "podcasts.db");
             using (var freshStore = LitePodcastProgressStore.Open(freshDatabase, () => false))
             {
@@ -923,6 +924,34 @@ internal static class PodcastProgressStoreTests
         }
     }
 
+    private static void TestRedirectedFeed(string root)
+    {
+        var path = Path.Combine(root, "redirect.db");
+        CreateDatabase(path);
+        using var store = LitePodcastProgressStore.Open(path, () => false);
+        var requested = new Uri("https://example.invalid/feed.xml");
+        const string xml = """
+            <rss version="2.0"><channel><title>Test</title><item>
+            <guid>episode-test-id</guid><title>Test</title>
+            <enclosure url="entry.mp3" type="audio/mpeg" length="30000"/>
+            </item></channel></rss>
+            """;
+        var stable = PodcastFeedParser.Parse(xml, requested);
+        var parsed = PodcastFeedParser.Parse(xml, new Uri("https://cdn.invalid/folder/feed.xml"));
+        var target = new PodcastRefreshTarget("sub-1", "Test", requested.OriginalString, PodcastSourceKind.Rss);
+        var received = LitePodcastRefreshCoordinator.BindFetchedRss(target, requested, parsed);
+        Assert.True(received.FeedUri == requested && received.Id == "sub-1", "Zachowaj adres i ID subskrypcji.");
+        var normal = LitePodcastRefreshCoordinator.BindFetchedRss(target, requested, stable);
+        Assert.True(normal.Episodes.Single().Id == stable.Episodes.Single().Id, "Zwykły RSS bez zmian.");
+        var result = store.ApplyRefresh("sub-1", received);
+        Assert.True(result.AddedEpisodes == 1, "Przekierowany odcinek powinien trafić do istniejącej subskrypcji.");
+        var row = ReadEpisode(path, stable.Episodes.Single().Id);
+        Assert.True(row.SubscriptionId == "sub-1" && row.MediaUrl == "https://cdn.invalid/folder/entry.mp3",
+            "Adres względny pochodzi z bieżącego kanału, tożsamość z pierwotnego.");
+        Assert.True(store.ApplyRefresh("sub-1", received).AddedEpisodes == 0,
+            "Ponowne odświeżenie nie powiela odcinka.");
+    }
+
     private static void CreateDatabase(string path)
     {
         var subscription = new PodcastSubscriptionSettings
@@ -969,7 +998,7 @@ internal static class PodcastProgressStoreTests
             );
             CREATE TABLE podcast_episodes (
                 id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL,
-                subscription_id TEXT NOT NULL, title TEXT NOT NULL,
+                subscription_id TEXT NOT NULL REFERENCES podcast_subscriptions(id) ON DELETE CASCADE, title TEXT NOT NULL,
                 published_utc_ticks INTEGER NOT NULL, is_new INTEGER NOT NULL,
                 is_started INTEGER NOT NULL, is_played INTEGER NOT NULL,
                 is_favorite INTEGER NOT NULL, is_in_queue INTEGER NOT NULL,

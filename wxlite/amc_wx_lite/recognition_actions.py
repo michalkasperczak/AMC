@@ -84,7 +84,18 @@ def search_links(entry: dict) -> dict[str, str]:
 def _normalized_words(value: object) -> tuple[str, ...]:
     text = unicodedata.normalize("NFKD", _text(value).casefold())
     plain = "".join(character for character in text if not unicodedata.combining(character))
-    return tuple(re.findall(r"[a-z0-9]+", plain))
+    return tuple(re.findall(r"[^\W_]+", plain.replace("ł", "l")))
+
+
+def spotify_refined_query(entry: dict) -> str:
+    def field(name):
+        return " ".join(_text(entry.get(name)).replace('"', " ").split())
+    title, artist, album = field("title"), field("artist"), field("album")
+    if not title or not (artist or album):
+        return ""
+    return " ".join(f'{key}:"{value}"' for key, value in
+                    (("track", title), ("artist", artist), ("album", album)) if value)
+
 
 
 def _similarity(left: object, right: object) -> float:
@@ -97,7 +108,7 @@ def _similarity(left: object, right: object) -> float:
     left_joined = " ".join(left_words)
     right_joined = " ".join(right_words)
     if min(len(left_joined), len(right_joined)) >= 5 and (
-        left_joined in right_joined or right_joined in left_joined
+        f" {left_joined} " in f" {right_joined} " or f" {right_joined} " in f" {left_joined} "
     ):
         return 0.90
     left_set = set(left_words)
@@ -117,6 +128,13 @@ def select_catalog_match(entry: dict, candidates: list[dict]) -> dict | None:
         if not isinstance(candidate, dict):
             continue
         title_score = _similarity(wanted_title, candidate.get("title"))
+        if candidate.get("service") == SPOTIFY:
+            # Do not silently substitute a distinct recording for a studio cut.
+            versions = {"live", "remix", "karaoke", "instrumental", "acoustic", "demo", "cover"}
+            wanted = set(_normalized_words(wanted_title))
+            offered = set(_normalized_words(candidate.get("title")))
+            if (wanted ^ offered) & versions:
+                continue
         artist_score = _similarity(wanted_artist, candidate.get("artist"))
         if title_score < 0.72 or (wanted_artist and artist_score < 0.50):
             continue

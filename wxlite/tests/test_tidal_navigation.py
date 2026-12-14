@@ -661,10 +661,10 @@ def test_tidal_left_fetches_unknown_album_length_only_on_request() -> None:
         announcer=SimpleNamespace(say=spoken.append),
     )
     LiteFrame._announce_tidal_information(frame, album, ("duration", "artist"))
-    assert spoken == ["Sprawdzam czas albumu", "7:00, Wykonawca"]
+    assert spoken == ["7:00"]
     assert len(calls) == 1
     LiteFrame._announce_tidal_information(frame, album, ("duration", "artist"))
-    assert spoken[-1] == "7:00, Wykonawca"
+    assert spoken[-1] == "7:00"
     assert len(calls) == 1
 
 
@@ -685,4 +685,4 @@ def test_tidal_left_does_not_announce_late_album_result_on_another_row() -> None
     model.selected_row = Row("other", "Inny", "album")
     pending[0][1](SimpleNamespace(rows=(Row("track", "Utwór", "track",
                                           duration_ticks=90 * 10_000_000),)))
-    assert spoken == ["Sprawdzam czas albumu"]
+    assert spoken == []
